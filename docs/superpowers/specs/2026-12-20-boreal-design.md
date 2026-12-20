@@ -24,7 +24,7 @@ Les groupes de référence fixent les priorités de son :
 ## 2. Objectifs, non-objectifs, anti-objectifs
 
 **Objectifs**
-- Sortir en **VST3 et CLAP** pour **Windows et macOS**, avec le même code.
+- Sortir en **VST3 et CLAP** pour **Windows** (la machine de l'auteur, priorité absolue) et macOS, avec le même code.
 - Des amplis dont les boutons réagissent comme de vrais amplis, et un emplacement pour charger des **captures NAM** (Neural Amp Modeler) de vrais amplis.
 - Un pédalier qu'on **réordonne** en glissant les pédales.
 - Un routage stéréo à **deux amplis** (Mono, Dual, Wet/Dry).
@@ -54,6 +54,7 @@ Les groupes de référence fixent les priorités de son :
 - **Pas de matériel ici** : le développement se fait dans un conteneur Linux sans carte son ni oreilles. Tout ce qui touche au son doit se vérifier par des tests et des rendus WAV ; l'auteur écoute et juge.
 - **Temps réel** : pas d'allocation, de verrou bloquant ni d'entrée/sortie dans le fil audio.
 - **Fréquences d'échantillonnage** : 44,1 à 192 kHz ; tailles de bloc de 16 à 2048.
+- **Windows et ASIO** : l'auteur travaille sur Windows et enregistre en **ASIO** dans Ableton. Le pilote audio (ASIO, WASAPI) appartient au logiciel hôte, pas au plugin : un VST3 ou CLAP fonctionne avec n'importe quel pilote choisi dans Ableton. Ce que l'ASIO exige du plugin, c'est de tenir les **petits tampons** qu'il permet (32 ou 64 échantillons) sans décrochage : c'est un critère de test (section 7). SoundCraft, lui, passe par WASAPI sous Windows selon sa documentation ; ce n'est pas du ressort du plugin.
 - **Réponses impulsionnelles (IR) de cabinets** : seulement des IR dont la licence permet la redistribution dans un repo public (CC0, CC-BY ou faites par nous). On peut aussi charger ses propres IR.
 
 ## 4. Approches considérées
@@ -160,10 +161,10 @@ Chaque modèle programmé a : étages de préampli à lampes (saturation asymét
 
 ### 5.6 Le chemin électro-acoustique
 
-Un capteur piezo branché dans un ampli guitare sonne « plastique ». En mode Acoustique, le signal ne passe ni par le pédalier électrique ni par les amplis :
+La guitare de l'auteur est une **Taylor 294ce**, à capteur **piezo** Taylor (Expression System, derrière ou sous le sillet selon l'année) avec préampli actif. Un piezo branché dans un ampli guitare sonne « plastique ». En mode Acoustique, le signal ne passe ni par le pédalier électrique ni par les amplis :
 
 1. **Préampli acoustique** : impédance simulée, gain, filtre passe-haut.
-2. **Simulation de caisse** : une IR qui transforme le son piezo en son de guitare micro (corps, table).
+2. **Simulation de caisse** : une IR qui transforme le son piezo en son de guitare micro (corps, table), pensée pour une Grand Symphony en épicéa. Plus tard, l'auteur pourra enregistrer sa Taylor en même temps par le piezo et par un micro, et un outil de `boreal-render` en tirera une IR sur mesure de **sa** guitare.
 3. **Anti-larsen** : un filtre coupe-bande qu'on accorde sur la fréquence qui siffle, et un bouton phase.
 4. **EQ 3 bandes** et **compresseur** doux.
 5. Puis le **rack** habituel (chorus, delay, reverb).
@@ -228,7 +229,7 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 - Pas de clic : changer un paramètre, réordonner, changer de modèle ou basculer A/B pendant la lecture ne crée pas de saut d'échantillon au-dessus d'un seuil.
 - Sorties identiques en bloc de 16 et de 2048 (le traitement ne dépend pas de la taille de bloc).
 - NAM : sortie de `nam-rs` comparée à une sortie de référence pour un fichier d'exemple.
-- Budget CPU : Dual avec deux amplis, deux cabs, pédalier plein et rack plein, à 48 kHz et blocs de 128 : moins de 25 % d'un cœur sur la machine de CI (mesuré, publié dans le rapport de CI).
+- Budget CPU : Dual avec deux amplis, deux cabs, pédalier plein et rack plein, à 48 kHz et blocs de **64** (un réglage ASIO courant) : moins de 25 % d'un cœur sur la machine Windows de CI (mesuré, publié dans le rapport de CI). Le même rendu en blocs de 32 ne doit jamais dépasser le temps réel.
 
 **Écoutes** : `boreal-render` passe un jeu de guitares DI (enregistrements libres de droits, et ceux de l'auteur s'il en fournit) dans chaque preset de départ. Les WAV sont joints aux étapes pour que l'auteur écoute et juge. C'est son oreille qui valide le son.
 
@@ -236,9 +237,9 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 
 ## 8. Livraison
 
-- **GitHub Actions** : compilation, tests et validateurs sur Windows, macOS (universel Intel + Apple Silicon) et Linux à chaque push ; les `.vst3` et `.clap` sont joints comme artefacts, et à chaque version publiée.
+- **GitHub Actions** : compilation, tests et validateurs sur Windows (en premier), macOS (universel Intel + Apple Silicon) et Linux à chaque push ; les `.vst3` et `.clap` sont joints comme artefacts, et à chaque version publiée.
 - **macOS** : les binaires ne sont pas signés par Apple (pas de compte développeur payant). Le README explique comment autoriser le plugin.
-- **README public** : la bannière, des captures, la liste des modèles, l'installation dans Ableton et SoundCraft, la licence GPLv3, et une note claire que les modèles sont inspirés de styles d'amplis, sans affiliation.
+- **README public** : la bannière, des captures, la liste des modèles, l'installation dans Ableton (dossier VST3 de Windows, réglage ASIO conseillé) et SoundCraft (dossier CLAP), la licence GPLv3, et une note claire que les modèles sont inspirés de styles d'amplis, sans affiliation.
 
 ## 9. Ordre de construction
 
