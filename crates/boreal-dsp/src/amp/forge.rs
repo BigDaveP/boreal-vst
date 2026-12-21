@@ -31,9 +31,9 @@
 //! GAIN 10 (0..1). Most of the range sits on the lower half of the knob:
 //! GAIN 0, 2, 5, 7 and 10 are -62, -40, -15.5, -5.6 and 0 dB. So, as on a
 //! modern high-gain amp, the upper part of the knob saturates whatever the
-//! picking strength (from GAIN 6 up, a low E picked soft, -30 dBFS, and
-//! hard, -12 dBFS, come out within about a dB), while GAIN 0 to 2 stay
-//! light crunch.
+//! picking strength (at GAIN 7, a low E picked soft, -30 dBFS, and hard,
+//! -12 dBFS, come out within half a dB; about 1.3 dB at GAIN 6), while
+//! GAIN 0 to 2 stay light crunch.
 //!
 //! Every stage inverts, as a triode does, so cascaded stages clip
 //! alternately on either half-wave; the preamp output polarity is then
@@ -211,8 +211,7 @@ const VOICES: [Voice; 3] = [
         out_db: 6.0,
     },
     // 3: lead, high gain. The second stage's drive sets how hot GAIN 10
-    // is; the taper sets where saturation starts on the knob (about GAIN 4
-    // at a hard pick). Its output sits 2 dB below channel 2's: saturated
+    // is; the taper sets where on the knob the channel saturates. Its output sits 2 dB below channel 2's: saturated
     // over the whole note rather than on the attack alone, it is denser.
     Voice {
         stages: &[
