@@ -1,3 +1,7 @@
 /target
 /renders
 __pycache__/
+# egui_kittest output on a snapshot mismatch
+**/tests/snapshots/**/*.new.png
+**/tests/snapshots/**/*.diff.png
+**/tests/snapshots/**/*.old.png

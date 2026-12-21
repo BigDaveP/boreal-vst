@@ -1,0 +1,273 @@
+//! The window's layers, painted in the order of `tools/art/window3.py`:
+//! the floor and its pedals, the stage with FORGE and its cab, the cables
+//! over them, the rack, and the top bar over everything.
+
+pub mod floor;
+pub mod rack;
+pub mod stage;
+pub mod topbar;
+
+use crate::assets::{Assets, Object};
+use crate::bridge::Bridge;
+use egui::{Painter, Pos2, Rect, Stroke, vec2};
+
+/// Every object of the scene, in painting order. The tuner is not part of
+/// the scene.
+pub const OBJECTS: &[&str] = &[
+    "floor",
+    "clamp",
+    "ember",
+    "stage",
+    "cab_a",
+    "forge_a",
+    "floor_cables",
+    "rack",
+    "topbar",
+    "vu_in",
+    "vu_out",
+];
+
+/// What a frame of the scene is painted with.
+pub struct Scene<'a> {
+    pub painter: &'a Painter,
+    pub assets: &'a Assets,
+    pub bridge: &'a dyn Bridge,
+    /// The window's top left corner on screen.
+    pub origin: Pos2,
+}
+
+/// Positions of the VU needles, 0..1 of their travel.
+#[derive(Clone, Copy, Debug)]
+pub struct Meters {
+    pub vu_in: f32,
+    pub vu_out: f32,
+}
+
+/// The whole window, back to front.
+pub fn paint(scene: &Scene, meters: Meters) {
+    floor::paint_pedals(scene);
+    stage::paint(scene);
+    floor::paint_cables(scene);
+    rack::paint(scene);
+    topbar::paint(scene, meters);
+}
+
+/// The parameter behind a control: a knob or slider by its label, a lamp
+/// or toggle by its name. FORGE's six large knobs show `channel` (1..3).
+pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str> {
+    let ch = channel.clamp(1, 3) - 1;
+    Some(match (object, control) {
+        ("topbar", "VOLUME") => "out_volume",
+        ("clamp", "THRESH") => "clamp_thresh",
+        ("clamp", "DECAY") => "clamp_decay",
+        ("clamp", "led") => "clamp_on",
+        ("ember", "DRIVE") => "ember_drive",
+        ("ember", "TONE") => "ember_tone",
+        ("ember", "LEVEL") => "ember_level",
+        ("ember", "led") => "ember_on",
+        ("forge_a", "GAIN") => ["a_forge_c1_gain", "a_forge_c2_gain", "a_forge_c3_gain"][ch],
+        ("forge_a", "BASS") => ["a_forge_c1_bass", "a_forge_c2_bass", "a_forge_c3_bass"][ch],
+        ("forge_a", "MID") => ["a_forge_c1_mid", "a_forge_c2_mid", "a_forge_c3_mid"][ch],
+        ("forge_a", "TREBLE") => [
+            "a_forge_c1_treble",
+            "a_forge_c2_treble",
+            "a_forge_c3_treble",
+        ][ch],
+        ("forge_a", "PRES") => [
+            "a_forge_c1_presence",
+            "a_forge_c2_presence",
+            "a_forge_c3_presence",
+        ][ch],
+        ("forge_a", "MASTER") => [
+            "a_forge_c1_master",
+            "a_forge_c2_master",
+            "a_forge_c3_master",
+        ][ch],
+        ("forge_a", "RES") => "a_forge_resonance",
+        ("forge_a", "eq") => "a_forge_geq_on",
+        ("forge_a", "80") => "a_forge_geq_80",
+        ("forge_a", "240") => "a_forge_geq_240",
+        ("forge_a", "750") => "a_forge_geq_750",
+        ("forge_a", "2.2K") => "a_forge_geq_2200",
+        ("forge_a", "6.6K") => "a_forge_geq_6600",
+        _ => return None,
+    })
+}
+
+/// A switch parameter reads as on from half way.
+pub fn is_on(v: f32) -> bool {
+    v >= 0.5
+}
+
+/// One object of the manifest, placed on screen.
+pub struct Placed<'a> {
+    scene: &'a Scene<'a>,
+    name: &'static str,
+    pub object: &'static Object,
+    /// The object's top left corner on screen.
+    pub at: Pos2,
+}
+
+impl<'a> Scene<'a> {
+    pub fn object(&'a self, name: &'static str) -> Placed<'a> {
+        let object = self.assets.object(name);
+        Placed {
+            scene: self,
+            name,
+            object,
+            at: self.origin + object.origin(),
+        }
+    }
+}
+
+impl Placed<'_> {
+    fn point(&self, x: f32, y: f32) -> Pos2 {
+        self.at + vec2(x, y)
+    }
+
+    /// The value of a control's parameter; 0 for a control without one.
+    fn value(&self, control: &str, channel: usize) -> f32 {
+        param(self.name, control, channel).map_or(0.0, |id| self.scene.bridge.normalized(id))
+    }
+
+    /// Shadow, then body.
+    pub fn body(&self) {
+        let assets = self.scene.assets;
+        if let Some(shadow) = &self.object.shadow {
+            let at = self.point(shadow.dx, shadow.dy);
+            assets.paint(self.scene.painter, &shadow.image, at);
+        }
+        assets.paint(self.scene.painter, &self.object.image, self.at);
+    }
+
+    /// Each lamp lit or dark as `on(name)` says.
+    pub fn lamps(&self, on: impl Fn(&str) -> bool) {
+        for lamp in &self.object.lamps {
+            let image = if on(&lamp.name) {
+                Some(&lamp.on)
+            } else {
+                lamp.off.as_ref()
+            };
+            if let Some(image) = image {
+                let center = self.point(lamp.cx, lamp.cy);
+                self.scene
+                    .assets
+                    .paint_centred(self.scene.painter, image, center);
+            }
+        }
+    }
+
+    /// Lamps that show their parameter (a pedal's LED).
+    pub fn lamps_from_params(&self) {
+        self.lamps(|name| is_on(self.value(name, 1)));
+    }
+
+    /// Each knob at its parameter's value.
+    pub fn knobs(&self, channel: usize) {
+        for knob in &self.object.knobs {
+            let v = self.value(&knob.label, channel);
+            let center = self.point(knob.cx, knob.cy);
+            self.scene
+                .assets
+                .paint_frame(self.scene.painter, &knob.filmstrip, center, v);
+        }
+    }
+
+    /// Each toggle up when its parameter is on.
+    pub fn toggles(&self) {
+        for toggle in &self.object.toggles {
+            let up = is_on(self.value(&toggle.name, 1));
+            let image = if up { &toggle.up } else { &toggle.down };
+            let center = self.point(toggle.cx, toggle.cy);
+            self.scene
+                .assets
+                .paint_centred(self.scene.painter, image, center);
+        }
+    }
+
+    /// Each slider cap at its parameter's height.
+    pub fn sliders(&self) {
+        for slider in &self.object.sliders {
+            let v = self.value(&slider.label, 1).clamp(0.0, 1.0);
+            let y = slider.bottom + (slider.top - slider.bottom) * v;
+            let center = self.point(slider.cx, y);
+            self.scene
+                .assets
+                .paint_centred(self.scene.painter, &slider.cap, center);
+        }
+    }
+
+    /// The needle at `pos` (0..1 of its travel), clipped to its window.
+    pub fn needle(&self, pos: f32) {
+        let Some(n) = &self.object.needle else {
+            debug_assert!(false, "{} has no needle", self.name);
+            return;
+        };
+        let deg = n.from_deg + (n.to_deg - n.from_deg) * pos;
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let pivot = self.point(n.cx, n.cy);
+        let tip = pivot + n.length * vec2(sin, -cos);
+        let [x, y, w, h] = n.clip;
+        let clip = Rect::from_min_size(self.point(x, y), vec2(w, h));
+        let painter = self
+            .scene
+            .painter
+            .with_clip_rect(clip.intersect(self.scene.painter.clip_rect()));
+        painter.line_segment([pivot, tip], Stroke::new(n.width, n.color));
+    }
+
+    /// The images laid over the live content.
+    pub fn overlays(&self) {
+        for overlay in &self.object.overlays {
+            let at = self.point(overlay.x, overlay.y);
+            self.scene
+                .assets
+                .paint(self.scene.painter, &overlay.image, at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::Manifest;
+
+    /// Every knob, slider, toggle and pedal LED of the scene shows a
+    /// parameter, on each FORGE channel.
+    #[test]
+    fn every_control_has_a_parameter() {
+        let manifest = Manifest::embedded();
+        for &name in OBJECTS {
+            let o = &manifest.objects[name];
+            let controls = o
+                .knobs
+                .iter()
+                .map(|k| k.label.as_str())
+                .chain(o.sliders.iter().map(|s| s.label.as_str()))
+                .chain(o.toggles.iter().map(|t| t.name.as_str()))
+                .chain(
+                    o.lamps
+                        .iter()
+                        .filter(|l| l.name == "led")
+                        .map(|l| l.name.as_str()),
+                );
+            for control in controls {
+                for channel in 1..=3 {
+                    assert!(param(name, control, channel).is_some(), "{name}: {control}");
+                }
+            }
+        }
+        assert_eq!(param("forge_a", "GAIN", 3), Some("a_forge_c3_gain"));
+        assert_eq!(param("forge_a", "PRES", 2), Some("a_forge_c2_presence"));
+        assert_eq!(param("forge_a", "RES", 2), Some("a_forge_resonance"));
+    }
+
+    #[test]
+    fn objects_exist() {
+        let manifest = Manifest::embedded();
+        for name in OBJECTS {
+            assert!(manifest.objects.contains_key(*name), "{name}");
+        }
+        assert!(!OBJECTS.contains(&"tuner"));
+    }
+}

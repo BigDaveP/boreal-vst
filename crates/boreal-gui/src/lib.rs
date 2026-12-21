@@ -2,10 +2,14 @@
 //! the state it shares with the audio thread.
 
 pub mod app;
+pub mod assets;
+pub mod ballistics;
 pub mod bridge;
 pub mod i18n;
 pub mod settings;
 pub mod shared;
+pub mod vfd;
+pub mod views;
 
 pub use app::{BorealApp, BorealUi};
 pub use bridge::{Bridge, NiceBridge};

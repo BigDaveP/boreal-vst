@@ -1,6 +1,7 @@
 //! Interface text in French and English (rule R31). Every string the
-//! window shows comes from [`tr`]; parameter names seen by the host stay
-//! English and are not here.
+//! window shows comes from here: [`tr`] for the translated ones, constants
+//! for the few that hardware would show the same in both languages.
+//! Parameter names seen by the host stay English and are not here.
 
 use std::path::Path;
 
@@ -43,6 +44,11 @@ impl Text {
     /// Every key, once.
     pub const ALL: &'static [Text] = &[Text::Settings, Text::Language];
 }
+
+/// What the top bar's display shows until presets exist (rule R32): the
+/// name of the initial patch, as hardware shows it, the same in both
+/// languages.
+pub const VFD_INIT: &str = "INIT";
 
 /// The text for `t` in `lang`. An exhaustive `match`: a key without both
 /// translations does not compile.

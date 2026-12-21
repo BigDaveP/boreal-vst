@@ -1,9 +1,12 @@
 //! The window: [`BorealUi`] draws it and runs without a host; [`BorealApp`]
 //! connects it to nice-plug-egui.
 
+use crate::assets::{Assets, texture_scale_for};
+use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge};
 use crate::settings::UserSettings;
 use crate::shared::Shared;
+use crate::views::{self, Meters, Scene};
 use egui::Color32;
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::params::Params;
@@ -11,9 +14,13 @@ use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// `bg-000` (design system, Stage theme): the window background.
 pub const BG_000: Color32 = Color32::from_rgb(0x08, 0x0b, 0x10);
+
+/// The window repaints this often while open (60 images per second).
+pub const REPAINT_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// The whole interface, independent of the host.
 pub struct BorealUi {
@@ -23,6 +30,10 @@ pub struct BorealUi {
     /// Where the settings panel saves; `None` if the system has no
     /// configuration folder.
     settings_path: Option<PathBuf>,
+    /// The scene's textures, for the open window's egui context.
+    assets: Option<Assets>,
+    vu_in: Needle,
+    vu_out: Needle,
 }
 
 impl BorealUi {
@@ -33,6 +44,9 @@ impl BorealUi {
             shared,
             settings,
             settings_path: UserSettings::default_path(),
+            assets: None,
+            vu_in: resting_vu(),
+            vu_out: resting_vu(),
         }
     }
 
@@ -63,10 +77,55 @@ impl BorealUi {
         self.bridge = bridge;
     }
 
-    /// One frame of the whole window. For now, the background alone.
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
-        ui.painter().rect_filled(ui.max_rect(), 0.0, BG_000);
+    /// Loads the scene's textures into `ctx`, at the scale of its display
+    /// ([`texture_scale_for`]).
+    pub fn load_textures(&mut self, ctx: &egui::Context) {
+        let scale = texture_scale_for(ctx.pixels_per_point());
+        self.assets = Some(Assets::load(scale, ctx));
     }
+
+    /// Drops the textures (the window closed; its context goes with it).
+    pub fn release_textures(&mut self) {
+        self.assets = None;
+    }
+
+    /// The scale of the loaded textures, `None` when none are.
+    pub fn texture_scale(&self) -> Option<u8> {
+        self.assets.as_ref().map(Assets::scale)
+    }
+
+    /// One frame of the whole window. Loads the textures if they are
+    /// missing or no longer match the display's scale.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.texture_scale() != Some(texture_scale_for(ctx.pixels_per_point())) {
+            self.load_textures(&ctx);
+        }
+        let window = ctx.content_rect();
+        let painter = ui.painter().with_clip_rect(window);
+        painter.rect_filled(window, 0.0, BG_000);
+        if let Some(assets) = &self.assets {
+            let scene = Scene {
+                painter: &painter,
+                assets,
+                bridge: &*self.bridge,
+                origin: window.min,
+            };
+            let meters = Meters {
+                vu_in: self.vu_in.pos(),
+                vu_out: self.vu_out.pos(),
+            };
+            views::paint(&scene, meters);
+        }
+        ctx.request_repaint_after(REPAINT_EVERY);
+    }
+}
+
+/// A VU needle at rest on its lower stop.
+fn resting_vu() -> Needle {
+    let mut needle = Needle::vu();
+    needle.jump(VU_STOPS.0);
+    needle
 }
 
 /// The nice-plug-egui side. The [`BorealUi`] is made when the window first
@@ -93,23 +152,35 @@ impl BorealApp {
 impl NiceEguiApp for BorealApp {
     fn build(
         &mut self,
-        _egui_ctx: egui::Context,
+        egui_ctx: egui::Context,
         nice_gui_ctx: GuiContext,
         _frame: &mut Frame,
     ) -> Result<(), HandlerError> {
         let bridge = Box::new(NiceBridge::new(self.params.clone(), nice_gui_ctx));
-        match &mut self.ui {
-            Some(ui) => ui.set_bridge(bridge),
-            None => {
-                self.ui = Some(BorealUi::new(bridge, self.shared.clone(), self.settings));
+        let ui = match &mut self.ui {
+            Some(ui) => {
+                ui.set_bridge(bridge);
+                ui
             }
-        }
+            None => self
+                .ui
+                .insert(BorealUi::new(bridge, self.shared.clone(), self.settings)),
+        };
+        // The display's scale may only be known at the first frame, which
+        // reloads the textures if it differs.
+        ui.load_textures(&egui_ctx);
         Ok(())
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
         if let Some(boreal) = &mut self.ui {
             boreal.ui(ui);
+        }
+    }
+
+    fn editor_closed(&mut self) {
+        if let Some(boreal) = &mut self.ui {
+            boreal.release_textures();
         }
     }
 }

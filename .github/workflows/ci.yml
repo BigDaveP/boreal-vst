@@ -34,6 +34,39 @@ jobs:
       - name: Check the generated images
         run: cargo xtask art --check
 
+  # Snapshot tests of the window (egui_kittest, rendered with wgpu on Mesa's
+  # software Vulkan driver). References in crates/boreal-gui/tests/snapshots/;
+  # to update them, run with UPDATE_SNAPSHOTS=1 and commit the images.
+  snapshots:
+    name: snapshots (window)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Mesa Vulkan drivers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Snapshot tests
+        run: cargo test -p boreal-gui --features snapshots
+
+      # On a mismatch, egui_kittest writes the new image and the difference
+      # next to the reference.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: snapshot-diffs
+          path: crates/boreal-gui/tests/snapshots/
+          if-no-files-found: ignore
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
