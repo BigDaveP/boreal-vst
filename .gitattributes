@@ -6,3 +6,8 @@
 
 # Audio assets: never convert.
 *.wav  binary
+
+# Generated images, fonts and manifest: `cargo xtask art --check` compares
+# them byte for byte, so no line-ending conversion.
+crates/boreal-gui/assets/gen/** -text
+tools/art/fonts/*.ttf binary

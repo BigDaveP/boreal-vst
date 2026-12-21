@@ -3,6 +3,11 @@ import math
 
 def f(x): return f"{x:.1f}".rstrip('0').rstrip('.')
 
+# When True, every label is emitted as Archivo outlines (<path>) instead of <text>.
+# Only the plugin export (export.py) turns it on; the design-system previews keep <text>.
+OUTLINE = False
+from textpath import text_path  # noqa: E402
+
 DEFS = '''<defs>
 <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" result="n"/>
 <feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -0.9 0.55" result="na"/><feComposite in="na" in2="SourceGraphic" operator="in" result="nb"/>
@@ -46,45 +51,48 @@ def ticks(cx, cy, r, n=11, color='var(--ink-200)', w=1.2, length=3.5):
         out.append(f'<line x1="{f(x0)}" y1="{f(y0)}" x2="{f(x1)}" y2="{f(y1)}" style="stroke:{color}" stroke-width="{w}" stroke-linecap="round"/>')
     return ''.join(out)
 
-def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--ink-100)', label_dy=None, label_above=False):
-    d = ang(v); g = []
-    if tick: g.append(ticks(cx, cy, r+4, color=tick))
-    g.append(f'<g filter="url(#dropsm)">')
+def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--ink-100)', label_dy=None, label_above=False, label_size=7.5, parts='all'):
+    """`parts` splits the knob for the plugin export: 'fixed' = ticks and label (they stay still),
+    'moving' = the cap with its pointer (one filmstrip frame), 'all' = both (design-system previews)."""
+    d = ang(v); g = []; bd = []
     if style == 'chrome':
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#chrome)"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.6}" fill="none" stroke="#3b3f44" stroke-width="1.2" stroke-dasharray="1 1.4"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.62)}" fill="url(#chrome)" stroke="#6b7076" stroke-width=".6"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#chrome)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.6}" fill="none" stroke="#3b3f44" stroke-width="1.2" stroke-dasharray="1 1.4"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.62)}" fill="url(#chrome)" stroke="#6b7076" stroke-width=".6"/>')
         px,py = pt(cx,cy,r*0.92,d); qx,qy = pt(cx,cy,r*0.35,d)
-        g.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#111" stroke-width="2" stroke-linecap="round"/>')
+        bd.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#111" stroke-width="2" stroke-linecap="round"/>')
     elif style == 'gold':
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#blackKnob)"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.8}" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="1.2 1.2"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.55)}" fill="url(#goldCap)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#blackKnob)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.8}" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="1.2 1.2"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.55)}" fill="url(#goldCap)"/>')
         px,py = pt(cx,cy,r*0.95,d); qx,qy = pt(cx,cy,r*0.58,d)
-        g.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#f4efe2" stroke-width="2" stroke-linecap="round"/>')
+        bd.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#f4efe2" stroke-width="2" stroke-linecap="round"/>')
     elif style == 'chicken':
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.8)}" fill="url(#blackKnob)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.8)}" fill="url(#blackKnob)"/>')
         tip = pt(cx,cy,r*1.15,d); l = pt(cx,cy,r*0.55,d-90); rr = pt(cx,cy,r*0.55,d+90); back = pt(cx,cy,r*0.7,d+180)
-        g.append(f'<path d="M{f(tip[0])} {f(tip[1])} Q{f(l[0])} {f(l[1])} {f(back[0])} {f(back[1])} Q{f(rr[0])} {f(rr[1])} {f(tip[0])} {f(tip[1])}Z" fill="url(#blackKnob)" stroke="#000" stroke-width=".6"/>')
+        bd.append(f'<path d="M{f(tip[0])} {f(tip[1])} Q{f(l[0])} {f(l[1])} {f(back[0])} {f(back[1])} Q{f(rr[0])} {f(rr[1])} {f(tip[0])} {f(tip[1])}Z" fill="url(#blackKnob)" stroke="#000" stroke-width=".6"/>')
         a = pt(cx,cy,r*1.0,d); b = pt(cx,cy,r*0.3,d)
-        g.append(f'<line x1="{f(b[0])}" y1="{f(b[1])}" x2="{f(a[0])}" y2="{f(a[1])}" stroke="#f4efe2" stroke-width="1.6" stroke-linecap="round"/>')
+        bd.append(f'<line x1="{f(b[0])}" y1="{f(b[1])}" x2="{f(a[0])}" y2="{f(a[1])}" stroke="#f4efe2" stroke-width="1.6" stroke-linecap="round"/>')
     elif style == 'cream':
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#cream)"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.5}" fill="none" stroke="#9c8f72" stroke-width="1" stroke-dasharray="1 1.3"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#cream)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.5}" fill="none" stroke="#9c8f72" stroke-width="1" stroke-dasharray="1 1.3"/>')
         px,py = pt(cx,cy,r*0.9,d); qx,qy = pt(cx,cy,r*0.25,d)
-        g.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#1a1612" stroke-width="2" stroke-linecap="round"/>')
+        bd.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#1a1612" stroke-width="2" stroke-linecap="round"/>')
     else:  # black pedal knob
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#blackKnob)"/>')
-        g.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.6}" fill="none" stroke="#000" stroke-width="1.2" stroke-dasharray="1 1.2"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#blackKnob)"/>')
+        bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.6}" fill="none" stroke="#000" stroke-width="1.2" stroke-dasharray="1 1.2"/>')
         px,py = pt(cx,cy,r*0.9,d); qx,qy = pt(cx,cy,r*0.3,d)
-        g.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#f4efe2" stroke-width="1.8" stroke-linecap="round"/>')
-    g.append('</g>')
-    if label:
+        bd.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#f4efe2" stroke-width="1.8" stroke-linecap="round"/>')
+    if tick and parts != 'moving': g.append(ticks(cx, cy, r+4, color=tick))
+    if parts != 'fixed': g.append('<g filter="url(#dropsm)">' + ''.join(bd) + '</g>')
+    if label and parts != 'moving':
         ly = (cy - r - 9) if label_above else (cy + r + (label_dy or 13))
-        g.append(silk(cx, ly, label, 7.5, label_color))
+        g.append(silk(cx, ly, label, label_size, label_color))
     return ''.join(g)
 
 def silk(x, y, text, size=8, color='var(--ink-100)', weight=700, stretch=112, anchor='middle', spacing=0.08, extra=''):
+    if OUTLINE:
+        return text_path(text, x, y, size, weight, stretch, anchor=anchor, spacing=spacing, style=f'fill:{color};{extra}')
     return (f'<text x="{f(x)}" y="{f(y)}" text-anchor="{anchor}" style="font-family:var(--font-display);font-size:{size}px;'
             f'font-weight:{weight};font-stretch:{stretch}%;font-variation-settings:\'wdth\' {stretch};letter-spacing:{spacing}em;fill:{color};{extra}">{text}</text>')
 
@@ -257,7 +265,8 @@ def amp_head(x, y, w, h, kind, name, knobs, tag, on=True, hover=None):
         g.append(knob(kx, ky, 14, v, kstyle, tick=tick, label=lab, label_color=ink, label_above=True))
         if hover and hover[0] == i:
             g.append(f'<g><rect x="{f(kx-26)}" y="{f(ky+22)}" width="52" height="20" rx="4" fill="#0b0c0e" stroke="#000"/>'
-                     f'<text x="{f(kx)}" y="{f(ky+36)}" text-anchor="middle" style="font-family:var(--font-mono);font-size:11px;fill:var(--ember-300)">{hover[1]}</text></g>')
+                     + (text_path(hover[1], kx, ky+36, 11, 400, 100, style='fill:var(--ember-300)') if OUTLINE else
+                        f'<text x="{f(kx)}" y="{f(ky+36)}" text-anchor="middle" style="font-family:var(--font-mono);font-size:11px;fill:var(--ember-300)">{hover[1]}</text>') + '</g>')
     return ''.join(g)
 
 def cab(x, y, w, h, kind, mic=(0.32, 0.5), speakers=2):
@@ -271,7 +280,7 @@ def cab(x, y, w, h, kind, mic=(0.32, 0.5), speakers=2):
     for i in range(speakers):
         cx = gx + gw*(2*i+1)/(2*speakers); cy = gy + r + 8
         g.append(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="url(#cone)"/>')
-    # mic (top-down SM57-style), positioned on the first speaker
+    # mic (top-down dynamic instrument mic, side-on), positioned on the first speaker
     cx0 = gx + gw/(2*speakers); cy0 = gy + r + 8
     mx = cx0 + (mic[0]-0.5)*2*r; my = cy0 + (mic[1]-0.5)*2*r*0.4
     g.append(f'<g filter="url(#dropsm)"><rect x="{f(mx-7)}" y="{f(my-30)}" width="14" height="34" rx="6" fill="#2b2e33"/>'

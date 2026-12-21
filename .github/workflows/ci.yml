@@ -9,6 +9,31 @@ env:
   CLAP_VALIDATOR_VERSION: "0.3.2"
 
 jobs:
+  # The generated images are committed (no Python or font needed to build the
+  # plugin); this job regenerates them and fails if they are out of date.
+  art:
+    name: art (generated images)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: pip install -r tools/art/requirements.txt
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check the generated images
+        run: cargo xtask art --check
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

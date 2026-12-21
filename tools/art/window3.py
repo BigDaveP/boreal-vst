@@ -1,5 +1,11 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gear2 import *
+import gear as _gear
+from textpath import text_path
+
+def chevron(x, ch):
+    if _gear.OUTLINE: return text_path(ch, x, 35, 22, 400, 100, style='fill:var(--ink-200)')
+    return f'<text x="{x}" y="35" text-anchor="middle" style="font-family:var(--font-sans);font-size:22px;fill:var(--ink-200)">{ch}</text>'
 
 def icon_fork(x, y, c='var(--ink-200)'):
     return f'<path d="M{x-4} {y-9} v8 a4 4 0 0 0 8 0 v-8 M{x} {y+3} v8" fill="none" style="stroke:{c}" stroke-width="1.8" stroke-linecap="round"/>'
@@ -13,9 +19,9 @@ def topbar(W):
     g = [f'<rect x="0" y="0" width="{W}" height="56" style="fill:var(--bg-000)"/>', f'<line x1="0" y1="55.5" x2="{W}" y2="55.5" style="stroke:var(--line-100)"/>']
     g.append(icon6(36, 28, 34, uid='tb'))
     g.append(logo_a2(132, 28, 136, 38, 25))
-    g.append(f'<text x="216" y="35" text-anchor="middle" style="font-family:var(--font-sans);font-size:22px;fill:var(--ink-200)">\u2039</text>')
+    g.append(chevron(216, '\u2039'))
     g.append(vfd(232, 11, 290, 34, '07 DROP C CHUG', 2.2))
-    g.append(f'<text x="538" y="35" text-anchor="middle" style="font-family:var(--font-sans);font-size:22px;fill:var(--ink-200)">\u203a</text>')
+    g.append(chevron(538, '\u203a'))
     g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
     g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
     g.append(icon_fork(W-340, 28) + icon_loop(W-302, 29))

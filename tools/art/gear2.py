@@ -1,5 +1,7 @@
 """Boréal gear kit v3: more realistic pedals, plugs, cables, mics, amps, VFD and VU meters."""
 import math
+import gear as _gear
+from textpath import text_path
 from gear import f, pt, ang, ticks, silk, seg7, display, toggle, jewel, knob as knob1, DEFS as DEFS1
 
 EXTRA_DEFS = '''
@@ -116,9 +118,7 @@ def stomp(x, y, w, h, fill, name, knobs, ink, knob_style='black', on=True, finis
     elif n == 4 and w >= 124: pos = [(x+w*(i+1)/5, y+30) for i in range(4)]; r = 10.5
     else: pos = [(x+w*0.29, y+25), (x+w*0.71, y+25), (x+w*0.29, y+60), (x+w*0.71, y+60)]; r = 10
     for (lab, v), (kx, ky) in zip(knobs, pos):
-        kk = knob(kx, ky, r, v, knob_style, label=lab, label_color=ink, label_dy=11)
-        if n == 4 and w >= 124: kk = kk.replace('font-size:7.5px', 'font-size:6.5px')
-        g.append(kk)
+        g.append(knob(kx, ky, r, v, knob_style, label=lab, label_color=ink, label_dy=11, label_size=6.5 if n == 4 and w >= 124 else 7.5))
     for i, (lab, up) in enumerate(toggles):
         tx = x + w*(0.3 if i == 0 else 0.7); g.append(minitoggle(tx, y+68, up)); g.append(silk(tx, y+88, lab, 6.5, ink))
     ly = y + (102 if n == 3 else 96 if n == 4 and w < 124 else 102 if toggles else 68)
@@ -303,7 +303,10 @@ def amp_forge(x, y, w, h, tag='A', on=True, hover=None):
     g.append(f'<rect x="{fx}" y="{fy}" width="{fw}" height="{f(fh)}" rx="2" fill="none" stroke="#7a8087" stroke-width="1.2"/>')
     # raised chrome badge
     bx, by = fx+22, fy+fh/2
-    g.append(f'<g filter="url(#dropsm)"><text x="{bx}" y="{f(by+11)}" style="font-family:var(--font-display);font-size:32px;font-weight:900;font-style:italic;font-stretch:125%;font-variation-settings:\'wdth\' 125;letter-spacing:.02em;fill:url(#chromeV);stroke:#2a2d31;stroke-width:.8">FORGE</text></g>')
+    if _gear.OUTLINE:
+        g.append('<g filter="url(#dropsm)">' + text_path('FORGE', bx, by+11, 32, 900, 125, italic=True, anchor='start', spacing=.02, style='fill:url(#chromeV);stroke:#2a2d31;stroke-width:.8') + '</g>')
+    else:
+        g.append(f'<g filter="url(#dropsm)"><text x="{bx}" y="{f(by+11)}" style="font-family:var(--font-display);font-size:32px;font-weight:900;font-style:italic;font-stretch:125%;font-variation-settings:\'wdth\' 125;letter-spacing:.02em;fill:url(#chromeV);stroke:#2a2d31;stroke-width:.8">FORGE</text></g>')
     g.append(f'<path d="M{bx+2} {f(by+18)} H{bx+150}" stroke="url(#chromeV)" stroke-width="2.4" stroke-linecap="round"/>')
     g.append(f'<rect x="{x+w-50}" y="{f(by-11)}" width="22" height="22" rx="4" fill="#0b0c0d" stroke="#7a8087"/>' + silk(x+w-39, by+5, tag, 13, 'var(--ink-100)', weight=800))
     # black control panel
@@ -334,7 +337,10 @@ def amp_sovereign(x, y, w, h, tag='B', on=True):
     g.append(f'<rect x="{fx-3}" y="{fy-3}" width="{fw+6}" height="{f(fh+6)}" rx="5" fill="none" style="stroke:var(--gear-cream)" stroke-width="2.2"/>')
     # script logo (raised cream plastic)
     lx, ly = fx+30, fy+fh/2+13
-    g.append(f'<g filter="url(#dropsm)"><text x="{lx}" y="{f(ly)}" style="font-family:var(--font-display);font-size:38px;font-weight:800;font-style:italic;font-stretch:88%;font-variation-settings:\'wdth\' 88;fill:var(--gear-cream);stroke:#5a5040;stroke-width:.6">Sovereign</text></g>')
+    if _gear.OUTLINE:
+        g.append('<g filter="url(#dropsm)">' + text_path('Sovereign', lx, ly, 38, 800, 88, italic=True, anchor='start', style='fill:var(--gear-cream);stroke:#5a5040;stroke-width:.6') + '</g>')
+    else:
+        g.append(f'<g filter="url(#dropsm)"><text x="{lx}" y="{f(ly)}" style="font-family:var(--font-display);font-size:38px;font-weight:800;font-style:italic;font-stretch:88%;font-variation-settings:\'wdth\' 88;fill:var(--gear-cream);stroke:#5a5040;stroke-width:.6">Sovereign</text></g>')
     g.append(f'<path d="M{lx+4} {f(ly+7)} C {lx+60} {f(ly+16)}, {lx+140} {f(ly+2)}, {lx+196} {f(ly+9)}" fill="none" style="stroke:var(--gear-cream)" stroke-width="3" stroke-linecap="round" filter="url(#dropsm)"/>')
     g.append(f'<rect x="{x+w-50}" y="{f(fy+fh/2-11)}" width="22" height="22" rx="4" fill="#0b0c0d" style="stroke:var(--gear-cream)"/>' + silk(x+w-39, fy+fh/2+5, tag, 13, 'var(--gear-cream)', weight=800))
     # gold panel
@@ -430,7 +436,9 @@ def mark(cx, cy, r, ring='var(--ink-100)', night='var(--bg-200)'):
 
 def wordmark(x, y, size, color='var(--ink-100)', accent='var(--ember-500)'):
     """BORÉAL in Archivo Expanded Black; the acute accent is replaced by a short ember stroke."""
-    return (f'<text x="{x}" y="{y}" style="font-family:var(--font-display);font-size:{size}px;font-weight:900;font-stretch:125%;font-variation-settings:\'wdth\' 125;letter-spacing:.04em;fill:{color}">BOREAL</text>'
+    label = (text_path('BOREAL', x, y, size, 900, 125, anchor='start', spacing=.04, style=f'fill:{color}') if _gear.OUTLINE else
+             f'<text x="{x}" y="{y}" style="font-family:var(--font-display);font-size:{size}px;font-weight:900;font-stretch:125%;font-variation-settings:\'wdth\' 125;letter-spacing:.04em;fill:{color}">BOREAL</text>')
+    return (label +
             f'<path d="M{f(x+size*3.30)} {f(y-size*0.86)} L{f(x+size*3.62)} {f(y-size*1.04)}" style="stroke:{accent}" stroke-width="{f(size*0.12)}" stroke-linecap="round"/>')
 
 from logo4 import LOGO_DEFS, logo_script, icon_tree

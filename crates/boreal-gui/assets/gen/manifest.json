@@ -1,0 +1,85 @@
+{
+  "filmstrips": {
+    "knob_cream_r11_5": {
+      "cell": [
+        38,
+        38
+      ],
+      "frames": 128
+    }
+  },
+  "images": {
+    "ember_body": {
+      "h": 176,
+      "w": 104
+    },
+    "ember_shadow": {
+      "h": 232,
+      "w": 160
+    },
+    "led_off": {
+      "h": 54,
+      "w": 54
+    },
+    "led_on": {
+      "h": 54,
+      "w": 54
+    }
+  },
+  "objects": {
+    "ember": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            35,
+            135,
+            34,
+            34
+          ]
+        }
+      ],
+      "image": "ember_body",
+      "knobs": [
+        {
+          "cx": 28,
+          "cy": 28,
+          "filmstrip": "knob_cream_r11_5",
+          "label": "DRIVE"
+        },
+        {
+          "cx": 76,
+          "cy": 28,
+          "filmstrip": "knob_cream_r11_5",
+          "label": "LEVEL"
+        },
+        {
+          "cx": 52,
+          "cy": 66,
+          "filmstrip": "knob_cream_r11_5",
+          "label": "TONE"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 52,
+          "cy": 102,
+          "name": "led",
+          "off": "led_off",
+          "on": "led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -28,
+        "dy": -28,
+        "image": "ember_shadow"
+      },
+      "x": 206,
+      "y": 102
+    }
+  },
+  "scales": [
+    1,
+    2
+  ]
+}

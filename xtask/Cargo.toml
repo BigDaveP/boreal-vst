@@ -7,3 +7,6 @@ publish = false
 
 [dependencies]
 nice-plug-xtask = "0.1.1"
+# Rasterises the plugin's SVG layers. No text and no raster-image support: the
+# SVGs hold outlines only, and no system font can change the output.
+resvg = { version = "0.51", default-features = false }
