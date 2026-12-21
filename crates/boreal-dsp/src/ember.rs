@@ -75,22 +75,28 @@ pub struct Ember {
     delay_pos: usize,
 }
 
-/// ln(cosh(x)), the antiderivative of tanh, without overflow.
-fn ln_cosh(x: f32) -> f32 {
+/// ln(cosh(x)), the antiderivative of tanh, without overflow. In f64: the
+/// ADAA difference of two nearby values cancels most of their digits.
+fn ln_cosh(x: f64) -> f64 {
     let a = x.abs();
-    a + (-2.0 * a).exp().ln_1p() - std::f32::consts::LN_2
+    a + (-2.0 * a).exp().ln_1p() - std::f64::consts::LN_2
 }
 
 /// First-order antiderivative anti-aliased tanh: the average of tanh over
 /// the segment `x1..x`. Adds half an oversampled sample of delay (0.125
 /// base-rate samples at 4x) to the clipped path.
+///
+/// The difference of antiderivatives is formed in f64. In f32 it cancelled
+/// most of its digits once |x| reached a few units, which gave -40 dB
+/// error spikes on low notes at moderate DRIVE.
 #[inline]
 fn tanh_adaa(x: f32, x1: f32) -> f32 {
     let dx = x - x1;
     if dx.abs() < 1e-4 {
         (0.5 * (x + x1)).tanh()
     } else {
-        (ln_cosh(x) - ln_cosh(x1)) / dx
+        let (x, x1) = (f64::from(x), f64::from(x1));
+        ((ln_cosh(x) - ln_cosh(x1)) / (x - x1)) as f32
     }
 }
 
@@ -270,6 +276,60 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Exact average of tanh over `x1..x`, in f64: the reference for
+    /// `tanh_adaa`. Below 1e-6 the midpoint is exact to about 1e-13.
+    fn tanh_adaa_ref(x: f32, x1: f32) -> f64 {
+        let (x, x1) = (x as f64, x1 as f64);
+        let ln_cosh = |v: f64| {
+            let a = v.abs();
+            a + (-2.0 * a).exp().ln_1p() - std::f64::consts::LN_2
+        };
+        let dx = x - x1;
+        if dx.abs() < 1e-6 {
+            (0.5 * (x + x1)).tanh()
+        } else {
+            (ln_cosh(x) - ln_cosh(x1)) / dx
+        }
+    }
+
+    /// Error of `tanh_adaa` against the f64 reference for a sine of
+    /// amplitude `amp` at `hz`, run at 4x 48 kHz: (RMS dB, peak dB).
+    fn adaa_error_db(amp: f32, hz: f32) -> (f32, f32) {
+        let rate = 192_000.0f32;
+        let n = rate as usize; // one second
+        let (mut sum, mut peak, mut x1) = (0.0f64, 0.0f64, 0.0f32);
+        for i in 0..n {
+            let x = amp * (2.0 * std::f32::consts::PI * hz * i as f32 / rate).sin();
+            let e = (tanh_adaa(x, x1) as f64 - tanh_adaa_ref(x, x1)).abs();
+            sum += e * e;
+            peak = peak.max(e);
+            x1 = x;
+        }
+        let db = |v: f64| (20.0 * v.max(1e-20).log10()) as f32;
+        (db((sum / n as f64).sqrt()), db(peak))
+    }
+
+    /// Low notes at moderate DRIVE reach the clipper at an amplitude of
+    /// about 10: there the antiderivative difference must not cancel into
+    /// audible error spikes (final review M1: -40 dB peaks in f32).
+    #[test]
+    fn tanh_adaa_precise_on_low_notes() {
+        let mut bad = Vec::new();
+        for amp in [1.0f32, 3.0, 10.0, 30.0] {
+            for hz in [82.41f32, 110.0, 220.0] {
+                let (rms, peak) = adaa_error_db(amp, hz);
+                println!("amp {amp} at {hz} Hz: error RMS {rms:.1} dB, peak {peak:.1} dB");
+                if rms >= -120.0 || peak >= -110.0 {
+                    bad.push((amp, hz, rms, peak));
+                }
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "error too high (amp, Hz, RMS dB, peak dB): {bad:?}"
+        );
     }
 
     #[test]
