@@ -20,8 +20,8 @@ use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 /// `bg-000` (design system, Stage theme): the window background.
@@ -94,14 +94,20 @@ impl ScaleRequest {
 }
 
 /// What the editor does with the scale the panel asked for, after the
-/// frame: egui zooms by its factor. egui-baseview then resizes the window
-/// to the request's size (1200 × 870 points at the new zoom), and baseview
-/// asks the host for it through nice-plug-egui's adapter (`request_resize`
-/// in its `editor.rs`). The next frame loads the textures for the new
-/// pixels per point.
+/// frame: egui zooms by its factor from the next frame on, whose
+/// `BorealUi::check_size` asks for 1200 × 870 points at that zoom, the
+/// request's size. egui-baseview resizes the window, and baseview asks the
+/// host for the same size through nice-plug-egui's adapter
+/// (`request_resize` in its `editor.rs`). That frame also loads the
+/// textures for the new pixels per point.
+///
+/// For the zoom alone, egui-baseview would resize too, but from the size
+/// the window has, already rounded: 125, 75, then 100 % ended on 871
+/// pixels.
 pub fn apply_pending_scale(ctx: &egui::Context, boreal: &mut BorealUi) {
     if let Some(request) = boreal.pending_scale.take() {
         ctx.set_zoom_factor(request.factor);
+        boreal.size_checked = false;
     }
 }
 
@@ -135,7 +141,7 @@ pub struct BorealUi {
     save_error: Option<SaveError>,
     /// A window scale for the editor to apply ([`apply_pending_scale`]).
     pending_scale: Option<ScaleRequest>,
-    /// This window's size was checked (once, at its first frame).
+    /// This window's size was checked at its scale (`check_size`).
     size_checked: bool,
 }
 
@@ -237,6 +243,11 @@ impl BorealUi {
         self.panel_open = true;
     }
 
+    /// Asks the editor for the window scale `scale`, after this frame.
+    pub fn request_scale(&mut self, scale: UiScale) {
+        self.pending_scale = Some(ScaleRequest::new(scale));
+    }
+
     /// The window scale the panel asked for and the editor has not yet
     /// applied.
     pub fn pending_scale(&self) -> Option<ScaleRequest> {
@@ -332,7 +343,7 @@ impl BorealUi {
             Action::Scale(scale) => {
                 self.settings.ui_scale = scale;
                 if scale != s.ui_scale {
-                    self.pending_scale = Some(ScaleRequest::new(scale));
+                    self.request_scale(scale);
                 }
                 Row::WindowSize
             }
@@ -465,12 +476,14 @@ impl BorealUi {
     }
 
     /// The window closed: the tuner closes (it mutes the output), so does
-    /// the settings panel, the gestures in flight end, the textures go, and
-    /// the tuner forgets its timers, which the next window's clock would
-    /// misread.
+    /// the settings panel, with its measure; the gestures in flight end, the
+    /// textures go, and the tuner forgets its timers, which the next
+    /// window's clock would misread. Twice does no more than once.
     pub fn editor_closed(&mut self) {
         self.shared.tuner_open.store(false, Ordering::Relaxed);
         self.panel_open = false;
+        self.pending_scale = None;
+        self.shared.cancel_measure();
         self.end_gestures();
         self.release_textures();
         self.tuner.reset();
@@ -494,10 +507,10 @@ impl BorealUi {
         self.size_checked = false;
     }
 
-    /// At a window's first frame: a window that is not 1200 × 870 points
-    /// (opened at a size that does not match its zoom) is asked once for
-    /// 1200 × 870 points, which egui-baseview turns into its size at the
-    /// zoom and asks of the host.
+    /// At a window's first frame, and at the first with another window
+    /// scale: a window that is not 1200 × 870 points (it does not match its
+    /// zoom, or not yet) is asked once for 1200 × 870 points, which
+    /// egui-baseview turns into its size at the zoom and asks of the host.
     fn check_size(&mut self, ctx: &egui::Context) {
         if std::mem::replace(&mut self.size_checked, true) {
             return;
@@ -619,14 +632,79 @@ fn resting_vu() -> Needle {
     needle
 }
 
-/// The nice-plug-egui side. The [`BorealUi`] is made when the window first
-/// opens and kept when it closes, so the interface state outlives the
-/// window; each opening gives it a new [`NiceBridge`].
+/// The [`BorealUi`], shared between the open window, which draws it, and
+/// the editor, which cleans up after the window ([`CloseOnDrop`]): it is
+/// made when the window first opens and kept when it closes, so the
+/// interface state outlives the window.
+#[derive(Clone)]
+pub(crate) struct Interface(Arc<Slot>);
+
+struct Slot {
+    shared: Arc<Shared>,
+    ui: Mutex<Option<BorealUi>>,
+    /// The window closed during one of its own frames, which cleans up in
+    /// its place when it ends.
+    closed_in_frame: AtomicBool,
+}
+
+impl Interface {
+    fn new(shared: Arc<Shared>) -> Self {
+        Self(Arc::new(Slot {
+            shared,
+            ui: Mutex::new(None),
+            closed_in_frame: AtomicBool::new(false),
+        }))
+    }
+
+    /// A frame that panicked leaves the interface usable.
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Option<BorealUi>> {
+        self.0.ui.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The window closed. The tuner mutes the output: it closes first, and
+    /// even if no window was ever drawn. The rest needs the interface,
+    /// which no frame holds any more, unless the host closed the window
+    /// from within one (on Windows and macOS both run on its main thread):
+    /// waiting for it would then never end.
+    fn close(&self) {
+        self.0.shared.tuner_open.store(false, Ordering::Relaxed);
+        let mut ui = match self.0.ui.try_lock() {
+            Ok(ui) => ui,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                self.0.closed_in_frame.store(true, Ordering::Relaxed);
+                return;
+            }
+        };
+        if let Some(boreal) = &mut *ui {
+            boreal.editor_closed();
+        }
+    }
+}
+
+/// Cleans up after a window when it is dropped: it goes with the window,
+/// and after it.
+///
+/// nice-plug-egui 0.6.0 declares [`NiceEguiApp::editor_closed`] but never
+/// calls it; what its wrappers do when the host closes the editor, in VST3
+/// and in CLAP, is drop what [`Editor::spawn`] returned.
+///
+/// [`Editor::spawn`]: nice_plug_core::editor::Editor::spawn
+pub(crate) struct CloseOnDrop(pub(crate) Interface);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// The nice-plug-egui side: draws the [`BorealUi`], and gives it a new
+/// [`NiceBridge`] each time the window opens.
 pub struct BorealApp {
     params: Arc<dyn Params>,
     shared: Arc<Shared>,
     settings: UserSettings,
-    ui: Option<BorealUi>,
+    pub(crate) interface: Interface,
     /// The display's scale (native pixels per point) of the last frame;
     /// NaN before the first. The editor reads it for its size.
     pub(crate) display_scale: Arc<AtomicF32>,
@@ -636,9 +714,9 @@ impl BorealApp {
     pub fn new(params: Arc<dyn Params>, shared: Arc<Shared>, settings: UserSettings) -> Self {
         Self {
             params,
+            interface: Interface::new(shared.clone()),
             shared,
             settings,
-            ui: None,
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
         }
     }
@@ -652,15 +730,21 @@ impl NiceEguiApp for BorealApp {
         _frame: &mut Frame,
     ) -> Result<(), HandlerError> {
         let bridge = Box::new(NiceBridge::new(self.params.clone(), nice_gui_ctx));
-        let ui = match &mut self.ui {
+        let mut slot = self.interface.lock();
+        let ui = match &mut *slot {
             Some(ui) => {
+                // Nothing of the last window comes back, whatever happened
+                // to it (a measure may have started as it closed).
+                ui.editor_closed();
                 ui.set_bridge(bridge);
                 ui
             }
-            None => self
-                .ui
-                .insert(BorealUi::new(bridge, self.shared.clone(), self.settings)),
+            None => slot.insert(BorealUi::new(bridge, self.shared.clone(), self.settings)),
         };
+        self.interface
+            .0
+            .closed_in_frame
+            .store(false, Ordering::Relaxed);
         // The display's scale may only be known at the first frame, which
         // reloads the textures if it differs.
         ui.load_textures(&egui_ctx);
@@ -671,18 +755,20 @@ impl NiceEguiApp for BorealApp {
         if let Some(scale) = ui.ctx().native_pixels_per_point() {
             self.display_scale.store(scale);
         }
-        if let Some(boreal) = &mut self.ui {
+        let mut slot = self.interface.lock();
+        if let Some(boreal) = &mut *slot {
             boreal.ui(ui);
             apply_pending_scale(ui.ctx(), boreal);
+            let closed = &self.interface.0.closed_in_frame;
+            if closed.swap(false, Ordering::Relaxed) {
+                boreal.editor_closed();
+            }
         }
     }
 
+    /// Not called by nice-plug-egui 0.6.0: see [`CloseOnDrop`].
     fn editor_closed(&mut self) {
-        // The tuner mutes the output: never without a window to close it.
-        self.shared.tuner_open.store(false, Ordering::Relaxed);
-        if let Some(boreal) = &mut self.ui {
-            boreal.editor_closed();
-        }
+        self.interface.close();
     }
 }
 
@@ -715,6 +801,40 @@ mod tests {
         });
         out.drop_without_applying_deltas();
         assert!(painted, "no full-window bg-000 rectangle");
+    }
+
+    /// A window that closes during one of its own frames: the sound comes
+    /// back at once, without waiting for the frame, and the rest is left to
+    /// it. After a frame that panicked, closing still cleans up.
+    #[test]
+    fn closing_never_waits_for_a_frame() {
+        let shared = Arc::new(Shared::default());
+        let interface = Interface::new(shared.clone());
+        let bridge = FakeBridge::default();
+        let boreal = BorealUi::new(
+            Box::new(bridge.clone()),
+            shared.clone(),
+            UserSettings::default(),
+        );
+        *interface.lock() = Some(boreal);
+
+        let mut frame = interface.lock();
+        frame.as_mut().unwrap().open_settings();
+        shared.tuner_open.store(true, Ordering::Relaxed);
+        drop(CloseOnDrop(interface.clone()));
+        assert!(!shared.tuner_open.load(Ordering::Relaxed));
+        assert!(frame.as_ref().unwrap().settings_open(), "left to the frame");
+        drop(frame);
+        assert!(interface.0.closed_in_frame.load(Ordering::Relaxed));
+
+        let held = interface.clone();
+        let _ = std::thread::spawn(move || {
+            let _frame = held.lock();
+            panic!("a frame that panics, on purpose");
+        })
+        .join();
+        drop(CloseOnDrop(interface.clone()));
+        assert!(!interface.lock().as_ref().unwrap().settings_open());
     }
 
     /// A steady level moves the needles to its reading, and silence brings

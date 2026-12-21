@@ -313,6 +313,7 @@ dependencies = [
  "boreal-dsp",
  "boreal-gui",
  "nice-plug",
+ "nice-plug-core",
 ]
 
 [[package]]

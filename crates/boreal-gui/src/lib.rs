@@ -20,13 +20,17 @@ pub use i18n::{Lang, Text, tr};
 pub use settings::{UiScale, UserSettings};
 pub use shared::{AtomicF32, Shared};
 
+use app::{CloseOnDrop, Interface};
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::editor::dpi::{LogicalSize, NativeSize, Size};
-use nice_plug_core::editor::{Editor, HostMethods, ParentWindowHandle, ResizeHint, SpawnedEditor};
+use nice_plug_core::editor::{
+    Editor, EditorHandle, HostMethods, Modifiers, ParentWindowHandle, ResizeHint, SpawnedEditor,
+    VirtualKeyCode,
+};
 use nice_plug_core::params::Params;
 use nice_plug_core::plugin::TrackInfo;
 use nice_plug_egui::{
-    EguiEditor, EguiEditorHandle, EguiEditorState, EguiNiceSettings, RepaintNotifier,
+    EguiEditor, EguiEditorHandle, EguiEditorState, EguiNiceSettings, RepaintNotifier, baseview,
 };
 use std::error::Error;
 use std::sync::Arc;
@@ -34,8 +38,9 @@ use std::sync::Arc;
 /// Window size at 100 %, logical pixels (spec §6.4).
 pub const WINDOW_SIZE: (f64, f64) = (1200.0, 870.0);
 
-/// The plugin's editor: nice-plug-egui's, which it hands everything but
-/// its size to.
+/// The plugin's editor: nice-plug-egui's, which it hands everything to but
+/// its size, whether the host may resize it, and what happens when the
+/// window closes ([`BorealWindow`]).
 ///
 /// nice-plug-egui 0.6.0 reports the window's size without its zoom (the
 /// window scale) before the window first opens, and in logical pixels on
@@ -46,10 +51,90 @@ pub struct BorealEditor {
     inner: EguiEditor<BorealApp>,
     state: Arc<EguiEditorState>,
     display_scale: Arc<AtomicF32>,
+    interface: Interface,
+}
+
+impl BorealEditor {
+    /// The interface, for tests; `None` before the window first opens.
+    #[doc(hidden)]
+    pub fn with_ui<R>(&self, f: impl FnOnce(&mut BorealUi) -> R) -> Option<R> {
+        self.interface.lock().as_mut().map(f)
+    }
+}
+
+/// The open window. Its fields are dropped in order: the window first,
+/// which ends its last frame (on Linux, in a thread of its own), then the
+/// cleanup, which nothing can undo any more. nice-plug opens no other
+/// window before that is done.
+pub struct BorealWindow {
+    window: baseview::Window,
+    _closing: CloseOnDrop,
+}
+
+/// nice-plug-egui's handle, on a [`BorealWindow`].
+pub struct BorealEditorHandle(EguiEditorHandle);
+
+impl EditorHandle for BorealEditorHandle {
+    type Window = BorealWindow;
+    type Error = baseview::Error;
+
+    fn run_until_closed(window: Self::Window) -> Result<(), Self::Error> {
+        let BorealWindow { window, _closing } = window;
+        EguiEditorHandle::run_until_closed(window)
+    }
+
+    fn set_parent(&self, parent: ParentWindowHandle, w: &Self::Window) -> Result<(), Self::Error> {
+        self.0.set_parent(parent, &w.window)
+    }
+
+    fn show(&self, w: &Self::Window) -> Result<(), Self::Error> {
+        self.0.show(&w.window)
+    }
+
+    fn hide(&self, w: &Self::Window) -> Result<(), Self::Error> {
+        self.0.hide(&w.window)
+    }
+
+    fn set_size(&self, size: NativeSize<u32>, w: &Self::Window) -> Result<(), Self::Error> {
+        self.0.set_size(size, &w.window)
+    }
+
+    fn host_main_thread_callback(&self, w: &Self::Window) {
+        self.0.host_main_thread_callback(&w.window);
+    }
+
+    /// The window's own size: only its settings change it.
+    fn adjust_size(&self, _: NativeSize<u32>, w: &Self::Window) -> Option<NativeSize<u32>> {
+        let size = w.window.size();
+        Some(NativeSize::from_logical_or_physical(
+            size.logical,
+            size.physical,
+        ))
+    }
+
+    fn set_fallback_scale_factor(&self, scale: f64, w: &Self::Window) -> Result<(), Self::Error> {
+        self.0.set_fallback_scale_factor(scale, &w.window)
+    }
+
+    fn on_virtual_key_from_host(&self, key: VirtualKeyCode, down: bool, with: Modifiers) -> bool {
+        self.0.on_virtual_key_from_host(key, down, with)
+    }
+
+    fn state_changed(&self) {
+        self.0.state_changed();
+    }
+
+    fn param_value_changed(&self, id: &str, normalized_value: f32) {
+        self.0.param_value_changed(id, normalized_value);
+    }
+
+    fn param_modulation_changed(&self, id: &str, modulation_offset: f32) {
+        self.0.param_modulation_changed(id, modulation_offset);
+    }
 }
 
 impl Editor for BorealEditor {
-    type Handle = EguiEditorHandle;
+    type Handle = BorealEditorHandle;
 
     fn spawn(
         &self,
@@ -59,21 +144,33 @@ impl Editor for BorealEditor {
         gui_context: GuiContext,
         host: Option<HostMethods>,
     ) -> Result<SpawnedEditor<Self::Handle>, Box<dyn Error>> {
-        self.inner.spawn(
+        // Before the window: if it fails to open, what it had begun is
+        // cleaned up too.
+        let closing = CloseOnDrop(self.interface.clone());
+        let SpawnedEditor { handle, window } = self.inner.spawn(
             parent,
             wait_for_parent,
             fallback_scale_factor,
             gui_context,
             host,
-        )
+        )?;
+        Ok(SpawnedEditor {
+            handle: BorealEditorHandle(handle),
+            window: BorealWindow {
+                window,
+                _closing: closing,
+            },
+        })
     }
 
     fn size(&self) -> NativeSize<u32> {
         window_size(self.state.user_scale_factor(), self.display_scale.load())
     }
 
+    /// To the host: the window's scale is chosen in the settings panel, not
+    /// by dragging the window. See also [`window_resize_hint`].
     fn resize_hint(&self) -> ResizeHint {
-        self.inner.resize_hint()
+        ResizeHint::NON_RESIZABLE
     }
 
     fn track_info_updated(&self, info: TrackInfo) {
@@ -83,6 +180,19 @@ impl Editor for BorealEditor {
     unsafe fn assume_standalone_in_process(&self) {
         // SAFETY: the caller upholds the same invariants.
         unsafe { self.inner.assume_standalone_in_process() }
+    }
+}
+
+/// Whether baseview lets the window change size at all, the host aside.
+/// On Linux and macOS, baseview 0.4.2 ignores even the window's own resize
+/// requests, which the window scale needs, unless it is declared resizable
+/// (`SizingStrategy::adjust_size`). On Windows it follows them either way,
+/// and what "resizable" adds there is to take any size the host sends.
+fn window_resize_hint() -> ResizeHint {
+    if cfg!(target_os = "windows") {
+        ResizeHint::NON_RESIZABLE
+    } else {
+        ResizeHint::RESIZABLE
     }
 }
 
@@ -112,16 +222,20 @@ pub fn create_editor(
     );
     let app = BorealApp::new(params, shared, settings);
     let display_scale = app.display_scale.clone();
+    let interface = app.interface.clone();
     let inner = nice_plug_egui::create_egui_editor(
         state.clone(),
         RepaintNotifier::new(),
-        EguiNiceSettings::new().with_tile("Boréal"),
+        EguiNiceSettings::new()
+            .with_tile("Boréal")
+            .with_resize_hint(window_resize_hint()),
         app,
     )?;
     Some(BorealEditor {
         inner,
         state,
         display_scale,
+        interface,
     })
 }
 

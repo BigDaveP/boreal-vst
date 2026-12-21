@@ -117,12 +117,13 @@ jobs:
       # libc, libm and libgcc_s (checked with `readelf -d`, building with
       # PKG_CONFIG=/bin/false). The X11/XCB/GL packages below give x11-dl
       # its library folder through pkg-config and the libraries a window
-      # loads at run time.
+      # loads at run time. Xvfb, EGL and Mesa's drivers are for the tests
+      # that open the editor's window (crates/boreal-plugin/tests).
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-xcb-dev libxcursor-dev libgl-dev libasound2-dev libjack-jackd2-dev
+          sudo apt-get install -y libx11-xcb-dev libxcursor-dev libgl-dev libasound2-dev libjack-jackd2-dev xvfb libegl1 libgl1-mesa-dri
 
       # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
