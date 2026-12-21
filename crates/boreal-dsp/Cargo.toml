@@ -18,3 +18,4 @@ serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 boreal-dsp = { path = ".", features = ["testkit", "serde"] }
+hound = "3.5"
