@@ -114,6 +114,64 @@ fn forge_channel_1_is_clean() {
     }
 }
 
+/// Runs a sine for 1 s and returns the steady-state output (last 0.75 s).
+fn steady(sr: f32, s: ForgeSettings, hz: f32, dbfs: f32) -> Vec<f32> {
+    let mut f = make(sr, s);
+    let y = process_in_blocks(&mut f, &sine(sr, hz, dbfs, 1.0), 64);
+    y[(0.25 * sr) as usize..].to_vec()
+}
+
+/// Channel 3 at `gain`, tone stack near flat (BASS 0, MID 10, TREBLE 10,
+/// PRESENCE 0, RESONANCE 0), defaults otherwise.
+fn ch3_flat(gain: f32) -> ForgeSettings {
+    let mut s = on_channel(3);
+    let k = &mut s.ch[2];
+    k.gain = gain;
+    k.bass = 0.0;
+    k.mid = 10.0;
+    k.treble = 10.0;
+    k.presence = 0.0;
+    s.resonance = 0.0;
+    s
+}
+
+#[test]
+fn forge_channel_3_is_high_gain() {
+    // A modern high-gain lead channel: at the defaults (GAIN 7) it is
+    // saturated over the whole picking range, and its knob still spans
+    // crunch (GAIN 0) to saturation.
+    for sr in RATES {
+        // 1. Low E from a soft (-30 dBFS) to a hard (-12 dBFS) pick: the
+        //    output level barely moves.
+        let level = |dbfs: f32| rms_db(&steady(sr, on_channel(3), 82.4, dbfs));
+        let (soft, hard) = (level(-30.0), level(REF_DBFS));
+        eprintln!("sr {sr}: GAIN 7, -30 dBFS in: {soft:.1} dB, -12 dBFS in: {hard:.1} dB");
+        assert!(
+            (hard - soft).abs() <= 4.0,
+            "sr {sr}: GAIN 7 output {soft} dB at -30 dBFS, {hard} dB at -12 dBFS"
+        );
+        // 2. Real distortion at GAIN 7, even at a moderate pick.
+        let t7 = thd(&steady(sr, ch3_flat(7.0), 110.0, -24.0), sr, 110.0);
+        eprintln!(
+            "sr {sr}: GAIN 7, flat stack, -24 dBFS: THD {:.1} %",
+            100.0 * t7
+        );
+        assert!(t7 >= 0.5, "sr {sr}: GAIN 7 THD {t7} at -24 dBFS");
+        // 3. GAIN 0 is clearly less distorted than GAIN 7 at the reference.
+        let at_ref = |gain: f32| thd(&steady(sr, ch3_flat(gain), 110.0, REF_DBFS), sr, 110.0);
+        let (t0, t7) = (at_ref(0.0), at_ref(7.0));
+        eprintln!(
+            "sr {sr}: flat stack, -12 dBFS: THD {:.1} % at GAIN 0, {:.1} % at GAIN 7",
+            100.0 * t0,
+            100.0 * t7
+        );
+        assert!(
+            t0 <= 0.5 * t7,
+            "sr {sr}: THD {t0} at GAIN 0, {t7} at GAIN 7"
+        );
+    }
+}
+
 #[test]
 fn forge_gain_knob_lives() {
     // Each of harmonics 3 to 9, relative to the fundamental, rises >= 10 dB.

@@ -25,6 +25,16 @@
 //! - 3, lead: four stages, a tight high-pass (-3 dB at 120 Hz, 12 dB/oct)
 //!   before the second stage, treble roll-offs between the later stages.
 //!
+//! The gain pot sits after the first stage. On channels 1 and 2 it is
+//! dB-linear (30 and 40 dB of range). Channel 3 has an audio taper: its
+//! attenuation, in dB, is 62 times the square of the knob's distance from
+//! GAIN 10 (0..1). Most of the range sits on the lower half of the knob:
+//! GAIN 0, 2, 5, 7 and 10 are -62, -40, -15.5, -5.6 and 0 dB. So, as on a
+//! modern high-gain amp, the upper part of the knob saturates whatever the
+//! picking strength (from GAIN 6 up, a low E picked soft, -30 dBFS, and
+//! hard, -12 dBFS, come out within about a dB), while GAIN 0 to 2 stay
+//! light crunch.
+//!
 //! Every stage inverts, as a triode does, so cascaded stages clip
 //! alternately on either half-wave; the preamp output polarity is then
 //! made the same on every channel, so the crossfade never cancels.
@@ -150,8 +160,13 @@ struct StageVoice {
 struct Voice {
     stages: &'static [StageVoice],
     /// The gain pot sits after the first stage: GAIN 10 is 0 dB, GAIN 0
-    /// is `-gain_range_db` (dB-linear taper).
+    /// is `-gain_range_db`.
     gain_range_db: f32,
+    /// Pot taper: at knob position `k` (GAIN / 10) the pot attenuates by
+    /// `gain_range_db * (1 - k)^gain_taper` dB. 1 is dB-linear; 2 is an
+    /// audio taper that spends most of its range on the lower half of the
+    /// knob and little on the upper half.
+    gain_taper: i32,
     /// Treble lift of the bright cap at GAIN 0, dB (fades to 0 at GAIN 10).
     bright_db: f32,
     bright_hz: f32,
@@ -175,6 +190,7 @@ const VOICES: [Voice; 3] = [
     Voice {
         stages: &[st(0.5, -6.0, 0.0, 0.0), st(0.5, 24.0, 12_000.0, 0.0)],
         gain_range_db: 30.0,
+        gain_taper: 1,
         bright_db: 6.0,
         bright_hz: 1_500.0,
         tight_hz: 0.0,
@@ -188,24 +204,29 @@ const VOICES: [Voice; 3] = [
             st(0.4, 20.0, 8_000.0, 0.0),
         ],
         gain_range_db: 40.0,
+        gain_taper: 1,
         bright_db: 0.0,
         bright_hz: 1_500.0,
         tight_hz: 0.0,
         out_db: 6.0,
     },
-    // 3: lead, high gain.
+    // 3: lead, high gain. The second stage's drive sets how hot GAIN 10
+    // is; the taper sets where saturation starts on the knob (about GAIN 4
+    // at a hard pick). Its output sits 2 dB below channel 2's: saturated
+    // over the whole note rather than on the attack alone, it is denser.
     Voice {
         stages: &[
             st(0.5, 0.0, 0.0, 0.0),
-            st(0.6, 30.0, 7_000.0, -12.0),
+            st(0.6, 32.0, 7_000.0, -12.0),
             st(0.5, 24.0, 6_500.0, -12.0),
             st(0.4, 20.0, 6_000.0, 0.0),
         ],
-        gain_range_db: 56.0,
+        gain_range_db: 62.0,
+        gain_taper: 2,
         bright_db: 0.0,
         bright_hz: 1_500.0,
         tight_hz: 120.0,
-        out_db: 6.0,
+        out_db: 4.0,
     },
 ];
 
@@ -306,7 +327,7 @@ impl Preamp {
 
     fn set_gain(&mut self, gain: f32) {
         let k = gain.clamp(0.0, 10.0) / 10.0;
-        let pot = db_to_gain(-self.voice.gain_range_db * (1.0 - k));
+        let pot = db_to_gain(-self.voice.gain_range_db * (1.0 - k).powi(self.voice.gain_taper));
         let bright = (db_to_gain(self.voice.bright_db) - 1.0) * (1.0 - k);
         self.targets = (pot, bright);
         self.pot.set_target(pot);
