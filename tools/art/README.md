@@ -62,7 +62,7 @@ Format du manifest : coordonnées logiques à 100 %. `images.<nom>` donne `w`, `
 | `overlays` | images posées **après** le contenu dessiné en direct (reflet du VFD, lèvre des VU) |
 | `modes` | (`tn1_big`) les 14 modes de l'accordeur dans l'ordre imprimé sur l'échelle : `label` imprimé (`3`, `2`, `♭`, `BASS`, `6`…) et `led`, la DEL sous laquelle il est imprimé (−10…10, décalage depuis la DEL centrale) |
 
-Ordre de pose d'un objet : ombre, image, lampes, knobs, interrupteurs, capuchons, contenu en direct (aiguille, points du VFD), puis `overlays`. Les calques de la fenêtre se posent dans l'ordre de `window3.py` : `floor`, `tn1` (au repos : son corps seul), `clamp`, `ember`, `stage`, `cab_a`, `forge_a`, `floor_cables`, `rack`, `topbar` (avec `vu_in`, `vu_out`) ; `tn1_big` (la TN-1 ouverte, 440 × 778, centrée sur la fenêtre) par-dessus quand l'accordeur est ouvert.
+Ordre de pose d'un objet : ombre, image, lampes, knobs, interrupteurs, capuchons, contenu en direct (aiguille, points du VFD), puis `overlays`. Les calques de la fenêtre se posent dans l'ordre de `window3.py` : `floor`, `tn1` (au repos : son corps seul), `clamp`, `ember`, `stage`, `cab_a`, `forge_a`, `floor_cables` (ou `floor_cables_bypass` quand le câble de la TN-1 part de sa prise BYPASS, règle R42), `rack`, `topbar` (avec `vu_in`, `vu_out`) ; `tn1_big` (la TN-1 ouverte, boîtier de 440 × 778 centré sur la fenêtre, ses deux prises de sortie à droite ; lampes `plug_output` et `plug_bypass` : la fiche dans la prise choisie) par-dessus quand l'accordeur est ouvert.
 
 Les grains, le martelé et le brossage du métal utilisent `feTurbulence` : `resvg` et Chromium dessinent le même genre de bruit mais pas la même graine, donc les stries du métal brossé ne sont pas identiques pixel à pixel.
 

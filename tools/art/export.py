@@ -351,19 +351,23 @@ def floor(ex):
     faces = {'tn1': tn1.face(parts='fixed'), 'clamp': gear2.clamp_pedal(parts='fixed'),
              'ember': gear2.ember_pedal(parts='fixed')}
     radii = {'tn1': 4, 'clamp': 4, 'ember': 5}  # the faces' corners (16 and 24 units) at 100 px wide
-    only = {'tn1': {'check', 'pedal'}}  # on the board, the TN-1 only lights its CHECK LED
+    # on the board, the TN-1 only lights its CHECK LED; its plugs are the cables layer's
+    only = {'tn1': {'check', 'pedal', 'jack_output', 'jack_bypass'}}
     for name, face in faces.items():
         kit_object(ex, name, face, *rects[name], radii[name], only.get(name))
 
     # The cables: one layer over the scene, as the mockup draws its last cable. Where they pass behind a pedal
-    # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front.
-    behind, front = window3.cables_step3(WIN_W)
+    # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front. Two versions
+    # (rule R42): the TN-1's cable in its OUTPUT jack (`floor_cables`) or in its BYPASS jack
+    # (`floor_cables_bypass`); the other cables are the same.
     x, y, w, h = 0, y0, 640, 480
     shapes = ''.join(silhouette(*rects[k], rx) for k, rx in radii.items())
     mask = (f'<mask id="behindPedals" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">'
             f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff"/>{shapes}</mask>')
-    ex.region('floor_cables', x, y, w, h, f'{mask}<g mask="url(#behindPedals)">{behind}</g>{front}')
-    ex.objects['floor_cables'] = {'image': 'floor_cables', 'x': x, 'y': y}
+    for name, bypass in (('floor_cables', False), ('floor_cables_bypass', True)):
+        behind, front = window3.cables_step3(WIN_W, bypass)
+        ex.region(name, x, y, w, h, f'{mask}<g mask="url(#behindPedals)">{behind}</g>{front}')
+        ex.objects[name] = {'image': name, 'x': x, 'y': y}
 
 
 # ---------- stage ----------
@@ -409,12 +413,13 @@ def rack(ex):
 # ---------- TN-1, open ----------
 
 def tn1_big(ex):
-    """The TN-1 opened over the window, at 440 x 778: the body unlit, a lit sprite for each light, the
-    buttons' zones, and where each tuning mode is printed on the scale (`modes`: label and the LED it
-    sits under, in printed order)."""
+    """The TN-1 opened over the window, at 440 x 778: the body unlit (with its two bare output jacks, out of
+    the box on the right), a lit sprite for each light and for the plug in each output jack, the buttons' and
+    jacks' zones, and where each tuning mode is printed on the scale (`modes`: label and the LED it sits
+    under, in printed order)."""
     face = tn1.face(parts='fixed')
-    X, Y = (WIN_W - face.w) // 2, (WIN_H - face.h) // 2  # centred on the window
-    ex.image('tn1_big', face.w, face.h, face.svg)
+    X, Y = (WIN_W - face.w) // 2, (WIN_H - face.h) // 2  # the box centred on the window
+    ex.image('tn1_big', face.w + tn1.OUTSIDE_W, face.h, face.svg)
     obj = {'image': 'tn1_big', 'x': X, 'y': Y, 'shadow': shadow_image(ex, 'tn1_big_shadow', face.w, face.h, 16),
            'modes': [{'label': label, 'led': led} for label, led in tn1.MODES]}
     kit_controls(ex, 'tn1_big', face, 1, obj)

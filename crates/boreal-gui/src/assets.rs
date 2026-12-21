@@ -262,6 +262,7 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "ember_shadow",
     "floor",
     "floor_cables",
+    "floor_cables_bypass",
     "forge_a",
     "forge_glow",
     "jewel_r6_5_off",
@@ -299,6 +300,8 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "tn1_big_led_7_on",
     "tn1_big_led_8_on",
     "tn1_big_led_9_on",
+    "tn1_big_plug_bypass_on",
+    "tn1_big_plug_output_on",
     "tn1_big_seg_a_on",
     "tn1_big_seg_b_on",
     "tn1_big_seg_c_on",
@@ -525,6 +528,28 @@ impl Assets {
         }
     }
 
+    /// Draws image `name` centred on `center`, `zoom` times its size,
+    /// multiplied by `tint`.
+    pub fn paint_centred_with(
+        &self,
+        painter: &Painter,
+        name: &str,
+        center: Pos2,
+        zoom: f32,
+        tint: Color32,
+    ) {
+        let Some(image) = self.images.get(name) else {
+            debug_assert!(false, "image {name:?} not loaded");
+            return;
+        };
+        let min = center - image.size * zoom / 2.0;
+        let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        for (rect, texture) in &image.tiles {
+            let tile = Rect::from_min_size(min + rect.min.to_vec2() * zoom, rect.size() * zoom);
+            painter.image(texture.id(), tile, full, tint);
+        }
+    }
+
     /// Draws the image of filmstrip `name` for value `v` centred on `center`.
     pub fn paint_frame(&self, painter: &Painter, name: &str, center: Pos2, v: f32) {
         let Some(strip) = self.filmstrips.get(name) else {
@@ -562,10 +587,11 @@ mod tests {
                 .any(|o| manifest.images_of(&manifest.objects[o]).any(|i| i == *name));
             assert!(used, "{name} is compiled in but not drawn");
         }
-        // The big TN-1 included: body, shadow and its 32 lit sprites.
+        // The big TN-1 included: body, shadow, its 32 lit sprites and its
+        // two plugs.
         let big = &manifest.objects[crate::views::tuner::OBJECT];
-        assert_eq!(big.lamps.len(), 32);
-        assert_eq!(manifest.images_of(big).count(), 34);
+        assert_eq!(big.lamps.len(), 34);
+        assert_eq!(manifest.images_of(big).count(), 36);
     }
 
     /// The modes printed on the TN-1's scale, one per mode, each under its

@@ -13,7 +13,8 @@
 //! switches, only with the sample rate.
 //!
 //! The tuner runs only while it is on; turning it on mutes the output with a
-//! 5 ms fade while the analysis goes on.
+//! 5 ms fade while the analysis goes on, unless `tuner_thru` lets the sound
+//! through (the tuner pedal's BYPASS output, rule R42).
 //!
 //! Two RMS meters feed the VU needles: the input after calibration, and the
 //! left output after the volume and the tuner mute.
@@ -47,6 +48,10 @@ pub struct ChainSettings {
     /// (-40..0; brought to the -12 dBFS reference).
     pub cal_dbfs: f32,
     pub tuner_on: bool,
+    /// While the tuner is on, the output is heard instead of muted. Absent
+    /// from older settings files: `false`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tuner_thru: bool,
     pub clamp_on: bool,
     pub clamp: ClampSettings,
     pub ember_on: bool,
@@ -62,6 +67,7 @@ impl Default for ChainSettings {
         Self {
             cal_dbfs: REFERENCE_PEAK_DBFS,
             tuner_on: false,
+            tuner_thru: false,
             clamp_on: false,
             clamp: ClampSettings::default(),
             ember_on: false,
@@ -188,8 +194,13 @@ fn volume_gain(out_db: f32) -> f32 {
     db_to_gain(db + OUTPUT_TRIM_DB)
 }
 
-fn mute_target(tuner_on: bool) -> f32 {
-    if tuner_on { 0.0 } else { 1.0 }
+/// 0 while the tuner mutes the output, else 1.
+fn mute_target(s: &ChainSettings) -> f32 {
+    if s.tuner_on && !s.tuner_thru {
+        0.0
+    } else {
+        1.0
+    }
 }
 
 impl Chain {
@@ -243,7 +254,7 @@ impl Chain {
         for (sm, v) in [
             (&mut self.cal, cal_gain(s.cal_dbfs)),
             (&mut self.volume, volume_gain(s.out_db)),
-            (&mut self.mute, mute_target(s.tuner_on)),
+            (&mut self.mute, mute_target(&s)),
         ] {
             sm.prepare(sr);
             sm.snap(v);
@@ -267,7 +278,7 @@ impl Chain {
         self.forge.set(&s.forge);
         self.cab.set(&s.cab);
         self.volume.set_target(volume_gain(s.out_db));
-        self.mute.set_target(mute_target(s.tuner_on));
+        self.mute.set_target(mute_target(s));
     }
 
     /// Clears the internal state (no allocation); settings jump to their targets.
@@ -287,7 +298,7 @@ impl Chain {
         self.ember_bypass.mix.snap(Bypass::target(s.ember_on));
         self.cal.snap(cal_gain(s.cal_dbfs));
         self.volume.snap(volume_gain(s.out_db));
-        self.mute.snap(mute_target(s.tuner_on));
+        self.mute.snap(mute_target(&s));
     }
 
     /// Audio thread. Processes `input` into both outputs; any length (the

@@ -6,11 +6,11 @@ use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::settings::UserSettings;
 use boreal_gui::tuner_logic::{
-    Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerReading, read,
+    Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerOutput, TunerPanel, TunerReading, read,
 };
-use boreal_gui::views::tuner::SHADE;
+use boreal_gui::views::tuner::{SHADE, segments};
 use boreal_gui::{BorealApp, BorealUi, Shared};
-use egui::{Key, Pos2, Shape, pos2, vec2};
+use egui::{Color32, Key, Pos2, Shape, pos2, vec2};
 use egui_kittest::Harness;
 use nice_plug_core::params::Params;
 use nice_plug_core::params::internals::ParamPtr;
@@ -149,6 +149,53 @@ fn bass_strings() {
     assert!(r.in_tune, "{}", r.cents);
 }
 
+/// The 7-string guitar (rule R42): string 7 is B1, shown `7`, lowered
+/// like the others in the ♭ modes.
+#[test]
+fn guitar_seven_strings() {
+    let r = reading(61.74, guitar(0));
+    assert_eq!((r.glyph, r.sharp), ('7', false));
+    assert!(r.in_tune, "{}", r.cents);
+    let r = reading(58.27, guitar(1));
+    assert_eq!(r.glyph, '7');
+    assert!(r.in_tune, "{}", r.cents);
+    // The six others are still there.
+    assert_eq!(reading(82.41, guitar(0)).glyph, '6');
+    assert_eq!(reading(329.63, guitar(0)).glyph, '1');
+    let r = reading(64.0, guitar(0));
+    assert_eq!(r.glyph, '7');
+    assert!(near(r.cents, 61.0, 1.5), "{}", r.cents);
+    assert_ne!(segments('7'), 0);
+}
+
+/// The 5- and 6-string bass (rule R42): low B0 shows `b`, high C3 shows
+/// `C`, E A D G stay 4 to 1.
+#[test]
+fn bass_five_six_strings() {
+    let r = reading(30.87, bass(0));
+    assert_eq!((r.glyph, r.sharp), ('b', false));
+    assert!(r.in_tune, "{}", r.cents);
+    let r = reading(130.81, bass(0));
+    assert_eq!((r.glyph, r.sharp), ('C', false));
+    assert!(r.in_tune, "{}", r.cents);
+    let r = reading(41.20, bass(0));
+    assert_eq!(r.glyph, '4');
+    assert!(r.in_tune, "{}", r.cents);
+    assert_eq!(reading(98.0, bass(0)).glyph, '1');
+    // Lowered with the others: B0 ♭1 is A#0, C3 ♭3 is A2.
+    let r = reading(29.14, bass(1));
+    assert_eq!(r.glyph, 'b');
+    assert!(r.in_tune, "{}", r.cents);
+    let r = reading(110.0, bass(3));
+    assert_eq!(r.glyph, 'C');
+    assert!(r.in_tune, "{}", r.cents);
+    // The display can show both, `b` as the note B does.
+    assert_ne!(segments('b'), 0);
+    assert_eq!(segments('b'), segments('B'));
+    assert_ne!(segments('C'), 0);
+    assert_ne!(segments('b'), segments('C'));
+}
+
 // ------------------------------------------------------------------ meters
 
 /// A reading `cents` off, as `read` would give it.
@@ -238,10 +285,11 @@ fn meter_stream_moves() {
         "{}",
         stream_left(20.0)
     );
-    // In tune: it stops on the three centre LEDs.
+    // In tune: it stops on the three centre LEDs (before the in-tune
+    // sweep, half a second in).
     let mut s = MeterState::default();
     run(&mut s, -20.0, Meter::Stream, 0.7);
-    run(&mut s, 1.0, Meter::Stream, 0.5);
+    run(&mut s, 1.0, Meter::Stream, 0.4);
     assert_eq!(s.lit(), [-1, 0, 1]);
     assert_eq!(s.arrows(), (true, true));
     // It loops round the 21 LEDs and stays on the scale.
@@ -273,6 +321,173 @@ fn tuner_holds_one_second() {
     s.update(None, Meter::Stream, DT);
     assert!(s.lit().is_empty());
     assert_eq!(s.arrows(), (false, false));
+}
+
+/// A frame of the in-tune sweep: the two LEDs `-k` and `k` (one LED at the
+/// centre), or `None` for anything else.
+fn sweep_pair(lit: &[i8]) -> Option<i8> {
+    match lit {
+        [0] => Some(0),
+        [a, b] if *a == -*b && *b > 0 => Some(*b),
+        _ => None,
+    }
+}
+
+/// The runs of frames in `seen` that show a sweep: (first index, the
+/// pairs in order).
+fn sweeps(seen: &[Vec<i8>]) -> Vec<(usize, Vec<i8>)> {
+    let mut out: Vec<(usize, Vec<i8>)> = Vec::new();
+    let mut last = None;
+    for (i, lit) in seen.iter().enumerate() {
+        match sweep_pair(lit) {
+            Some(k) if last == Some(i.wrapping_sub(1)) => {
+                out.last_mut().unwrap().1.push(k);
+                last = Some(i);
+            }
+            Some(k) => {
+                out.push((i, vec![k]));
+                last = Some(i);
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+/// The in-tune sweep (rule R42): in tune without a break for 0.5 s, the LEDs run
+/// from both ends to the centre in 0.4 s, once per note, then the in-tune
+/// display; the next sweep needs the note to leave the in-tune zone or to
+/// go.
+#[test]
+fn accu_pitch_sweeps_once() {
+    let mut s = MeterState::default();
+    let tune = off_by(0.5);
+    let mut seen = Vec::new();
+    for _ in 0..180 {
+        s.update(Some(&tune), Meter::Cent, DT);
+        seen.push(s.lit().to_vec());
+    }
+    let found = sweeps(&seen);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (start, pairs) = &found[0];
+    // 0.5 s in (frame 30 ends at 0.5 s), from the ends…
+    assert!((29..=30).contains(start), "{start}");
+    assert_eq!(pairs[0], 10);
+    // …to the centre, in 0.4 s.
+    assert!(pairs.windows(2).all(|w| w[1] <= w[0]), "{pairs:?}");
+    assert!(pairs.last().unwrap() <= &1, "{pairs:?}");
+    assert!((23..=25).contains(&pairs.len()), "{}", pairs.len());
+    // Before and after: the in-tune display.
+    for (i, lit) in seen.iter().enumerate() {
+        if i < *start || i >= start + pairs.len() {
+            assert_eq!(lit, &[-1, 0, 1], "frame {i}");
+        }
+    }
+    assert_eq!(s.arrows(), (true, true));
+
+    // At +10 ¢ for a moment, then in tune again: a new sweep 0.5 s later.
+    run(&mut s, 10.0, Meter::Cent, 0.1);
+    assert_ne!(s.lit(), [-1, 0, 1]);
+    assert_eq!(s.arrows(), (false, true));
+    let mut seen = Vec::new();
+    for _ in 0..90 {
+        s.update(Some(&tune), Meter::Cent, DT);
+        seen.push(s.lit().to_vec());
+    }
+    let found = sweeps(&seen);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!((29..=30).contains(&found[0].0), "{found:?}");
+
+    // The note goes (the hold is over), then comes back: armed again.
+    s.update(None, Meter::Cent, DT);
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        s.update(Some(&tune), Meter::Cent, DT);
+        seen.push(s.lit().to_vec());
+    }
+    assert_eq!(sweeps(&seen).len(), 1);
+
+    // A break in the in-tune run starts the half second again.
+    let mut s = MeterState::default();
+    run(&mut s, 0.5, Meter::Cent, 0.4);
+    run(&mut s, 5.0, Meter::Cent, 1.0 / 60.0);
+    let mut seen = Vec::new();
+    for _ in 0..28 {
+        s.update(Some(&tune), Meter::Cent, DT);
+        seen.push(s.lit().to_vec());
+    }
+    assert!(sweeps(&seen).is_empty(), "{seen:?}");
+
+    // The stream display sweeps too.
+    let mut s = MeterState::default();
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        s.update(Some(&tune), Meter::Stream, DT);
+        seen.push(s.lit().to_vec());
+    }
+    assert_eq!(sweeps(&seen).len(), 1);
+}
+
+/// Reduced motion: no sweep, on the meter or the pedal.
+#[test]
+fn accu_pitch_skipped_when_reduced() {
+    let mut s = MeterState::default();
+    for _ in 0..120 {
+        s.jump(Some(&off_by(0.5)));
+        assert_eq!(s.lit(), [-1, 0, 1]);
+    }
+    let settings = UserSettings::default();
+    let mut panel = TunerPanel::default();
+    for i in 0..120 {
+        let lights = panel.frame(82.41, &settings, 0, f64::from(i) / 60.0, DT, true);
+        assert_eq!(lights.leds, [-1, 0, 1], "frame {i}");
+    }
+    // Without it, the pedal sweeps.
+    let mut panel = TunerPanel::default();
+    let swept = (0..120).any(|i| {
+        let lights = panel.frame(82.41, &settings, 0, f64::from(i) / 60.0, DT, false);
+        lights.leds == [-10, 10]
+    });
+    assert!(swept);
+}
+
+/// MODE shows the chosen mode's LED alone for two seconds.
+#[test]
+fn mode_led_two_seconds() {
+    let settings = UserSettings::default();
+    let mut panel = TunerPanel::default();
+    panel.frame(81.5, &settings, 4, 10.0, DT, true);
+    let meter = panel.lights().leds.clone();
+    assert_eq!(meter, [-4]);
+    panel.show_mode(10.0);
+    for now in [10.0, 11.0, 11.9, 11.99] {
+        assert_eq!(
+            panel.frame(81.5, &settings, 4, now, DT, true).leds,
+            [4],
+            "{now}"
+        );
+    }
+    assert_eq!(panel.frame(81.5, &settings, 4, 12.01, DT, true).leds, meter);
+}
+
+/// PITCH: the A4's last digit blinks at 2 Hz while it shows (1.5 s).
+#[test]
+fn pitch_digit_blinks() {
+    let settings = UserSettings {
+        a4_hz: 441.0,
+        ..UserSettings::default()
+    };
+    let mut panel = TunerPanel::default();
+    panel.show_pitch(10.0);
+    let glyph =
+        |panel: &mut TunerPanel, now: f64| panel.frame(82.41, &settings, 0, now, DT, false).glyph;
+    assert_eq!(glyph(&mut panel, 10.1), Some('1'));
+    assert_eq!(glyph(&mut panel, 10.35), None);
+    assert_eq!(glyph(&mut panel, 10.6), Some('1'));
+    assert_eq!(glyph(&mut panel, 10.85), None);
+    assert_eq!(glyph(&mut panel, 11.1), Some('1'));
+    // Over: the note.
+    assert_eq!(glyph(&mut panel, 11.6), Some('E'));
 }
 
 // ------------------------------------------------------------- the window
@@ -404,16 +619,45 @@ impl Rig {
         UserSettings::load_from(&self.path)
     }
 
-    /// The lit sprite of a lamp is painted this frame.
+    /// The lit sprite of a lamp is painted this frame, untinted.
     fn lamp_lit(&self, object: &str, name: &str) -> bool {
+        self.sprite_painted(object, name, 1.0, |c| c == Color32::WHITE)
+    }
+
+    /// The lit sprite of a lamp, `zoom` times its size, painted with a
+    /// tint `tint` accepts.
+    fn sprite_painted(
+        &self,
+        object: &str,
+        name: &str,
+        zoom: f32,
+        tint: impl Fn(Color32) -> bool,
+    ) -> bool {
         let (center, size) = lamp_at(object, name);
         self.h.output().shapes.iter().any(|s| match &s.shape {
             Shape::Mesh(m) => {
                 let r = m.calc_bounds();
-                (r.center() - center).length() < 0.01 && (r.size() - size).length() < 0.01
+                (r.center() - center).length() < 0.01
+                    && (r.size() - size * zoom).length() < 0.01
+                    && m.vertices.iter().all(|v| tint(v.color))
             }
             _ => false,
         })
+    }
+
+    /// The names of the textures painted this frame.
+    fn textures(&self) -> Vec<String> {
+        let tex = self.h.ctx.tex_manager();
+        let tex = tex.read();
+        self.h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Mesh(m) => tex.meta(m.texture_id).map(|t| t.name.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Whether the shade over the scene covers `at`.
@@ -487,7 +731,7 @@ fn mode_button_cycles() {
         r.click(hit_at("tn1_big", "mode"));
         assert_eq!(usize::from(r.h.state().settings().tuner_mode), want);
         assert_eq!(usize::from(r.saved().tuner_mode), want, "saved");
-        // The chosen mode's LED, alone, for a second.
+        // The chosen mode's LED, alone, for two seconds.
         let lights = r.h.state().tuner_lights();
         assert_eq!(lights.leds, [mode_led(want)], "mode {want}");
         assert!(!lights.flat_arrow && !lights.sharp_arrow);
@@ -495,8 +739,9 @@ fn mode_button_cycles() {
         assert!(r.lamp_lit("tn1_big", &led), "{led}");
     }
     assert_eq!(r.h.state().settings().tuner_mode, 13);
-    // Two frames have passed since the click; a second after it, the meter.
-    r.frames(54);
+    // Two frames have passed since the click; two seconds after it, the
+    // meter.
+    r.frames(114);
     assert_eq!(r.h.state().tuner_lights().leds, [mode_led(13)]);
     r.frames(6);
     assert_eq!(r.h.state().tuner_lights().leds, meter_leds);
@@ -677,6 +922,147 @@ fn tuner_opens_and_mutes() {
     assert!(!shared.tuner_open.load(Ordering::Relaxed));
 }
 
+/// STREAM / CENT held two seconds: high brightness, the display kept; a
+/// shorter press switches the display on release, the brightness kept.
+/// Not saved; a new plugin starts at normal brightness.
+#[test]
+fn long_press_brightness() {
+    let mut r = rig("bright");
+    r.shared.tuner_open.store(true, Ordering::Relaxed);
+    r.shared.tuner_hz.store(81.5);
+    r.frames(60);
+    assert!(!r.h.state().tuner_bright());
+    let at = hit_at("tn1_big", "stream_cent");
+    r.h.hover_at(at);
+    r.h.step();
+
+    // Held: at 1.9 s nothing yet; at 2.0 s bright, while still held.
+    r.h.drag_at(at);
+    r.h.step();
+    r.frames(113);
+    assert!(!r.h.state().tuner_bright());
+    r.frames(7);
+    assert!(r.h.state().tuner_bright());
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Cent);
+    r.h.drop_at(at);
+    r.h.step();
+    r.frames(2);
+    assert!(r.h.state().tuner_bright());
+    assert_eq!(
+        r.h.state().settings().tuner_meter,
+        Meter::Cent,
+        "never both"
+    );
+    assert!(!r.path.exists(), "nothing to save");
+
+    // Bright: the lit LED's halo 1.6 times as large, the unlit ones show a
+    // little.
+    let lit = format!("led_{}", r.h.state().tuner_lights().leds[0]);
+    assert!(r.lamp_lit("tn1_big", &lit));
+    assert!(r.sprite_painted("tn1_big", &lit, 1.6, |c| c.a() < 255));
+    assert!(r.sprite_painted("tn1_big", "led_10", 1.0, |c| c.a() < 255));
+    assert!(!r.lamp_lit("tn1_big", "led_10"));
+
+    // A short press: the display switches on release, the brightness stays.
+    r.h.drag_at(at);
+    r.h.step();
+    r.frames(17);
+    assert_eq!(
+        r.h.state().settings().tuner_meter,
+        Meter::Cent,
+        "on release"
+    );
+    r.h.drop_at(at);
+    r.h.step();
+    r.frames(2);
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Stream);
+    assert_eq!(r.saved().tuner_meter, Meter::Stream);
+    assert!(r.h.state().tuner_bright());
+
+    // Held again: back to normal.
+    r.h.drag_at(at);
+    r.h.step();
+    r.frames(121);
+    r.h.drop_at(at);
+    r.h.step();
+    r.frames(2);
+    assert!(!r.h.state().tuner_bright());
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Stream);
+    assert!(!r.sprite_painted("tn1_big", "led_10", 1.0, |c| c.a() < 255));
+
+    // Bright again, then the plugin is loaded anew: normal.
+    r.h.drag_at(at);
+    r.h.step();
+    r.frames(121);
+    r.h.drop_at(at);
+    r.h.step();
+    assert!(r.h.state().tuner_bright());
+    let text = std::fs::read_to_string(&r.path).unwrap();
+    assert!(!text.contains("bright"), "{text}");
+    let fresh = BorealUi::new(
+        Box::new(FakeBridge::default()),
+        Arc::new(Shared::default()),
+        r.saved(),
+    );
+    assert!(!fresh.tuner_bright());
+}
+
+/// A click on a jack moves the TN-1's cable there (rule R42): BYPASS lets
+/// the sound through while the tuner is open. Saved, and the cables layer
+/// shows the plug in that jack.
+#[test]
+fn bypass_jack_click() {
+    let mut r = rig("jack");
+    assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Output);
+    assert!(!r.shared.tuner_bypass.load(Ordering::Relaxed));
+    let layers = |r: &Rig| {
+        let t = r.textures();
+        (
+            t.iter().any(|n| n == "floor_cables"),
+            t.iter().any(|n| n == "floor_cables_bypass"),
+        )
+    };
+    assert_eq!(layers(&r), (true, false));
+
+    r.click(hit_at("tn1", "jack_bypass"));
+    assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Bypass);
+    assert_eq!(r.saved().tuner_output, TunerOutput::Bypass);
+    assert!(r.shared.tuner_bypass.load(Ordering::Relaxed));
+    assert_eq!(layers(&r), (false, true));
+    assert!(!r.open(), "the jack does not open the tuner");
+
+    r.click(hit_at("tn1", "jack_output"));
+    assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Output);
+    assert_eq!(r.saved().tuner_output, TunerOutput::Output);
+    assert!(!r.shared.tuner_bypass.load(Ordering::Relaxed));
+    assert_eq!(layers(&r), (true, false));
+
+    // Open, the big pedal shows its plug in the chosen jack, and its jacks
+    // move it too, without closing it.
+    r.key(Key::T);
+    assert!(r.lamp_lit("tn1_big", "plug_output"));
+    assert!(!r.lamp_lit("tn1_big", "plug_bypass"));
+    r.click(hit_at("tn1_big", "jack_bypass"));
+    assert!(r.open());
+    assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Bypass);
+    assert!(r.shared.tuner_bypass.load(Ordering::Relaxed));
+    assert!(r.lamp_lit("tn1_big", "plug_bypass"));
+    assert!(!r.lamp_lit("tn1_big", "plug_output"));
+    r.click(hit_at("tn1_big", "jack_output"));
+    assert!(r.open());
+    assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Output);
+
+    // The settings' choice reaches the audio thread when the interface
+    // starts.
+    let shared = Arc::new(Shared::default());
+    let settings = UserSettings {
+        tuner_output: TunerOutput::Bypass,
+        ..UserSettings::default()
+    };
+    let _ui = BorealUi::new(Box::new(FakeBridge::default()), shared.clone(), settings);
+    assert!(shared.tuner_bypass.load(Ordering::Relaxed));
+}
+
 /// A new window's clock starts again at 0: a PITCH or MODE display that
 /// was running when the window closed does not come back in the next one.
 #[test]
@@ -795,6 +1181,12 @@ fn snapshot(name: &str, hz: f32, tuner_mode: u8) {
         tuner_mode,
         ..UserSettings::default()
     };
+    snapshot_after(name, hz, settings, 180);
+}
+
+/// The big tuner on `hz` after `steps` frames at 60 per second.
+#[cfg(feature = "snapshots")]
+fn snapshot_after(name: &str, hz: f32, settings: UserSettings, steps: usize) {
     let shared = Arc::new(Shared::default());
     // Nothing is clicked, so nothing is saved there.
     let boreal = BorealUi::new(
@@ -812,8 +1204,32 @@ fn snapshot(name: &str, hz: f32, tuner_mode: u8) {
         .wgpu()
         .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
     // Three seconds: the needle settles.
-    h.run_steps(180);
+    h.run_steps(steps);
     h.snapshot(name);
+}
+
+/// The cable in BYPASS: the big pedal's plug in its lower jack.
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_tuner_bypass() {
+    let settings = UserSettings {
+        tuner_output: TunerOutput::Bypass,
+        ..UserSettings::default()
+    };
+    snapshot_after("snapshot_tuner_bypass", 81.9, settings, 180);
+}
+
+/// The in-tune sweep half way: in tune since 0.7 s, the two LEDs half way to the
+/// centre.
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_tuner_accu_pitch() {
+    snapshot_after(
+        "snapshot_tuner_accu_pitch",
+        82.41,
+        UserSettings::default(),
+        42,
+    );
 }
 
 /// Chromatic ♭0, E about 10 cents low.

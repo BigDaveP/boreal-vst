@@ -8,9 +8,16 @@ the seven segments of the digit (`seg_a` ... `seg_g`). The plugin lights them.
 
 MODES is the scale printed under the meter: each label sits under an LED (its
 offset from the centre LED), the 14 tuning modes in the order they are printed.
+
+Two outputs on the right flank, as on the real pedal (rule R42): OUTPUT (muted
+while tuning) above BYPASS (always heard), at heights JACK_Y. Each has a click
+zone (`jack_output`, `jack_bypass`) and a lamp (`plug_output`, `plug_bypass`)
+whose lit sprite is the board's plug in that jack, drawn at the face's scale; the
+bare jack nuts are part of the body, out of the box (OUTSIDE_W units wide).
 """
 import math
 
+import gear2
 import kit
 from kit import AMBER, FLAT, GREEN, RED, Face
 
@@ -45,6 +52,12 @@ BUTTON_Y, BUTTON_W, BUTTON_H = 190, 60, 22
 PITCH_Y = 241             # the PITCH triangles' centre line
 PITCH = {'pitch_down': 112, 'pitch_up': 328}
 SCREWS = ((44, 42, 20), (396, 42, -35), (44, 240, 65), (396, 240, 5))
+# The output jacks' centre heights (the input jack is level with OUTPUT), and how far the bare nuts stand out
+# of the box. On the board the face is 100 px wide and the plugs are window3's; here they are drawn
+# PLUG_SCALE times larger, the same size against the face.
+JACK_Y = {'output': 303, 'bypass': 425}
+PLUG_SCALE = W / 100
+OUTSIDE_W = 28
 
 
 def polar(r, deg):
@@ -137,8 +150,15 @@ def mode_scale(f):
         f.add(svg)
 
 
+def output_jack(name, on):
+    """The bare nut of output jack `name` ('output' or 'bypass'), with the plug in it when `on`."""
+    plug = gear2.plug(0, 0, 'r')[0] if on else ''
+    return f'<g transform="translate({W} {JACK_Y[name]}) scale({PLUG_SCALE:g})">{gear2.jack_nut(3, 0)}{plug}</g>'
+
+
 def face(state=None, parts='all', outside=False):
-    """state (parts='all'): dict(lit=set of LED offsets, digit=str, sharp, flat_arrow, sharp_arrow, check).
+    """state (parts='all'): dict(lit=set of LED offsets, digit=str, sharp, flat_arrow, sharp_arrow, check,
+    output='output' or 'bypass').
     `outside`: the jacks and the thumbscrew, which stand out of the box (previews)."""
     st = state or {}
     f = Face(W, H, parts)
@@ -203,13 +223,21 @@ def face(state=None, parts='all', outside=False):
     f.text('PITCH', 220, 245, 11, fill=WHITE)
     f.add('<path d="M 32 20 H 236 L 92 262 H 32 Q 22 262 22 252 V 30 Q 22 20 32 20 Z" fill="url(#kit-glare)"/>')
     if outside:
-        f.add(kit.jacks(W, 290))
+        f.add(kit.jacks(W, JACK_Y['output'] - 13, sides='l'))
+    # the two outputs: the bare nuts (body) and the plug in the chosen one (lamps; the sprite holds the plug's
+    # drop shadow)
+    chosen = st.get('output', 'output')
+    for name, y in JACK_Y.items():
+        f.lamp(f'plug_{name}', W + 46, y + 30, 100, lambda on, n=name: output_jack(n, on), chosen == name,
+               body_off=True)
+        f.hit(f'jack_{name}', W, y - 50, 100, 110)
     # silkscreen
     f.text('→ INPUT', 26, 316, 19, 800, 112, anchor='start', fill=silk)
-    f.text('OUTPUT →', W - 26, 316, 19, 800, 112, anchor='end', fill=silk)
+    f.text('OUTPUT →', W - 26, JACK_Y['output'] + 13, 19, 800, 112, anchor='end', fill=silk)
+    f.text('BYPASS →', W - 26, JACK_Y['bypass'] + 13, 19, 800, 112, anchor='end', fill=silk)
     f.text('True North', 25, 390, 50, 700, 125, anchor='start', fill=silk, spacing=-0.01)
     f.text('CHROMATIC TUNER', 28, 420, 12, 700, 112, anchor='start', fill=silk, spacing=0.12)
-    f.text('TN-1', W - 26, 420, 22, 700, 100, anchor='end', fill=silk)
+    f.text('TN-1', 200, 420, 22, 700, 100, anchor='start', fill=silk)
     kit.rubber_pad(f, pal, 'tn1')
     f.hit('pedal', *kit.treadle_rect(W, H))
     if outside:

@@ -1,12 +1,13 @@
-//! The TN-1 open in full (rule R34): the big pedal over the scene darkened
-//! to 60 %, its lights from [`Lights`], and its buttons. The window's
-//! position comes from the manifest (`tn1_big`, centred in the window).
-//! The top bar's display is left out of the shade: it shows the new A4
-//! while the tuner is open (rule R40).
+//! The TN-1 open in full (rules R34 and R42): the big pedal over the scene
+//! darkened to 60 %, its lights from [`Lights`], the plug in the chosen
+//! output jack, and its buttons and jacks. The window's position comes
+//! from the manifest (`tn1_big`, its box centred in the window). The top
+//! bar's display is left out of the shade: it shows the new A4 while the
+//! tuner is open (rule R40).
 
 use super::Scene;
-use crate::tuner_logic::Lights;
-use egui::{Color32, Id, Mesh, Painter, Rect, Sense, Shape, pos2};
+use crate::tuner_logic::{Lights, TunerOutput};
+use egui::{Color32, Id, Mesh, Painter, Rect, Sense, Shape, pos2, vec2};
 
 /// The big view's object in the manifest.
 pub const OBJECT: &str = "tn1_big";
@@ -14,31 +15,59 @@ pub const OBJECT: &str = "tn1_big";
 /// The scene under the open tuner: 60 % black over it.
 pub const SHADE: Color32 = Color32::from_black_alpha(153);
 
-/// What a click on the open tuner asks for.
+/// High brightness (rule R42): each lit light's halo, this many times as
+/// large, under it…
+pub const BRIGHT_HALO: f32 = 1.6;
+/// …at this opacity; and each unlit light shows its lit sprite this faintly.
+const BRIGHT_HALO_TINT: Color32 = Color32::from_rgba_premultiplied(110, 110, 110, 110);
+const BRIGHT_UNLIT_TINT: Color32 = Color32::from_rgba_premultiplied(36, 36, 36, 36);
+
+/// What a click on the open tuner asks for. STREAM / CENT is not a click:
+/// it acts on release or after a long press ([`Shown::meter_held`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
     Mode,
-    /// STREAM / CENT.
-    Meter,
     PitchDown,
     PitchUp,
+    /// A click on an output jack: the cable goes there.
+    Jack(TunerOutput),
     /// Its pedal, or anywhere outside it.
     Close,
 }
 
-/// The buttons, by zone.
-const ZONES: [(&str, Click); 5] = [
-    ("stream_cent", Click::Meter),
+/// The buttons and jacks, by zone.
+const ZONES: [(&str, Click); 6] = [
     ("mode", Click::Mode),
     ("pitch_down", Click::PitchDown),
     ("pitch_up", Click::PitchUp),
+    ("jack_output", Click::Jack(TunerOutput::Output)),
+    ("jack_bypass", Click::Jack(TunerOutput::Bypass)),
     ("pedal", Click::Close),
 ];
+
+/// How the big pedal looks this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    pub lights: &'a Lights,
+    /// The jack its plug is in.
+    pub output: TunerOutput,
+    /// High brightness.
+    pub bright: bool,
+}
+
+/// What the open tuner took this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub click: Option<Click>,
+    /// STREAM / CENT is held down.
+    pub meter_held: bool,
+}
 
 /// The 7-segment display's segments for `glyph`: bit 0 is segment `a`
 /// (top), then `b` (top right), `c`, `d` (bottom), `e`, `f` (top left) and
 /// bit 6 `g` (middle). The letters A to G (B and D as lower case `b` and
-/// `d`) and the digits; anything else is dark.
+/// `d`; `b` itself is the bass's low B) and the digits; anything else is
+/// dark.
 pub fn segments(glyph: char) -> u8 {
     const A: u8 = 1;
     const B: u8 = 1 << 1;
@@ -49,7 +78,7 @@ pub fn segments(glyph: char) -> u8 {
     const G: u8 = 1 << 6;
     match glyph {
         'A' => A | B | C | E | F | G,
-        'B' => C | D | E | F | G,
+        'B' | 'b' => C | D | E | F | G,
         'C' => A | D | E | F,
         'D' => B | C | D | E | G,
         'E' => A | D | E | F | G,
@@ -69,10 +98,13 @@ pub fn segments(glyph: char) -> u8 {
     }
 }
 
-/// Whether the big pedal's lamp `name` is lit. CHECK is, while it is open.
-fn lit(name: &str, lights: &Lights, segs: u8) -> bool {
+/// Whether the big pedal's lamp `name` is lit. CHECK is, while it is open;
+/// the plug is in the jack of `output`.
+fn lit(name: &str, lights: &Lights, segs: u8, output: TunerOutput) -> bool {
     match name {
         "check" => true,
+        "plug_output" => output == TunerOutput::Output,
+        "plug_bypass" => output == TunerOutput::Bypass,
         "flat_arrow" => lights.flat_arrow,
         "sharp_arrow" => lights.sharp_arrow,
         "sharp" => lights.sharp,
@@ -93,8 +125,8 @@ fn lit(name: &str, lights: &Lights, segs: u8) -> bool {
 
 /// The open tuner, painted over the scene with `scene.ui` on a layer above
 /// it, so that nothing below takes a click. Returns the click of this
-/// frame, if any.
-pub fn show(scene: &Scene, lights: &Lights) -> Option<Click> {
+/// frame, if any, and whether STREAM / CENT is held.
+pub fn show(scene: &Scene, look: &Look) -> Shown {
     let window = scene.painter.clip_rect();
     let big = scene.object(OBJECT);
     let body = scene
@@ -119,6 +151,7 @@ pub fn show(scene: &Scene, lights: &Lights) -> Option<Click> {
             click = Some(what);
         }
     }
+    let meter_held = big.held("stream_cent");
 
     let bar = scene.object("topbar");
     let display = bar.object.vfd.as_ref().map(|vfd| {
@@ -127,9 +160,29 @@ pub fn show(scene: &Scene, lights: &Lights) -> Option<Click> {
     });
     shade(scene.painter, window, display);
     big.body();
-    let segs = lights.glyph.map_or(0, segments);
-    big.lamps(|name| lit(name, lights, segs));
-    click
+    let segs = look.lights.glyph.map_or(0, segments);
+    let on = |name: &str| lit(name, look.lights, segs, look.output);
+    if look.bright {
+        // The lights only, not the plugs.
+        for lamp in big
+            .object
+            .lamps
+            .iter()
+            .filter(|l| !l.name.starts_with("plug_"))
+        {
+            let center = big.at + vec2(lamp.cx, lamp.cy);
+            let (zoom, tint) = if on(&lamp.name) {
+                (BRIGHT_HALO, BRIGHT_HALO_TINT)
+            } else {
+                (1.0, BRIGHT_UNLIT_TINT)
+            };
+            scene
+                .assets
+                .paint_centred_with(scene.painter, &lamp.on, center, zoom, tint);
+        }
+    }
+    big.lamps(on);
+    Shown { click, meter_held }
 }
 
 /// [`SHADE`] over `window`, except over `hole`: four quads around it, in
@@ -198,7 +251,7 @@ mod tests {
         let on: Vec<&str> = lamps
             .iter()
             .map(|l| l.name.as_str())
-            .filter(|n| lit(n, &lights, segs))
+            .filter(|n| lit(n, &lights, segs, TunerOutput::Bypass))
             .collect();
         assert_eq!(
             on,
@@ -210,10 +263,13 @@ mod tests {
                 "led_10",
                 "seg_b",
                 "seg_c",
-                "sharp"
+                "sharp",
+                "plug_bypass"
             ]
         );
-        assert!(!lit("led_x", &lights, segs));
-        assert!(!lit("seg_h", &lights, segs));
+        assert!(!lit("led_x", &lights, segs, TunerOutput::Output));
+        assert!(!lit("seg_h", &lights, segs, TunerOutput::Output));
+        assert!(lit("plug_output", &lights, segs, TunerOutput::Output));
+        assert!(!lit("plug_bypass", &lights, segs, TunerOutput::Output));
     }
 }

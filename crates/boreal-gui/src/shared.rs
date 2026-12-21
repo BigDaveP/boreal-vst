@@ -39,8 +39,13 @@ pub struct Shared {
     /// input after calibration, output after the volume and the mute.
     pub in_rms: AtomicF32,
     pub out_rms: AtomicF32,
-    /// The tuner is open (and the output muted). Not saved (rule R30).
+    /// The tuner is open (and the output muted, unless `tuner_bypass`). Not
+    /// saved (rule R30).
     pub tuner_open: AtomicBool,
+    /// The TN-1's cable is in its BYPASS jack: the output is heard while
+    /// the tuner is open (rule R42). The interface sets it from the
+    /// settings.
+    pub tuner_bypass: AtomicBool,
     /// The tuner's pitch, Hz; 0.0 when there is no reading.
     pub tuner_hz: AtomicF32,
     /// Input calibration, dBFS, read every block by the audio thread.
@@ -68,6 +73,7 @@ impl Shared {
             in_rms: AtomicF32::new(0.0),
             out_rms: AtomicF32::new(0.0),
             tuner_open: AtomicBool::new(false),
+            tuner_bypass: AtomicBool::new(false),
             tuner_hz: AtomicF32::new(0.0),
             cal_dbfs: AtomicF32::new(cal_dbfs),
             cal_request: AtomicBool::new(false),
@@ -146,6 +152,7 @@ mod tests {
         let s = Shared::default();
         assert_eq!(s.cal_dbfs.load(), -12.0);
         assert!(!s.tuner_open.load(Ordering::Relaxed));
+        assert!(!s.tuner_bypass.load(Ordering::Relaxed));
         assert_eq!(s.tuner_hz.load(), 0.0);
         assert_eq!(s.cal_state.load(Ordering::Relaxed), CAL_IDLE);
         assert!(s.cal_suggest.load().is_nan());

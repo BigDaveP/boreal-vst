@@ -1,6 +1,8 @@
-//! The TN-1 tuner's logic, without egui (rule R34): its 14 modes, the
-//! reading shown for a pitch, the one-second hold, the cent and stream
-//! meters, and what the pedal lights in one frame.
+//! The TN-1 tuner's logic, without egui (rules R34 and R42): its 14 modes,
+//! the reading shown for a pitch (7-string guitar, 6-string bass), the
+//! one-second hold, the cent and stream meters with the in-tune sweep,
+//! its two outputs, the STREAM / CENT button's long press (high
+//! brightness), and what the pedal lights in one frame.
 
 use crate::ballistics::Needle;
 use crate::settings::UserSettings;
@@ -111,6 +113,35 @@ impl Meter {
     }
 }
 
+/// The TN-1's two outputs (rule R42): the board's cable leaves from one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TunerOutput {
+    /// Muted while the tuner is open.
+    #[default]
+    Output,
+    /// Always heard, the tuner open or not.
+    Bypass,
+}
+
+impl TunerOutput {
+    /// The name stored in `settings.toml`.
+    pub fn code(self) -> &'static str {
+        match self {
+            TunerOutput::Output => "output",
+            TunerOutput::Bypass => "bypass",
+        }
+    }
+
+    /// `"output"` or `"bypass"`; anything else is `None`.
+    pub fn from_code(code: &str) -> Option<TunerOutput> {
+        match code {
+            "output" => Some(TunerOutput::Output),
+            "bypass" => Some(TunerOutput::Bypass),
+            _ => None,
+        }
+    }
+}
+
 /// What the pedal shows for a pitch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TunerReading {
@@ -127,11 +158,26 @@ pub struct TunerReading {
 /// A deviation this small, either way, is in tune.
 pub const IN_TUNE_CENTS: f32 = 2.0;
 
-/// Guitar strings in standard tuning, as MIDI notes: E2 A2 D3 G3 B3 E4
-/// (strings 6 to 1).
-const GUITAR: [i32; 6] = [40, 45, 50, 55, 59, 64];
-/// Bass strings: E1 A1 D2 G2 (strings 4 to 1).
-const BASS: [i32; 4] = [28, 33, 38, 43];
+/// Guitar strings in standard tuning, lowest first, as MIDI notes and what
+/// the display shows: B1 E2 A2 D3 G3 B3 E4 (strings 7 to 1; rule R42).
+const GUITAR: [(i32, char); 7] = [
+    (35, '7'),
+    (40, '6'),
+    (45, '5'),
+    (50, '4'),
+    (55, '3'),
+    (59, '2'),
+    (64, '1'),
+];
+/// Bass strings: low B0 (`b`), E1 A1 D2 G2 (4 to 1), high C3 (`C`).
+const BASS: [(i32, char); 6] = [
+    (23, 'b'),
+    (28, '4'),
+    (33, '3'),
+    (38, '2'),
+    (43, '1'),
+    (48, 'C'),
+];
 
 /// The reference A within its range; 440 Hz if it is not a number.
 fn a4_in_range(a4: f32) -> f32 {
@@ -172,18 +218,23 @@ pub fn read(hz: f32, a4: f32, mode: TunerMode) -> Option<TunerReading> {
     })
 }
 
-/// The string of `strings` (lowest first, lowered `flats` semitones)
-/// nearest `hz` in cents: its number (the highest string is 1) and the
-/// deviation.
-fn nearest_string(hz: f32, a4: f32, strings: &[i32], flats: u8) -> Option<(char, bool, f32)> {
+/// The string of `strings` (lowered `flats` semitones) nearest `hz` in
+/// cents: its glyph and the deviation.
+fn nearest_string(
+    hz: f32,
+    a4: f32,
+    strings: &[(i32, char)],
+    flats: u8,
+) -> Option<(char, bool, f32)> {
     let semis = 69.0 + 12.0 * (f64::from(hz) / f64::from(a4)).log2();
-    let (i, cents) = strings
+    let (glyph, cents) = strings
         .iter()
-        .map(|&midi| 100.0 * (semis - f64::from(midi - i32::from(flats))))
-        .enumerate()
+        .map(|&(midi, glyph)| {
+            let cents = 100.0 * (semis - f64::from(midi - i32::from(flats)));
+            (glyph, cents)
+        })
         .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))?;
-    let number = u32::try_from(strings.len() - i).ok()?;
-    Some((char::from_digit(number, 10)?, false, cents as f32))
+    Some((glyph, false, cents as f32))
 }
 
 /// How long the last reading stays on after the pitch is lost, seconds.
@@ -231,6 +282,26 @@ const SCALE_CENTS: f32 = CENTS_PER_LED * LED_END as f32;
 /// The three centre LEDs: in tune.
 const IN_TUNE_LEDS: [i8; 3] = [-1, 0, 1];
 const LEDS: f32 = (2 * LED_END + 1) as f32;
+/// The in-tune sweep (rule R42): in tune this long without a break,
+/// seconds…
+pub const SWEEP_STEADY_S: f32 = 0.5;
+/// …the LEDs run from both ends to the centre in this long, seconds.
+pub const SWEEP_S: f32 = 0.4;
+
+/// The in-tune sweep of the note being played.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum InTune {
+    /// Not in tune (or no note).
+    #[default]
+    Waiting,
+    /// In tune for this long, seconds, without a break.
+    Steady(f32),
+    /// Sweeping, for this long, seconds.
+    Sweep(f32),
+    /// Swept for this note (or reduced motion): nothing more until it
+    /// leaves the in-tune zone or goes.
+    Done,
+}
 
 /// The 21 LEDs and the two arrows.
 #[derive(Clone, Debug)]
@@ -239,6 +310,7 @@ pub struct MeterState {
     needle: Needle,
     /// The stream's LED, −10.5 … 10.5 before rounding.
     stream: f32,
+    sweep: InTune,
     lit: [i8; 3],
     n_lit: usize,
     arrows: (bool, bool),
@@ -249,6 +321,7 @@ impl Default for MeterState {
         Self {
             needle: Needle::tuner(),
             stream: 0.0,
+            sweep: InTune::Waiting,
             lit: [0; 3],
             n_lit: 0,
             arrows: (false, false),
@@ -256,13 +329,22 @@ impl Default for MeterState {
     }
 }
 
+/// The two LEDs `elapsed` seconds into the in-tune sweep: from
+/// −10 and +10 to the centre.
+fn sweep_leds(elapsed: f32) -> [i8; 2] {
+    let left = 1.0 - (elapsed / SWEEP_S).clamp(0.0, 1.0);
+    let k = (left * f32::from(LED_END)).round() as i8;
+    [-k, k]
+}
+
 impl MeterState {
-    /// One frame of `dt` seconds showing `reading` on `meter`.
+    /// One frame of `dt` seconds showing `reading` on `meter`. A note in
+    /// tune for [`SWEEP_STEADY_S`] without a break sweeps once.
     pub fn update(&mut self, reading: Option<&TunerReading>, meter: Meter, dt: f32) {
         self.show(reading, meter, dt, false);
     }
 
-    /// Reduced motion: the cent display, the deviation at once.
+    /// Reduced motion: the cent display, the deviation at once, no sweep.
     pub fn jump(&mut self, reading: Option<&TunerReading>) {
         self.show(reading, Meter::Cent, 0.0, true);
     }
@@ -282,11 +364,33 @@ impl MeterState {
         self.lit[..self.n_lit].copy_from_slice(&leds[..self.n_lit]);
     }
 
+    /// One in-tune frame of `dt` seconds: the time into the sweep, if it
+    /// sweeps now. Reduced motion (`jump`) never sweeps.
+    fn sweep_step(&mut self, dt: f32, jump: bool) -> Option<f32> {
+        if jump {
+            self.sweep = InTune::Done;
+            return None;
+        }
+        self.sweep = match self.sweep {
+            InTune::Waiting => InTune::Steady(dt),
+            InTune::Steady(t) if t + dt >= SWEEP_STEADY_S => InTune::Sweep(t + dt - SWEEP_STEADY_S),
+            InTune::Steady(t) => InTune::Steady(t + dt),
+            InTune::Sweep(t) if t + dt >= SWEEP_S => InTune::Done,
+            InTune::Sweep(t) => InTune::Sweep(t + dt),
+            InTune::Done => InTune::Done,
+        };
+        match self.sweep {
+            InTune::Sweep(t) => Some(t),
+            _ => None,
+        }
+    }
+
     fn show(&mut self, reading: Option<&TunerReading>, meter: Meter, dt: f32, jump: bool) {
         let Some(r) = reading.filter(|r| r.cents.is_finite()) else {
             // Dark; the next note starts from the centre.
             self.needle.jump(0.0);
             self.stream = 0.0;
+            self.sweep = InTune::Waiting;
             self.light(&[]);
             self.arrows = (false, false);
             return;
@@ -299,10 +403,21 @@ impl MeterState {
         }
         if r.in_tune {
             self.stream = 0.0;
-            self.light(&IN_TUNE_LEDS);
             self.arrows = (true, true);
+            match self.sweep_step(dt.max(0.0), jump) {
+                Some(elapsed) => {
+                    let [l, r] = sweep_leds(elapsed);
+                    if l == r {
+                        self.light(&[0]);
+                    } else {
+                        self.light(&[l, r]);
+                    }
+                }
+                None => self.light(&IN_TUNE_LEDS),
+            }
             return;
         }
+        self.sweep = InTune::Waiting;
         self.arrows = (r.cents < 0.0, r.cents > 0.0);
         let led = match meter {
             Meter::Cent => self.needle.pos() / CENTS_PER_LED,
@@ -332,48 +447,101 @@ pub struct Lights {
     pub sharp: bool,
 }
 
-/// How long the chosen mode's LED shows after a MODE click, seconds.
-pub const MODE_SHOWN_S: f64 = 1.0;
+/// How long the chosen mode's LED shows after a MODE click, seconds
+/// (rule R42).
+pub const MODE_SHOWN_S: f64 = 2.0;
 /// How long the new A4 shows after a PITCH click, seconds (rule R40).
 pub const PITCH_SHOWN_S: f64 = 1.5;
+/// Meanwhile its digit blinks: on, then off, this long each (2 Hz).
+pub const PITCH_BLINK_S: f64 = 0.25;
+/// STREAM / CENT held this long switches the brightness, seconds.
+pub const BRIGHT_HOLD_S: f64 = 2.0;
 
-/// The big pedal's state between frames: the hold, the meter, and what a
-/// button click shows for a moment.
+/// The big pedal's state between frames: the hold, the meter, what a
+/// button click shows for a moment, the STREAM / CENT press and the
+/// brightness.
 #[derive(Clone, Debug, Default)]
 pub struct TunerPanel {
     hold: TunerHold,
     meter: MeterState,
     mode_until: Option<f64>,
-    pitch_until: Option<f64>,
+    /// When the PITCH display started.
+    pitch_at: Option<f64>,
+    /// STREAM / CENT is held: since when, and whether it already switched
+    /// the brightness.
+    meter_press: Option<(f64, bool)>,
+    /// High brightness (rule R42). Not saved.
+    bright: bool,
     lights: Lights,
 }
 
 impl TunerPanel {
-    /// Forgets the last reading (the tuner opens again).
+    /// Forgets the last reading, and a STREAM / CENT press that the tuner
+    /// closed on (the tuner opens again).
     pub fn clear_reading(&mut self) {
         self.hold = TunerHold::default();
         self.meter = MeterState::default();
+        self.meter_press = None;
     }
 
-    /// Forgets everything, the button timers included: they count on the
-    /// window's clock, which starts again at 0 in each new window.
+    /// Forgets everything but the brightness, the button timers included:
+    /// they count on the window's clock, which starts again at 0 in each
+    /// new window. The brightness lasts as long as the plugin, like the
+    /// pedal's until it is unplugged.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            bright: self.bright,
+            ..Self::default()
+        };
     }
 
-    /// A MODE click at `now`: the mode's LED shows alone for a second.
+    /// A MODE click at `now`: the mode's LED shows alone for two seconds.
     pub fn show_mode(&mut self, now: f64) {
         self.mode_until = Some(now + MODE_SHOWN_S);
     }
 
     /// A PITCH click at `now`: the new A4 shows for 1.5 s.
     pub fn show_pitch(&mut self, now: f64) {
-        self.pitch_until = Some(now + PITCH_SHOWN_S);
+        self.pitch_at = Some(now);
+    }
+
+    /// High brightness is on.
+    pub fn bright(&self) -> bool {
+        self.bright
+    }
+
+    /// The STREAM / CENT button at `now`, `held` or not this frame. Held
+    /// [`BRIGHT_HOLD_S`], it switches the brightness at once; released
+    /// sooner, it returns `true`: switch the display. Never both.
+    pub fn meter_button(&mut self, held: bool, now: f64) -> bool {
+        match (held, self.meter_press) {
+            (true, None) => {
+                self.meter_press = Some((now, false));
+                false
+            }
+            (true, Some((at, false))) if now - at >= BRIGHT_HOLD_S => {
+                self.bright = !self.bright;
+                self.meter_press = Some((at, true));
+                false
+            }
+            (true, Some(_)) => false,
+            (false, press) => {
+                self.meter_press = None;
+                press.is_some_and(|(_, switched)| !switched)
+            }
+        }
     }
 
     /// The new A4 is shown at `now`.
     pub fn pitch_shown(&self, now: f64) -> bool {
-        self.pitch_until.is_some_and(|t| now < t)
+        self.pitch_at
+            .is_some_and(|t| (t..t + PITCH_SHOWN_S).contains(&now))
+    }
+
+    /// The A4's digit is lit at `now` while it blinks.
+    fn pitch_digit_on(&self, now: f64) -> bool {
+        self.pitch_at
+            .is_some_and(|t| ((now - t) / PITCH_BLINK_S).floor() as i64 % 2 == 0)
     }
 
     fn mode_shown(&self, now: f64) -> bool {
@@ -386,9 +554,11 @@ impl TunerPanel {
     }
 
     /// One frame at `now` (seconds), `dt` after the last: the pitch `hz`
-    /// read with the settings' A4, mode and meter. `mode_led` is the LED
-    /// under the current mode on the scale. With `reduce` (reduced motion)
-    /// the deviation jumps to its value on the cent display.
+    /// read with the settings' A4, mode and meter; after a MODE click the
+    /// mode's LED alone, after a PITCH click the A4's blinking digit.
+    /// `mode_led` is the LED under the current mode on the scale. With
+    /// `reduce` (reduced motion) the deviation jumps to its value on the
+    /// cent display, without the in-tune sweep.
     pub fn frame(
         &mut self,
         hz: f32,
@@ -407,6 +577,7 @@ impl TunerPanel {
                 .update(reading.as_ref(), settings.tuner_meter, dt);
         }
         let (mode_shown, pitch_shown) = (self.mode_shown(now), self.pitch_shown(now));
+        let digit_on = self.pitch_digit_on(now);
         let lights = &mut self.lights;
         lights.leds.clear();
         if mode_shown {
@@ -417,7 +588,8 @@ impl TunerPanel {
             (lights.flat_arrow, lights.sharp_arrow) = self.meter.arrows();
         }
         if pitch_shown {
-            lights.glyph = last_digit(settings.a4_hz);
+            // The digit blinks while it shows (rule R42).
+            lights.glyph = last_digit(settings.a4_hz).filter(|_| digit_on);
             lights.sharp = false;
         } else {
             lights.glyph = reading.map(|r| r.glyph);

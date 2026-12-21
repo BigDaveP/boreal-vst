@@ -81,7 +81,9 @@ fn tn1_in_the_manifest() {
 
     let big = &manifest.objects["tn1_big"];
     let body = manifest.images[&big.image];
-    assert_eq!((body.w, body.h), (440, 778));
+    // The 440 × 778 face and, to its right, its two bare output jacks.
+    assert_eq!(body.h, 778);
+    assert!((450..=480).contains(&body.w), "{}", body.w);
     let names: Vec<&str> = big.lamps.iter().map(|l| l.name.as_str()).collect();
     let leds: Vec<String> = (-10..=10).map(|i| format!("led_{i}")).collect();
     let in_order: Vec<&str> = names
@@ -102,6 +104,8 @@ fn tn1_in_the_manifest() {
         "seg_e",
         "seg_f",
         "seg_g",
+        "plug_output",
+        "plug_bypass",
     ] {
         assert!(names.contains(&name), "tn1_big: {name}");
     }
@@ -122,6 +126,75 @@ fn tn1_in_the_manifest() {
     let at: Vec<i64> = modes.iter().map(|m| m["led"].as_i64().unwrap()).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
     assert!(at.iter().all(|i| (-10..=10).contains(i)));
+}
+
+fn zone(o: &boreal_gui::assets::Object, name: &str) -> egui::Rect {
+    let hit = o
+        .hits
+        .iter()
+        .find(|h| h.name == name)
+        .unwrap_or_else(|| panic!("no zone {name}"));
+    let [x, y, w, h] = hit.rect;
+    egui::Rect::from_min_size(egui::pos2(x, y), vec2(w, h))
+}
+
+/// The TN-1's two outputs (rule R42), on the floor and in its big view:
+/// OUTPUT above BYPASS, right of the box, apart from each other and from
+/// the pedal.
+#[test]
+fn tn1_jack_zones() {
+    let manifest = Manifest::embedded();
+    for (name, face_w) in [("tn1", 100.0), ("tn1_big", 440.0)] {
+        let o = &manifest.objects[name];
+        let (out, byp, pedal) = (
+            zone(o, "jack_output"),
+            zone(o, "jack_bypass"),
+            zone(o, "pedal"),
+        );
+        assert!(!out.intersects(byp), "{name}: {out:?} {byp:?}");
+        assert!(out.bottom() < byp.top(), "{name}: OUTPUT above BYPASS");
+        for z in [out, byp] {
+            assert!(!z.intersects(pedal), "{name}: {z:?} on the pedal");
+            assert!(z.left() >= face_w - 0.5, "{name}: {z:?} on the box");
+        }
+    }
+    // On the floor, they stay clear of CLAMP's zones.
+    let tn1 = &manifest.objects["tn1"];
+    let clamp = &manifest.objects["clamp"];
+    for jack in ["jack_output", "jack_bypass"] {
+        let z = zone(tn1, jack).translate(vec2(tn1.x, tn1.y));
+        for hit in &clamp.hits {
+            let c = zone(clamp, &hit.name).translate(vec2(clamp.x, clamp.y));
+            assert!(!z.intersects(c), "{jack} and clamp {}", hit.name);
+        }
+        assert!(z.right() < clamp.x, "{jack}: {z:?}");
+    }
+}
+
+/// The cables layer in two versions, the TN-1's cable in OUTPUT or in
+/// BYPASS: the same size and place, 1x and 2x.
+#[test]
+fn cable_variants() {
+    let manifest = Manifest::embedded();
+    let (a, b) = (
+        &manifest.objects["floor_cables"],
+        &manifest.objects["floor_cables_bypass"],
+    );
+    assert_eq!(
+        (a.image.as_str(), b.image.as_str()),
+        ("floor_cables", "floor_cables_bypass")
+    );
+    assert_eq!((a.x, a.y), (b.x, b.y));
+    let (ia, ib) = (manifest.images[&a.image], manifest.images[&b.image]);
+    assert_eq!((ia.w, ia.h), (ib.w, ib.h));
+    for scale in [1, 2] {
+        for image in ["floor_cables", "floor_cables_bypass"] {
+            let path = gen_dir().join(format!("{image}@{scale}x.png"));
+            assert_eq!(png_size(&path), (ia.w * scale, ia.h * scale), "{image}");
+        }
+    }
+    let bytes = |image: &str| std::fs::read(gen_dir().join(format!("{image}@1x.png"))).unwrap();
+    assert_ne!(bytes("floor_cables"), bytes("floor_cables_bypass"));
 }
 
 /// On the floor, left to right: TN-1, CLAMP, EMBER, apart.

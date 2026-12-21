@@ -4,7 +4,7 @@
 //! preset never overwrites them (spec §5.1).
 
 use crate::i18n::Lang;
-use crate::tuner_logic::{Meter, TunerMode};
+use crate::tuner_logic::{Meter, TunerMode, TunerOutput};
 use boreal_dsp::calibration::{CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS};
 use boreal_dsp::tuner::A4_RANGE_HZ;
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,8 @@ pub struct UserSettings {
     pub tuner_mode: u8,
     /// The TN-1's LED display.
     pub tuner_meter: Meter,
+    /// The TN-1's jack the board's cable leaves from (rule R42).
+    pub tuner_output: TunerOutput,
 }
 
 impl Default for UserSettings {
@@ -99,13 +101,14 @@ impl Default for UserSettings {
             language: None,
             tuner_mode: TunerMode::DEFAULT_INDEX,
             tuner_meter: Meter::Cent,
+            tuner_output: TunerOutput::Output,
         }
     }
 }
 
 /// The file's layout. A value of the wrong type rejects the whole file; an
-/// unknown language, scale, tuner mode or tuner display only resets that
-/// entry.
+/// unknown language, scale, tuner mode, tuner display or tuner output only
+/// resets that entry.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct File {
@@ -117,6 +120,7 @@ struct File {
     language: Option<String>,
     tuner_mode: i64,
     tuner_meter: String,
+    tuner_output: String,
 }
 
 impl Default for File {
@@ -135,6 +139,7 @@ impl From<&UserSettings> for File {
             language: s.language.map(|l| l.code().to_owned()),
             tuner_mode: i64::from(s.tuner_mode),
             tuner_meter: s.tuner_meter.code().to_owned(),
+            tuner_output: s.tuner_output.code().to_owned(),
         }
     }
 }
@@ -162,6 +167,7 @@ impl From<File> for UserSettings {
                 .filter(|&i| TunerMode::from_index(i).is_some())
                 .unwrap_or(TunerMode::DEFAULT_INDEX),
             tuner_meter: Meter::from_code(&f.tuner_meter).unwrap_or_default(),
+            tuner_output: TunerOutput::from_code(&f.tuner_output).unwrap_or_default(),
         }
     }
 }

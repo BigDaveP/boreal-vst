@@ -104,6 +104,10 @@
       "h": 480,
       "w": 640
     },
+    "floor_cables_bypass": {
+      "h": 480,
+      "w": 640
+    },
     "forge_a": {
       "h": 180,
       "w": 548
@@ -134,7 +138,7 @@
     },
     "tn1_big": {
       "h": 778,
-      "w": 440
+      "w": 468
     },
     "tn1_big_check_on": {
       "h": 30,
@@ -227,6 +231,14 @@
     "tn1_big_led_9_on": {
       "h": 38,
       "w": 38
+    },
+    "tn1_big_plug_bypass_on": {
+      "h": 202,
+      "w": 202
+    },
+    "tn1_big_plug_output_on": {
+      "h": 202,
+      "w": 202
     },
     "tn1_big_seg_a_on": {
       "h": 44,
@@ -419,6 +431,11 @@
       "x": 0,
       "y": 56
     },
+    "floor_cables_bypass": {
+      "image": "floor_cables_bypass",
+      "x": 0,
+      "y": 56
+    },
     "forge_a": {
       "hits": [
         {
@@ -606,6 +623,24 @@
     "tn1": {
       "hits": [
         {
+          "name": "jack_output",
+          "rect": [
+            100,
+            57.5,
+            22.73,
+            25
+          ]
+        },
+        {
+          "name": "jack_bypass",
+          "rect": [
+            100,
+            85.23,
+            22.73,
+            25
+          ]
+        },
+        {
           "name": "pedal",
           "rect": [
             0.91,
@@ -669,6 +704,24 @@
             229,
             28,
             24
+          ]
+        },
+        {
+          "name": "jack_output",
+          "rect": [
+            440,
+            253,
+            100,
+            110
+          ]
+        },
+        {
+          "name": "jack_bypass",
+          "rect": [
+            440,
+            375,
+            100,
+            110
           ]
         },
         {
@@ -906,6 +959,20 @@
           "name": "sharp",
           "off": null,
           "on": "tn1_big_sharp_on"
+        },
+        {
+          "cx": 486,
+          "cy": 333,
+          "name": "plug_output",
+          "off": null,
+          "on": "tn1_big_plug_output_on"
+        },
+        {
+          "cx": 486,
+          "cy": 455,
+          "name": "plug_bypass",
+          "off": null,
+          "on": "tn1_big_plug_bypass_on"
         }
       ],
       "modes": [

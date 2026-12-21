@@ -299,11 +299,13 @@ impl CabParams {
 impl BorealParams {
     /// The chain settings for the current parameter values. `cal_dbfs`
     /// comes from the user settings and `tuner_on` from the interface
-    /// (rule R30), never from the preset.
+    /// (rule R30), never from the preset; so does `tuner_thru`, which the
+    /// plugin sets (rule R42; `false` here).
     pub fn chain_settings(&self, cal_dbfs: f32, tuner_on: bool) -> ChainSettings {
         ChainSettings {
             cal_dbfs,
             tuner_on,
+            tuner_thru: false,
             clamp_on: self.clamp.on.value(),
             clamp: ClampSettings {
                 thresh_db: self.clamp.thresh.value(),

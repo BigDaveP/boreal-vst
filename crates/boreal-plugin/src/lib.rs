@@ -32,24 +32,67 @@ pub struct Boreal {
 
 impl Default for Boreal {
     fn default() -> Self {
-        let user = UserSettings::load();
+        Self::new(UserSettings::load())
+    }
+}
+
+impl Boreal {
+    /// A plugin starting from the global settings `user`.
+    fn new(user: UserSettings) -> Self {
+        let shared = Shared::new(user.cal_dbfs);
+        let bypass = user.tuner_output == boreal_gui::tuner_logic::TunerOutput::Bypass;
+        shared.tuner_bypass.store(bypass, Ordering::Relaxed);
         Self {
             params: Arc::new(BorealParams::default()),
-            shared: Arc::new(Shared::new(user.cal_dbfs)),
+            shared: Arc::new(shared),
             user,
             chain: Chain::new(),
             cal_meter: CalibrationMeter::new(48_000.0),
             input: Vec::new(),
         }
     }
-}
 
-impl Boreal {
+    /// The chain's settings: the parameters, and from the interface's
+    /// atomics the calibration and the tuner. The open tuner mutes the
+    /// output only while the TN-1's cable is in OUTPUT, not in BYPASS
+    /// (rule R42).
     fn chain_settings(&self) -> boreal_dsp::chain::ChainSettings {
-        self.params.chain_settings(
+        let mut s = self.params.chain_settings(
             self.shared.cal_dbfs.load(),
             self.shared.tuner_open.load(Ordering::Relaxed),
-        )
+        );
+        s.tuner_thru = self.shared.tuner_bypass.load(Ordering::Relaxed);
+        s
+    }
+
+    /// Off the audio thread: the chain and the input copy for blocks of up
+    /// to `max_block` at `sample_rate`.
+    fn prepare(&mut self, sample_rate: f32, max_block: usize) {
+        let max_block = max_block.max(1);
+        // Settings first: `prepare` then starts from them without a ramp.
+        self.chain.set(&self.chain_settings());
+        self.chain.prepare(sample_rate, max_block);
+        self.cal_meter = CalibrationMeter::new(sample_rate);
+        self.input = vec![0.0; max_block];
+    }
+
+    /// Audio thread: the guitar, read from `left` (input channel 0),
+    /// through the chain into `left` and `right`; then the levels and the
+    /// pitch are published.
+    fn process_channels(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.chain.set(&self.chain_settings());
+        let n = left.len().min(right.len());
+        let mut start = 0;
+        while start < n && !self.input.is_empty() {
+            let end = (start + self.input.len()).min(n);
+            let input = &mut self.input[..end - start];
+            input.copy_from_slice(&left[start..end]);
+            self.shared.run_calibration(&mut self.cal_meter, input);
+            self.chain
+                .process(input, &mut left[start..end], &mut right[start..end]);
+            start = end;
+        }
+        self.shared.publish(self.chain.levels(), self.chain.tuner());
     }
 }
 
@@ -91,12 +134,10 @@ impl Plugin for Boreal {
         buffer_config: &BufferConfig,
         context: &mut impl ActivateContext<Self>,
     ) -> bool {
-        let max_block = (buffer_config.max_buffer_size as usize).max(1);
-        // Settings first: `prepare` then starts from them without a ramp.
-        self.chain.set(&self.chain_settings());
-        self.chain.prepare(buffer_config.sample_rate, max_block);
-        self.cal_meter = CalibrationMeter::new(buffer_config.sample_rate);
-        self.input = vec![0.0; max_block];
+        self.prepare(
+            buffer_config.sample_rate,
+            buffer_config.max_buffer_size as usize,
+        );
         context.set_latency_samples(self.chain.latency() as u32);
         true
     }
@@ -111,7 +152,6 @@ impl Plugin for Boreal {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        self.chain.set(&self.chain_settings());
         let n = buffer.samples();
         let channels = buffer.as_slice();
         let Some((left, rest)) = channels.split_first_mut() else {
@@ -121,17 +161,7 @@ impl Plugin for Boreal {
             return ProcessStatus::Normal; // every layout has two outputs
         };
         // The guitar is read from input channel 0; the same signal goes to L and R.
-        let mut start = 0;
-        while start < n && !self.input.is_empty() {
-            let end = (start + self.input.len()).min(n);
-            let input = &mut self.input[..end - start];
-            input.copy_from_slice(&left[start..end]);
-            self.shared.run_calibration(&mut self.cal_meter, input);
-            self.chain
-                .process(input, &mut left[start..end], &mut right[start..end]);
-            start = end;
-        }
-        self.shared.publish(self.chain.levels(), self.chain.tuner());
+        self.process_channels(&mut left[..n], &mut right[..n]);
         ProcessStatus::Normal
     }
 }
@@ -194,6 +224,39 @@ mod tests {
         }
         fn set_state(&self, _state: PluginState) {}
         fn request_restart(&self) {}
+    }
+
+    /// The tuner open with its cable in BYPASS (rule R42): the output is the
+    /// chain's own, as with the tuner closed; in OUTPUT, silence.
+    #[test]
+    fn tuner_bypass_passes_audio() {
+        const N: usize = 256;
+        let run = |open: bool, bypass: bool| -> Vec<f32> {
+            let mut p = Boreal::new(UserSettings::default());
+            p.shared.tuner_open.store(open, Ordering::Relaxed);
+            p.shared.tuner_bypass.store(bypass, Ordering::Relaxed);
+            p.prepare(48_000.0, N);
+            let mut out = Vec::new();
+            for block in 0..40 {
+                let mut left: Vec<f32> = (0..N)
+                    .map(|i| {
+                        let t = (block * N + i) as f32 / 48_000.0;
+                        0.3 * (std::f32::consts::TAU * 196.0 * t).sin()
+                    })
+                    .collect();
+                let mut right = vec![0.0; N];
+                p.process_channels(&mut left, &mut right);
+                assert_eq!(left, right);
+                out.extend(left);
+            }
+            out
+        };
+        let closed = run(false, false);
+        assert!(closed.iter().any(|x| x.abs() > 1e-3), "the chain sounds");
+        assert_eq!(run(true, true), closed);
+        assert!(run(true, false).iter().all(|&x| x == 0.0));
+        // Closed, BYPASS changes nothing.
+        assert_eq!(run(false, true), closed);
     }
 
     /// The editor's bridge reads and writes the plugin's parameters by id.

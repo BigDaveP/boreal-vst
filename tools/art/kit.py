@@ -344,9 +344,11 @@ def led_reach(r):
     return r + 2.5 + 3 * GLOW_SD
 
 
-def jacks(w, y):
-    """The side jacks, outside the box (previews only: on the board the plugs cover them)."""
-    return ''.join(f'<rect x="{jx}" y="{y}" width="14" height="26" rx="2" fill="url(#kit-jack)"/>' for jx in (-16, w + 2))
+def jacks(w, y, sides='lr'):
+    """The side jacks, outside the box (previews only: on the board the plugs cover them). `sides`: 'l', 'r'
+    or both."""
+    xs = [jx for side, jx in (('l', -16), ('r', w + 2)) if side in sides]
+    return ''.join(f'<rect x="{jx}" y="{y}" width="14" height="26" rx="2" fill="url(#kit-jack)"/>' for jx in xs)
 
 
 def thumbscrew(w, h):

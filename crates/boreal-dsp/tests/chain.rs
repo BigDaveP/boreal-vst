@@ -338,6 +338,52 @@ fn chain_tuner_mutes() {
     }
 }
 
+/// The tuner on with `tuner_thru` (its BYPASS output, rule R42): it still
+/// reads, and the output is the chain's own, sample for sample.
+#[test]
+fn chain_tuner_thru_is_heard() {
+    let sr = 48_000.0;
+    let x = sine(sr, 110.0, -12.0, 1.0);
+    let mut off = make(sr, &ChainSettings::default(), 128);
+    let (want_l, want_r) = run(&mut off, &x, &[128]);
+    assert!(peak_db(&want_l) > -40.0);
+    let thru = ChainSettings {
+        tuner_on: true,
+        tuner_thru: true,
+        ..ChainSettings::default()
+    };
+    let mut c = make(sr, &thru, 128);
+    let (l, r) = run(&mut c, &x, &[128]);
+    assert_eq!((l, r), (want_l, want_r));
+    let reading = c.tuner().expect("tuner reading");
+    assert!(
+        cents(reading.freq_hz, 110.0).abs() <= 1.0,
+        "{}",
+        reading.freq_hz
+    );
+    // Through, then muted: the 5 ms fade.
+    c.set(&ChainSettings {
+        tuner_thru: false,
+        ..thru
+    });
+    let (l, _) = run(&mut c, &x[..(0.1 * sr) as usize], &[128]);
+    assert!(peak_db(&l[(0.010 * sr) as usize..]) <= -120.0);
+    // Off, `tuner_thru` changes nothing.
+    let mut c = make(
+        sr,
+        &ChainSettings {
+            tuner_thru: true,
+            ..ChainSettings::default()
+        },
+        128,
+    );
+    let (l, _) = run(&mut c, &x, &[128]);
+    assert_eq!(
+        l,
+        run(&mut make(sr, &ChainSettings::default(), 128), &x, &[128]).0
+    );
+}
+
 #[test]
 fn chain_no_click_on_bypass() {
     let sr = 48_000.0;

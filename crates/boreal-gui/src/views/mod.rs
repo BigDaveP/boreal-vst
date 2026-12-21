@@ -12,6 +12,7 @@ pub mod tuner;
 use crate::assets::{Assets, Object};
 use crate::bridge::Bridge;
 use crate::shared::Shared;
+use crate::tuner_logic::TunerOutput;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
 use egui::{CursorIcon, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
@@ -36,9 +37,14 @@ pub const OBJECTS: &[&str] = &[
 /// Objects drawn over the scene when they are open: the TN-1 in full.
 pub const VIEWS: &[&str] = &[tuner::OBJECT];
 
-/// Every object the window draws: [`OBJECTS`], then [`VIEWS`].
+/// Objects drawn in place of one of [`OBJECTS`]: the cables with the
+/// TN-1's cable in BYPASS, for `floor_cables`.
+pub const ALTERNATES: &[&str] = &[floor::CABLES_BYPASS];
+
+/// Every object the window draws: [`OBJECTS`], [`VIEWS`], then
+/// [`ALTERNATES`].
 pub fn all_objects() -> impl Iterator<Item = &'static str> {
-    OBJECTS.iter().chain(VIEWS).copied()
+    OBJECTS.iter().chain(VIEWS).chain(ALTERNATES).copied()
 }
 
 /// What a frame of the scene is painted with.
@@ -61,14 +67,24 @@ pub struct Meters {
     pub vu_out: f32,
 }
 
+/// What the scene took this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Painted {
+    /// The top bar's cog was clicked.
+    pub cog: bool,
+    /// A TN-1 output jack was clicked.
+    pub jack: Option<TunerOutput>,
+}
+
 /// The whole window, back to front, with `vfd_text` on the top bar's
-/// display; `true` when the top bar's cog was clicked.
-pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> bool {
-    floor::paint_pedals(scene);
+/// display.
+pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> Painted {
+    let jack = floor::paint_pedals(scene);
     stage::paint(scene);
     floor::paint_cables(scene);
     rack::paint(scene);
-    topbar::paint(scene, meters, vfd_text)
+    let cog = topbar::paint(scene, meters, vfd_text);
+    Painted { cog, jack }
 }
 
 /// The parameter behind a control: a knob or slider by its label, a lamp
@@ -160,6 +176,18 @@ impl Placed<'_> {
 
     fn id(&self, kind: &str, name: &str) -> Id {
         Id::unique((self.name, kind, name))
+    }
+
+    /// The primary button is held down in the click zone `name` (pressed
+    /// there) this frame.
+    pub fn held(&self, name: &str) -> bool {
+        self.hit(name).is_some_and(|rect| {
+            self.scene
+                .ui
+                .interact(rect, self.id("zone", name), Sense::click_and_drag())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .is_pointer_button_down_on()
+        })
     }
 
     /// A click (primary button) in the click zone `name` this frame.
@@ -416,6 +444,10 @@ mod tests {
         }
         assert!(!OBJECTS.contains(&"tuner"));
         assert!(!OBJECTS.contains(&tuner::OBJECT), "drawn only when open");
-        assert_eq!(all_objects().count(), OBJECTS.len() + 1);
+        assert!(OBJECTS.contains(&floor::CABLES));
+        assert!(!OBJECTS.contains(&floor::CABLES_BYPASS), "drawn instead");
+        assert_eq!(all_objects().count(), OBJECTS.len() + 2);
+        assert_eq!(floor::cables_layer(false), floor::CABLES);
+        assert_eq!(floor::cables_layer(true), floor::CABLES_BYPASS);
     }
 }

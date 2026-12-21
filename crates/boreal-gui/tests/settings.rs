@@ -2,7 +2,7 @@
 
 use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
 use boreal_gui::settings::{UiScale, UserSettings};
-use boreal_gui::tuner_logic::Meter;
+use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -173,6 +173,7 @@ fn settings_roundtrip() {
             language: Some(Lang::Fr),
             tuner_mode: 2,
             tuner_meter: Meter::Stream,
+            tuner_output: TunerOutput::Bypass,
         },
         UserSettings {
             cal_dbfs: -3.123_457,
@@ -182,6 +183,7 @@ fn settings_roundtrip() {
             language: Some(Lang::En),
             tuner_mode: 10,
             tuner_meter: Meter::Cent,
+            tuner_output: TunerOutput::Output,
         },
         UserSettings {
             cal_dbfs: -40.0,
@@ -191,6 +193,7 @@ fn settings_roundtrip() {
             language: None,
             tuner_mode: 0,
             tuner_meter: Meter::Stream,
+            tuner_output: TunerOutput::Bypass,
         },
     ];
     for s in cases {
@@ -212,6 +215,7 @@ fn settings_save_is_atomic() {
         language: Some(Lang::Fr),
         tuner_mode: 4,
         tuner_meter: Meter::Stream,
+        tuner_output: TunerOutput::Bypass,
     };
     let b = UserSettings {
         cal_dbfs: -9.0,
@@ -221,6 +225,7 @@ fn settings_save_is_atomic() {
         language: Some(Lang::En),
         tuner_mode: 13,
         tuner_meter: Meter::Cent,
+        tuner_output: TunerOutput::Output,
     };
     a.save_to(&path).unwrap();
 
@@ -379,6 +384,45 @@ fn settings_tuner_fields() {
         let s = load_text(&dir, text);
         assert_eq!((s.tuner_mode, s.tuner_meter), (13, Meter::Cent), "{text}");
         assert_eq!(s.cal_dbfs, -20.0, "the rest is kept: {text}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The TN-1's output (rule R42): `output` or `bypass`; anything else is
+/// the default, OUTPUT, and keeps the rest of the file.
+#[test]
+fn settings_tuner_output() {
+    let dir = temp_dir("tuner-output");
+    let path = dir.join("settings.toml");
+
+    let d = UserSettings::default();
+    assert_eq!(d.tuner_output, TunerOutput::Output);
+    assert_eq!(TunerOutput::default(), TunerOutput::Output);
+    d.save_to(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("tuner_output = \"output\"\n"), "{text}");
+
+    for output in [TunerOutput::Bypass, TunerOutput::Output] {
+        let s = UserSettings {
+            tuner_output: output,
+            tuner_meter: Meter::Stream,
+            ..UserSettings::default()
+        };
+        s.save_to(&path).unwrap();
+        assert_eq!(UserSettings::load_from(&path), s);
+    }
+    let bypass = load_text(&dir, "tuner_output = \"bypass\"\n");
+    assert_eq!(bypass.tuner_output, TunerOutput::Bypass);
+
+    for text in [
+        "tuner_output = \"x\"\ncal_dbfs = -20\ntuner_meter = \"stream\"\n",
+        "tuner_output = \"BYPASS\"\ncal_dbfs = -20\ntuner_meter = \"stream\"\n",
+    ] {
+        let s = load_text(&dir, text);
+        assert_eq!(s.tuner_output, TunerOutput::Output, "{text}");
+        assert_eq!(s.cal_dbfs, -20.0, "the rest is kept: {text}");
+        assert_eq!(s.tuner_meter, Meter::Stream, "the rest is kept: {text}");
     }
 
     let _ = std::fs::remove_dir_all(&dir);

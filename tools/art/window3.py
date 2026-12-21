@@ -155,17 +155,29 @@ def amp_input(x, y, w, h):
     py, ph = y + h*0.44 + 20, h*0.56 - 30
     return (x + w - 28, py + ph/2 + 8)
 
-def cables_step3(W=1200):
-    """The cables of the plugin's step 3: guitar into the TN-1, then CLAMP, EMBER and FORGE A.
-    Returns (behind, front): the cables run behind the pedals, the plugs sit in front of them."""
+def tn1_outputs(P):
+    """Heights of the TN-1's two output jacks on the board (rule R42): OUTPUT, then BYPASS below it."""
+    x, y, w, h = P['tn1']
+    return {name: y + round(jy * w / kit.W) for name, jy in tn1.JACK_Y.items()}
+
+def cables_step3(W=1200, bypass=False):
+    """The cables of the plugin's step 3: guitar into the TN-1, then CLAMP, EMBER and FORGE A. The TN-1's
+    cable to CLAMP leaves from its OUTPUT jack, or from its BYPASS jack with `bypass`; the other jack shows its
+    bare nut. Returns (behind, front): the cables run behind the pedals, the plugs sit in front of them."""
     P = pedal_rects(56)
     behind, front, ends = [], [], {}
     chain = ('tn1', 'clamp', 'ember')
+    outs = tn1_outputs(P)
+    assert outs['output'] == jack_y(P, 'tn1')
     for k in chain:
         x, y, w, h = P[k]
         behind.append(dc_jack(x + w*0.5, y))
         for side, jx in (('l', x), ('r', x + w)):
-            s, e = plug(jx, jack_y(P, k), side); front.append(s); ends[(k, side)] = e
+            jy = jack_y(P, k)
+            if (k, side) == ('tn1', 'r'):
+                front.extend(jack_nut(jx + 3, oy) for oy in outs.values())
+                jy = outs['bypass' if bypass else 'output']
+            s, e = plug(jx, jy, side); front.append(s); ends[(k, side)] = e
     ex, ey = ends[('tn1', 'l')]
     behind.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
     for a, b in zip(chain, chain[1:]):

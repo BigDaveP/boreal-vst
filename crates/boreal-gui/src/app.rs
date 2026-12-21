@@ -9,9 +9,9 @@ use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::{UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
-use crate::tuner_logic::{Lights, TunerPanel, a4_whole_hz, next_mode, step_a4};
+use crate::tuner_logic::{Lights, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
-use crate::views::tuner::Click;
+use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
 use nice_plug_core::context::gui::GuiContext;
@@ -120,8 +120,11 @@ pub struct BorealUi {
 const REDUCE_MOTION_EVERY: Duration = Duration::from_secs(1);
 
 impl BorealUi {
-    /// Saves its settings to [`UserSettings::default_path`].
+    /// Saves its settings to [`UserSettings::default_path`]. Tells the
+    /// audio thread which TN-1 output the settings chose.
     pub fn new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings) -> Self {
+        let bypass = settings.tuner_output == TunerOutput::Bypass;
+        shared.tuner_bypass.store(bypass, Ordering::Relaxed);
         Self {
             bridge: Tracked::new(bridge),
             shared,
@@ -181,6 +184,11 @@ impl BorealUi {
     /// What the big TN-1 lit in the last frame it was open.
     pub fn tuner_lights(&self) -> &Lights {
         self.tuner.lights()
+    }
+
+    /// The TN-1 is at high brightness (rule R42; never saved).
+    pub fn tuner_bright(&self) -> bool {
+        self.tuner.bright()
     }
 
     /// What the top bar's display showed in the last frame.
@@ -330,6 +338,26 @@ impl BorealUi {
             .frame(hz, &self.settings, mode_led, now, dt, reduce)
     }
 
+    /// The TN-1's cable goes to the jack of `output` (rule R42): the audio
+    /// thread hears of it at once, and it is saved.
+    fn set_tuner_output(&mut self, output: TunerOutput) {
+        let bypass = output == TunerOutput::Bypass;
+        self.shared.tuner_bypass.store(bypass, Ordering::Relaxed);
+        if output != self.settings.tuner_output {
+            self.settings.tuner_output = output;
+            self.save_settings(None);
+        }
+    }
+
+    /// The STREAM / CENT button, `held` or not this frame: a short press
+    /// switches the display on release (saved); a long one the brightness.
+    fn meter_button(&mut self, held: bool, now: f64) {
+        if self.tuner.meter_button(held, now) {
+            self.settings.tuner_meter = self.settings.tuner_meter.toggled();
+            self.save_settings(None);
+        }
+    }
+
     /// What a click on the open tuner does.
     fn tuner_click(&mut self, click: Click, now: f64) {
         match click {
@@ -339,10 +367,7 @@ impl BorealUi {
                 self.tuner.show_mode(now);
                 self.save_settings(None);
             }
-            Click::Meter => {
-                self.settings.tuner_meter = self.settings.tuner_meter.toggled();
-                self.save_settings(None);
-            }
+            Click::Jack(output) => self.set_tuner_output(output),
             Click::PitchDown | Click::PitchUp => {
                 let a4 = step_a4(self.settings.a4_hz, click == Click::PitchUp);
                 self.tuner.show_pitch(now);
@@ -449,7 +474,7 @@ impl BorealUi {
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
-        let mut cog = false;
+        let mut painted = views::Painted::default();
         if let Some(assets) = &self.assets {
             let scene = Scene {
                 ui,
@@ -463,12 +488,15 @@ impl BorealUi {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            cog = views::paint(&scene, meters, &self.vfd);
+            painted = views::paint(&scene, meters, &self.vfd);
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.
-        if cog {
+        if painted.cog {
             self.open_settings();
+        }
+        if let Some(output) = painted.jack {
+            self.set_tuner_output(output);
         }
 
         // The tuner, open in full over the scene, on a layer of its own so
@@ -476,7 +504,12 @@ impl BorealUi {
         let open = self.shared.tuner_open.load(Ordering::Relaxed);
         if open {
             let lights = self.step_tuner(now, dt).clone();
-            let click = self.assets.as_ref().and_then(|assets| {
+            let look = Look {
+                lights: &lights,
+                output: self.settings.tuner_output,
+                bright: self.tuner.bright(),
+            };
+            let shown = self.assets.as_ref().map(|assets| {
                 Area::new(Id::unique(views::tuner::OBJECT))
                     .order(Order::Foreground)
                     .fixed_pos(window.min)
@@ -494,11 +527,13 @@ impl BorealUi {
                             shared: &self.shared,
                             origin: window.min,
                         };
-                        views::tuner::show(&scene, &lights)
+                        views::tuner::show(&scene, &look)
                     })
                     .inner
             });
-            if let Some(click) = click {
+            let shown = shown.unwrap_or_default();
+            self.meter_button(shown.meter_held, now);
+            if let Some(click) = shown.click {
                 self.tuner_click(click, now);
             }
         }

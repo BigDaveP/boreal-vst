@@ -78,8 +78,39 @@ def test_tn1_lamps_and_zones():
     assert {'check', 'flat_arrow', 'sharp_arrow', 'sharp'} <= set(names)
     assert [n for n in names if n.startswith('seg_')] == [f'seg_{s}' for s in 'abcdefg']
     assert all(lamp['body_off'] for lamp in face.lamps)
-    assert {h['name'] for h in face.hits} == {'stream_cent', 'mode', 'pitch_down', 'pitch_up', 'pedal'}
+    assert {h['name'] for h in face.hits} == {'stream_cent', 'mode', 'pitch_down', 'pitch_up', 'pedal',
+                                               'jack_output', 'jack_bypass'}
     assert len(tn1.MODES) == 14
+
+
+def _span(polys):
+    xs = [x for poly in polys for x, _ in poly]
+    ys = [y for poly in polys for _, y in poly]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def test_tn1_has_two_output_jacks():
+    """Rule R42: OUTPUT above BYPASS on the output flank, each printed beside its jack, labels apart."""
+    face = tn1.face(parts='fixed')
+    hits = {h['name']: h['rect'] for h in face.hits}
+    out, byp = hits['jack_output'], hits['jack_bypass']
+    # both on the output side, out of the box, OUTPUT's zone wholly above BYPASS's
+    assert out[0] >= tn1.W and byp[0] >= tn1.W
+    assert out[1] + out[3] < byp[1]
+    # the plug of each jack is a lamp the plugin shows on the chosen one; the bare jack is in the body
+    lamps = {lamp['name']: lamp for lamp in face.lamps}
+    assert lamps['plug_output']['cy'] < lamps['plug_bypass']['cy']
+    assert lamps['plug_output']['body_off'] and lamps['plug_bypass']['body_off']
+    jy = tn1.JACK_Y
+    assert jy['output'] < jy['bypass']
+    for name, rect in (('output', out), ('bypass', byp)):
+        assert rect[1] < jy[name] < rect[1] + rect[3], name
+    labels = dict(face.silk.items)
+    o, b = _span(labels['OUTPUT →']), _span(labels['BYPASS →'])
+    assert o[3] < b[1], 'OUTPUT is printed above BYPASS'
+    assert o[2] > tn1.W - 40 and b[2] > tn1.W - 40, 'both against the output flank'
+    assert o[1] - 8 < jy['output'] < o[3] + 8 and b[1] - 8 < jy['bypass'] < b[3] + 8, 'each beside its jack'
+    kit.check_text_gaps(face.silk.items)
 
 
 def test_fixed_faces_leave_the_moving_parts_out():
