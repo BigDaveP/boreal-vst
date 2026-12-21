@@ -530,7 +530,6 @@ fn parse_note(stem: &str) -> Option<i32> {
 }
 
 #[test]
-#[ignore = "needs assets/di/notes (task 12)"]
 fn tuner_real_notes() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/di/notes");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
