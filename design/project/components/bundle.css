@@ -1,0 +1,64 @@
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap");
+
+/* Boréal — component styles. Every value comes from a token (tokens.css). */
+
+.iw-root, .iw-root * { box-sizing: border-box; }
+.iw-root {
+  background: var(--bg-100);
+  color: var(--ink-100);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  padding: var(--space-4);
+}
+.iw-row { display: flex; align-items: flex-start; gap: var(--space-4); flex-wrap: wrap; }
+.iw-col { display: flex; flex-direction: column; gap: var(--space-3); }
+.iw-caption { font-size: 12px; line-height: 16px; color: var(--ink-300); }
+
+/* ---------- Buttons ---------- */
+.iw-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--hit-min); padding: 6px var(--space-3);
+  font-family: var(--font-sans); font-size: 13px; line-height: 16px; font-weight: 600;
+  border-radius: var(--radius-sm); border: 1px solid var(--line-control);
+  background: var(--bg-300); color: var(--ink-100); cursor: pointer;
+}
+.iw-btn:hover { background: var(--bg-400); }
+.iw-btn--primary { background: var(--ember-500); border-color: var(--ember-500); color: var(--on-ember); }
+.iw-btn--primary:hover { background: var(--ember-300); border-color: var(--ember-300); }
+.iw-btn--ghost { background: rgba(0,0,0,0); border-color: rgba(0,0,0,0); color: var(--ink-200); }
+.iw-btn--ghost:hover { background: var(--bg-300); color: var(--ink-100); }
+.iw-btn:focus-visible { outline: 2px solid var(--ember-500); outline-offset: 2px; }
+.iw-btn--icon { width: var(--hit-min); padding: 0; }
+
+/* ---------- Toggle & segmented ---------- */
+.iw-toggle { display: inline-flex; align-items: center; gap: var(--space-2); }
+.iw-toggle__track {
+  position: relative; width: 36px; height: 20px; border-radius: var(--radius-pill);
+  background: var(--bg-300); border: 1px solid var(--line-control);
+}
+.iw-toggle__track::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: var(--radius-pill); background: var(--ink-200);
+}
+.iw-toggle.is-on .iw-toggle__track { background: var(--ember-500); border-color: var(--ember-500); }
+.iw-toggle.is-on .iw-toggle__track::after { left: 18px; background: var(--on-ember); }
+.iw-toggle__label { font-family: var(--font-display); font-weight: 700; font-size: 11px; font-stretch: 112%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-200); }
+
+.iw-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--radius-sm); background: var(--bg-000); border: 1px solid var(--line-100); }
+.iw-seg__opt {
+  min-height: 24px; padding: 3px var(--space-3); border-radius: 3px;
+  font-family: var(--font-display); font-weight: 700; font-size: 11px; font-stretch: 112%; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-200); background: rgba(0,0,0,0); border: 0;
+}
+.iw-seg__opt.is-on { background: var(--bg-300); color: var(--ink-100); box-shadow: inset 0 -2px 0 var(--ember-500); }
+
+/* ---------- Value bubble (shown only while a knob is touched) ---------- */
+.iw-value {
+  display: inline-block; padding: 2px var(--space-2); border-radius: var(--radius-sm);
+  background: var(--bg-000); color: var(--ember-300);
+  font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 500;
+}
+
+/* Gear (pedals, amps, cabs, rack, tuner) is drawn as SVG: see components/*/preview.html.
+   In the plugin it becomes pre-rendered images and knob filmstrips. */

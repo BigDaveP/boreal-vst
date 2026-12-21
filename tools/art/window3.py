@@ -1,0 +1,102 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gear2 import *
+
+def icon_fork(x, y, c='var(--ink-200)'):
+    return f'<path d="M{x-4} {y-9} v8 a4 4 0 0 0 8 0 v-8 M{x} {y+3} v8" fill="none" style="stroke:{c}" stroke-width="1.8" stroke-linecap="round"/>'
+def icon_loop(x, y, c='var(--ink-200)'):
+    return (f'<path d="M{x-8} {y} a8 6 0 0 1 14 -4 M{x+8} {y} a8 6 0 0 1 -14 4" fill="none" style="stroke:{c}" stroke-width="1.8" stroke-linecap="round"/>'
+            f'<path d="M{x+6} {y-9} l1 5 -5 1" fill="none" style="stroke:{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+def icon_cog(x, y, c='var(--ink-200)'):
+    return f'<circle cx="{x}" cy="{y}" r="6" fill="none" style="stroke:{c}" stroke-width="1.8"/><circle cx="{x}" cy="{y}" r="9" fill="none" style="stroke:{c}" stroke-width="3" stroke-dasharray="2.4 2.3"/>'
+
+def topbar(W):
+    g = [f'<rect x="0" y="0" width="{W}" height="56" style="fill:var(--bg-000)"/>', f'<line x1="0" y1="55.5" x2="{W}" y2="55.5" style="stroke:var(--line-100)"/>']
+    g.append(icon6(36, 28, 34, uid='tb'))
+    g.append(logo_a2(132, 28, 136, 38, 25))
+    g.append(f'<text x="216" y="35" text-anchor="middle" style="font-family:var(--font-sans);font-size:22px;fill:var(--ink-200)">\u2039</text>')
+    g.append(vfd(232, 11, 290, 34, '07 DROP C CHUG', 2.2))
+    g.append(f'<text x="538" y="35" text-anchor="middle" style="font-family:var(--font-sans);font-size:22px;fill:var(--ink-200)">\u203a</text>')
+    g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
+    g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
+    g.append(icon_fork(W-340, 28) + icon_loop(W-302, 29))
+    g.append(vu(W-272, 12, 76, 34, 0.45, 'IN') + vu(W-184, 12, 76, 34, 0.68, 'OUT'))
+    g.append(knob(W-80, 28, 14, 0.62, 'chrome'))
+    g.append(icon_cog(W-34, 28))
+    return ''.join(g)
+
+def plug_down(cx, cy):
+    """Straight plug in a jack on the bottom edge, cable going down."""
+    return (f'<g filter="url(#dropsm)"><rect x="{cx-4}" y="{cy-1}" width="8" height="10" rx="2" fill="url(#chromeLin)"/>'
+            f'<rect x="{cx-7}" y="{cy+8}" width="14" height="26" rx="5" fill="#121314"/><rect x="{cx-7}" y="{cy+8}" width="14" height="5" rx="2" fill="url(#chromeLin)"/>'
+            f'<rect x="{cx-4}" y="{cy+32}" width="8" height="8" rx="3" fill="#0b0c0d"/></g>'), (cx, cy+38)
+
+def plug_front(cx, cy):
+    """Straight plug seen end-on, in a front-panel jack."""
+    return (f'<g filter="url(#dropsm)"><circle cx="{cx}" cy="{cy}" r="8" fill="url(#chromeLin)"/><circle cx="{cx}" cy="{cy}" r="6.4" fill="#141516"/>'
+            f'<circle cx="{cx-1.5}" cy="{cy-1.5}" r="2.2" fill="#3a3d42"/></g>')
+
+def floor(W, y0, y1):
+    g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="url(#rails)"/>', f'<rect x="0" y="{y1-8}" width="{W}" height="8" fill="#000" opacity=".55"/>']
+    t = y0 + 34
+    P = {'clamp': (60, t+12, 100, 176), 'ember': (206, t+12, 104, 176), 'anvil': (356, t+12, 160, 176),
+         'warp': (562, t, 128, 214), 'howl': (736, t, 116, 214), 'split': (898, t+12, 112, 176)}
+    jy = lambda k: P[k][1] + (72 if k in ('warp', 'howl') else 40)
+    # DC power cables first (behind)
+    for k, (x, y, w, h) in P.items(): g.append(dc_jack(x + w*0.5, y))
+    parts, ends = [], {}
+    for k, (x, y, w, h) in P.items():
+        if k != 'clamp' or True:
+            s, e = plug(x, jy(k), 'l'); parts.append(s); ends[(k, 'l')] = e
+        if k != 'split':
+            s, e = plug(x+w, jy(k), 'r'); parts.append(s); ends[(k, 'r')] = e
+    # input cable from off-board
+    ex, ey = ends[('clamp', 'l')]
+    g.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
+    order = ['clamp', 'ember', 'anvil', 'warp', 'howl', 'split']
+    for a, b in zip(order, order[1:]):
+        g.append(loop(ends[(a, 'r')], ends[(b, 'l')], depth=58))
+    x, y, w, h = P['clamp']; g.append(compact(x, y, w, h, 'var(--gear-steel)', 'CLAMP', [('THRESH', .35), ('DECAY', .4)], 'var(--gear-ink)'))
+    x, y, w, h = P['ember']; g.append(stomp(x, y, w, h, 'var(--ember-500)', 'EMBER', [('DRIVE', .12), ('LEVEL', .85), ('TONE', .6)], 'var(--gear-ink)', knob_style='cream'))
+    x, y, w, h = P['anvil']; g.append(stomp(x, y, w, h, 'var(--gear-anvil)', 'ANVIL', [('LEVEL', .55), ('GAIN', .8), ('LOW', .6), ('HIGH', .45)], 'var(--ember-500)', on=False, finish='hammer', toggles=[('TIGHT', True), ('MID+', False)]))
+    x, y, w, h = P['warp']; g.append(treadle(x, y, w, h, 'var(--gear-brass)', 'WARP', 'var(--gear-ink)', display_text='+12', knob_v=.7))
+    x, y, w, h = P['howl']; g.append(treadle(x, y, w, h, 'var(--gear-anvil)', 'HOWL', 'var(--ink-100)', chrome_strip=True, on=False))
+    x, y, w, h = P['split']; g.append(splitter(x, y, w, h, 'var(--gear-steel)', 'var(--gear-ink)'))
+    g.extend(parts)
+    # SPLIT outputs on the bottom edge
+    x, y, w, h = P['split']
+    sa, ea = plug_down(x+28, y+h); sb, eb = plug_down(x+w-28, y+h)
+    g.append(sa + sb)
+    g.append(f'<circle cx="1100" cy="{t+100}" r="22" fill="none" style="stroke:var(--line-control)" stroke-dasharray="4 4"/><path d="M1100 {t+91}v18M1091 {t+100}h18" style="stroke:var(--ink-200)" stroke-width="2" stroke-linecap="round"/>')
+    return ''.join(g), (ea, eb)
+
+def stage(W, y0, y1, outs):
+    g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" style="fill:var(--bg-000)"/>']
+    hw, hh = 548, 180; ax, bx = 32, W-32-548; hy = y0 + 30
+    cy = hy + hh + 8
+    g.append(cab(ax, cy, hw, 170, 'forge', (0.35, 0.45)))
+    g.append(cab(bx, cy, hw, 170, 'sovereign', (0.62, 0.5)))
+    fa, ja = amp_forge(ax, hy, hw, hh, 'A', hover=(0, '7.2'))
+    fb, jb = amp_sovereign(bx, hy, hw, hh, 'B')
+    g.append(fa + fb)
+    g.append(f'<rect x="0" y="{y1-30}" width="{W}" height="30" fill="url(#fadeDown)"/>')
+    (ea, eb) = outs
+    g.append(cable(f'M{ea[0]} {ea[1]} C {ea[0]} {y0+26}, {W/2+30} {y0-4}, {W/2} {y0+30} S {W/2} {ja[1]-30}, {W/2-6} {ja[1]-6} S {ja[0]+18} {ja[1]}, {ja[0]} {ja[1]}'))
+    g.append(cable(f'M{eb[0]} {eb[1]} C {eb[0]} {y0+20}, {W-30} {y0+4}, {W-16} {y0+40} S {W-14} {jb[1]-20}, {W-24} {jb[1]-4} S {jb[0]+18} {jb[1]}, {jb[0]} {jb[1]}'))
+    g.append(plug_front(*ja) + plug_front(*jb))
+    return ''.join(g)
+
+def rack(W, y0, y1):
+    g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="#0a0d12"/>', f'<line x1="0" y1="{y0+.5}" x2="{W}" y2="{y0+.5}" style="stroke:var(--line-100)"/>']
+    for rx in (24, W-40): g.append(f'<rect x="{rx}" y="{y0+8}" width="16" height="{3*58+4}" rx="2" fill="url(#chromeLin)" opacity=".55"/>')
+    ux, uw, uh, uy = 30, W-60, 50, y0+14
+    g.append(rack_unit(ux, uy, uw, uh, 'BLEND', [('A LEVEL', .75), ('A PAN', .15), ('B LEVEL', .7), ('B PAN', .85)], toggles=[('\u00d8 B', True)]))
+    g.append(rack_unit(ux, uy+58, uw, uh, 'DRIFT', [('TIME', .5), ('REPEATS', .35), ('MIX', .25), ('WIDTH', .8)], disp='375MS', toggles=[('SYNC', True)]))
+    g.append(rack_unit(ux, uy+116, uw, uh, 'VAULT', [('DECAY', .55), ('PRE', .3), ('TONE', .45), ('MIX', .2)], disp='2.4 S', toggles=[('SHIMMER', False)]))
+    return ''.join(g)
+
+def window(W=1200, H=870):
+    defs = DEFS.replace('</defs>', '<linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b10" stop-opacity="0"/><stop offset="1" stop-color="#080b10"/></linearGradient></defs>')
+    fl, outs = floor(W, 56, 338)
+    body = fl + stage(W, 338, 672, outs) + rack(W, 672, H) + topbar(W)
+    return (f'<svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Boréal plugin window mockup" '
+            f'style="display:block;border-radius:14px;overflow:hidden;background:var(--bg-000)">{defs}{body}</svg>')
