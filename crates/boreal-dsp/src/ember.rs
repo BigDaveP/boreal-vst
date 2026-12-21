@@ -15,7 +15,7 @@
 
 use crate::Mono;
 use crate::oversample::Oversampler;
-use crate::util::{Biquad, BiquadKind, Smoother, db_to_gain};
+use crate::util::{Biquad, BiquadKind, OnePole, Smoother, db_to_gain};
 
 const SMOOTH_MS: f32 = 20.0;
 const HP_HZ: f32 = 720.0;
@@ -99,25 +99,6 @@ fn tanh_adaa(x: f32, x1: f32) -> f32 {
 fn preclip_fc(drive: f32) -> f32 {
     let r = R_FIXED + R_DRIVE_MAX * drive / 10.0;
     1.0 / (2.0 * std::f32::consts::PI * r * C_FB)
-}
-
-/// Zero-delay-feedback (TPT) one-pole low-pass with a per-sample cutoff.
-/// `fc` is prewarped with `tan` and capped at 0.45 of the rate it runs at.
-#[derive(Clone, Copy, Debug, Default)]
-struct OnePole {
-    s: f32,
-}
-
-impl OnePole {
-    #[inline]
-    fn tick(&mut self, x: f32, fc: f32, rate: f32) -> f32 {
-        let g = (std::f32::consts::PI * fc.min(0.45 * rate) / rate).tan();
-        let k = g / (1.0 + g);
-        let v = (x - self.s) * k;
-        let y = v + self.s;
-        self.s = y + v;
-        y
-    }
 }
 
 fn tone_hz(tone: f32) -> f32 {

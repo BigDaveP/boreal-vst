@@ -1,4 +1,4 @@
-//! Small DSP helpers: decibels, parameter smoothing, biquad filters.
+//! Small DSP helpers: decibels, parameter smoothing, one-pole and biquad filters.
 
 use std::f32::consts::PI;
 
@@ -73,6 +73,54 @@ impl Smoother {
             };
         }
         out
+    }
+}
+
+/// Zero-delay-feedback (TPT) one-pole filter. The cutoff is prewarped with
+/// `tan` and capped at 0.45 of the rate it runs at, so the -3 dB point is
+/// exact at any rate.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OnePole {
+    k: f32,
+    s: f32,
+}
+
+impl OnePole {
+    #[inline]
+    fn coef(fc: f32, rate: f32) -> f32 {
+        let g = (PI * fc.min(0.45 * rate) / rate).tan();
+        g / (1.0 + g)
+    }
+
+    /// Sets a fixed cutoff for [`lowpass`](Self::lowpass) and [`highpass`](Self::highpass) (state is kept).
+    pub fn set(&mut self, fc: f32, rate: f32) {
+        self.k = Self::coef(fc, rate);
+    }
+
+    /// Low-pass output at the cutoff given to `set`.
+    #[inline]
+    pub fn lowpass(&mut self, x: f32) -> f32 {
+        let v = (x - self.s) * self.k;
+        let y = v + self.s;
+        self.s = y + v;
+        y
+    }
+
+    /// High-pass output (input minus low-pass) at the cutoff given to `set`.
+    #[inline]
+    pub fn highpass(&mut self, x: f32) -> f32 {
+        x - self.lowpass(x)
+    }
+
+    /// Low-pass with a per-sample cutoff `fc` (computes `tan` every call).
+    #[inline]
+    pub fn tick(&mut self, x: f32, fc: f32, rate: f32) -> f32 {
+        self.k = Self::coef(fc, rate);
+        self.lowpass(x)
+    }
+
+    pub fn reset(&mut self) {
+        self.s = 0.0;
     }
 }
 
