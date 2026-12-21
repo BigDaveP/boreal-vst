@@ -51,9 +51,12 @@ def ticks(cx, cy, r, n=11, color='var(--ink-200)', w=1.2, length=3.5):
         out.append(f'<line x1="{f(x0)}" y1="{f(y0)}" x2="{f(x1)}" y2="{f(y1)}" style="stroke:{color}" stroke-width="{w}" stroke-linecap="round"/>')
     return ''.join(out)
 
-def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--ink-100)', label_dy=None, label_above=False, label_size=7.5, parts='all'):
+def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--ink-100)', label_dy=None, label_above=False, label_size=7.5, parts='all',
+         tick_gap=4, label_y=None):
     """`parts` splits the knob for the plugin export: 'fixed' = ticks and label (they stay still),
-    'moving' = the cap with its pointer (one filmstrip frame), 'all' = both (design-system previews)."""
+    'moving' = the cap with its pointer (one filmstrip frame), 'all' = both (design-system previews).
+    `tick_gap`: space between the cap and its tick ring. `label_y`: baseline of the label, to line up
+    knobs of different sizes."""
     d = ang(v); g = []; bd = []
     if style == 'chrome':
         bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#chrome)"/>')
@@ -83,10 +86,10 @@ def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--
         bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r-0.6}" fill="none" stroke="#000" stroke-width="1.2" stroke-dasharray="1 1.2"/>')
         px,py = pt(cx,cy,r*0.9,d); qx,qy = pt(cx,cy,r*0.3,d)
         bd.append(f'<line x1="{f(qx)}" y1="{f(qy)}" x2="{f(px)}" y2="{f(py)}" stroke="#f4efe2" stroke-width="1.8" stroke-linecap="round"/>')
-    if tick and parts != 'moving': g.append(ticks(cx, cy, r+4, color=tick))
+    if tick and parts != 'moving': g.append(ticks(cx, cy, r+tick_gap, color=tick))
     if parts != 'fixed': g.append('<g filter="url(#dropsm)">' + ''.join(bd) + '</g>')
     if label and parts != 'moving':
-        ly = (cy - r - 9) if label_above else (cy + r + (label_dy or 13))
+        ly = label_y if label_y is not None else (cy - r - 9) if label_above else (cy + r + (label_dy or 13))
         g.append(silk(cx, ly, label, label_size, label_color))
     return ''.join(g)
 

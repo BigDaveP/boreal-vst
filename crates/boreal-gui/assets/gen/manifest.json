@@ -331,7 +331,7 @@
         {
           "name": "eq",
           "rect": [
-            413,
+            420,
             130,
             16,
             26
@@ -347,37 +347,37 @@
           "label": "GAIN"
         },
         {
-          "cx": 214,
+          "cx": 209,
           "cy": 143,
           "filmstrip": "knob_chrome_r12_5",
           "label": "BASS"
         },
         {
-          "cx": 258,
+          "cx": 248,
           "cy": 143,
           "filmstrip": "knob_chrome_r12_5",
           "label": "MID"
         },
         {
-          "cx": 302,
+          "cx": 287,
           "cy": 143,
           "filmstrip": "knob_chrome_r12_5",
           "label": "TREBLE"
         },
         {
-          "cx": 346,
+          "cx": 326,
           "cy": 143,
           "filmstrip": "knob_chrome_r12_5",
           "label": "PRES"
         },
         {
-          "cx": 390,
+          "cx": 365,
           "cy": 143,
           "filmstrip": "knob_chrome_r12_5",
           "label": "MASTER"
         },
         {
-          "cx": 78,
+          "cx": 401,
           "cy": 143,
           "filmstrip": "knob_chrome_r9",
           "label": "RES"
@@ -424,42 +424,42 @@
         {
           "bottom": 156,
           "cap": "slider_cap",
-          "cx": 440,
+          "cx": 449,
           "label": "80",
           "top": 111.2
         },
         {
           "bottom": 156,
           "cap": "slider_cap",
-          "cx": 453,
+          "cx": 462,
           "label": "240",
           "top": 111.2
         },
         {
           "bottom": 156,
           "cap": "slider_cap",
-          "cx": 466,
+          "cx": 475,
           "label": "750",
           "top": 111.2
         },
         {
           "bottom": 156,
           "cap": "slider_cap",
-          "cx": 479,
+          "cx": 488,
           "label": "2.2K",
           "top": 111.2
         },
         {
           "bottom": 156,
           "cap": "slider_cap",
-          "cx": 492,
+          "cx": 501,
           "label": "6.6K",
           "top": 111.2
         }
       ],
       "toggles": [
         {
-          "cx": 421,
+          "cx": 428,
           "cy": 143,
           "down": "toggle_down",
           "label": "EQ",
@@ -576,26 +576,31 @@
         "width": 1.8
       },
       "note": {
-        "baseline": 148,
+        "baseline": 142,
         "color": "#ffa766",
         "cx": 320,
+        "font": "Archivo-ExpandedBlack",
         "glow": "#ff7a1a",
-        "octave_baseline": 146,
+        "glow_blur": 5,
+        "glow_opacity": 0.8,
+        "octave_baseline": 140,
         "octave_color": "#a7b0bc",
+        "octave_font": "Archivo-ExpandedBlack",
+        "octave_gap": 5,
         "octave_size": 24,
-        "octave_x": 360,
         "rect": [
           200,
           48,
           240,
           120
         ],
-        "size": 104
+        "size": 96
       },
       "offset": {
         "baseline": 268,
         "color": "#2a241a",
         "cx": 320,
+        "font": "Archivo-Regular",
         "size": 11
       },
       "overlays": [

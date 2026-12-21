@@ -111,8 +111,10 @@ class Export:
                            lambda on: _JEWEL(0, 0, r, on))
 
     def chan_lamp_images(self, i):
+        # lit: the channel's own colour with its glow (r 5 blurred by 5 px, in a 44 px cell)
         on = self.centred(f'chan_lamp_{i + 1}_on', 44, 44, gear2.chan_lamp(0, 0, i, True))
-        off = self.centred('chan_lamp_off', 44, 44, gear2.chan_lamp(0, 0, i, False))
+        # unlit: the same dark lens (#2a2420) for the three channels, so one image serves them all
+        off = self.centred('chan_lamp_off', 44, 44, gear2.chan_lamp(0, 0, 0, False))
         return on, off
 
     def toggle_images(self):
@@ -196,6 +198,8 @@ class Capture:
             rx, ry = self.rel(round(cx), round(cy))
             name = label.lower()
             self.toggles.append({'name': name, 'label': label, 'up': up_name, 'down': down_name, 'cx': rx, 'cy': ry})
+            # gear.toggle(): body r 5.5, lever tip 9 px above (up) or below (down) with a r 2.4 ball, so it
+            # spans 11 px across and +-11.4 px up and down over both states; the zone adds 2 px of margin
             self.hits.append({'name': name, 'rect': [rx - 8, ry - 13, 16, 26]})
             return ''
 
@@ -251,7 +255,9 @@ def topbar(ex):
     vfd['color'] = resolve(vfd['color'])
     vfd['glow_blur'] = 1.6
     ex.region('vfd_glare', x + 3, y + 3, w - 6, math.ceil((h - 6) * 0.4), gear2.vfd(x, y, w, h, '', dot, parts='glare'))
-    hits = [{'name': 'fork', 'rect': [window3.FORK[0] - 14, window3.FORK[1] - 13, 28, 28]},
+    # 28 px squares around the icons. window3.icon_fork(x, y) is drawn from y-9 to y+11 (its centre is y+1,
+    # hence -13); window3.icon_cog(x, y) is round about (x, y), radius 9 plus its stroke (hence -14).
+    hits = [{'name': 'fork', 'rect': [window3.FORK[0] - 14, window3.FORK[1] + 1 - 14, 28, 28]},
             {'name': 'cog', 'rect': [window3.COG[0] - 14, window3.COG[1] - 14, 28, 28]}]
     ex.objects['topbar'] = {'image': 'topbar', 'x': 0, 'y': 0, 'knobs': cap.knobs, 'hits': hits, 'vfd': vfd,
                             'overlays': [{'image': 'vfd_glare', 'x': x + 3, 'y': y + 3}]}
@@ -287,7 +293,8 @@ def floor(ex):
     ex.objects['floor'] = {'image': 'floor', 'x': 0, 'y': y0}
 
     W, H = window3.pedal_rects(y0)['clamp'][2:]
-    plate = [6, 74, W - 12, H - 80]  # compact(): the hinged plate is the switch
+    # gear2.compact(): the hinged plate is the switch, at (x+6, y+top) with top = 74, size (w-12, h-top-6)
+    plate = [6, 74, W - 12, H - 80]
     pedal(ex, 'clamp', lambda x, y, w, h: gear2.compact(x, y, w, h, 'var(--gear-steel)', 'CLAMP',
                                                        [('THRESH', .35), ('DECAY', .4)], 'var(--gear-ink)'),
           rx=8, hits=[{'name': 'treadle', 'rect': plate}])

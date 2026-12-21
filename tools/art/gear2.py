@@ -335,8 +335,11 @@ def chan_buttons(x, y, active=2, ink='var(--ink-100)', parts='all'):
 
 def amp_forge(x, y, w, h, tag='A', on=True, hover=None, res_eq=False):
     """American high-gain head: diamond-plate front, chrome badge, black panel, three channels, 5-band graphic EQ.
-    `res_eq` adds the step-3 controls (rule R33): a small chrome RES knob between POWER and the channel buttons,
-    and the EQ mini toggle between MASTER and the sliders. Off, the drawing is the design-system mockup."""
+    `res_eq` adds the step-3 controls (rule R33): RES, a smaller seventh chrome knob after MASTER, and the EQ
+    mini toggle (labelled above, like POWER) at the left of the sliders. To make room the knob row goes from a
+    44 to a 39 px pitch with its tick rings 2 px closer to the caps, and the sliders move 9 px right; the left
+    cluster (jewel, POWER, channel buttons) and the input jack do not move. Off, the drawing is the
+    design-system mockup."""
     g = [f'<g filter="url(#drop)"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="7" fill="#161514" filter="url(#tolex)"/></g>']
     g.append(handle(x+w/2, y))
     # diamond plate front
@@ -361,15 +364,19 @@ def amp_forge(x, y, w, h, tag='A', on=True, hover=None, res_eq=False):
     g.append(jewel(px+20, ky, 6.5, on)); g.append(toggle(px+48, ky, True)); g.append(silk(px+48, py+13, 'POWER', 6, ink))
     g.append(chan_buttons(px+84, ky+6, 2))
     ks = [('GAIN',.72),('BASS',.55),('MID',.38),('TREBLE',.62),('PRES',.58),('MASTER',.48)]
+    pitch, tick_gap, eq_x = (39, 2, px+437) if res_eq else (44, 4, px+pw-96)
     for i, (lab, v) in enumerate(ks):
-        kx = px + 158 + i*44
-        g.append(knob(kx, ky, 12.5, v, 'chrome', tick='var(--ink-200)', label=lab, label_color=ink, label_above=True))
+        kx = px + 158 + i*pitch
+        g.append(knob(kx, ky, 12.5, v, 'chrome', tick='var(--ink-200)', label=lab, label_color=ink, label_above=True, tick_gap=tick_gap))
         if hover and hover[0] == i:
             g.append(f'<rect x="{f(kx-22)}" y="{f(ky+20)}" width="44" height="18" rx="3" fill="#050608" stroke="#000"/>' + vfd_text(kx-15, ky+24, '7.2', 1.4, 0.5)[0].replace('<g ', f'<g transform="translate(0,0)" ', 1))
-    g.append(eq_sliders(px+pw-96, py+12, [0.7, 0.45, 0.25, 0.5, 0.75], ph-26))
+    g.append(eq_sliders(eq_x, py+12, [0.7, 0.45, 0.25, 0.5, 0.75], ph-26))
     if res_eq:
-        g.append(knob(px+66, ky, 9, .5, 'chrome', label='RES', label_color=ink, label_dy=14, label_size=7))
-        g.append(minitoggle(px+409, ky, True, label='EQ')); g.append(silk(px+409, py+13, 'EQ', 6, ink))
+        # RES after MASTER, same 3 px between tick rings, label on the same baseline as the big knobs
+        g.append(knob(px+389, ky, 9, .5, 'chrome', tick='var(--ink-200)', label='RES', label_color=ink,
+                      label_above=True, tick_gap=tick_gap, label_y=ky-12.5-9))
+        # EQ: 6 px clear of RES's ticks and of the slider scale (toggle body r 5.5)
+        g.append(minitoggle(px+416, ky, True, label='EQ')); g.append(silk(px+416, py+13, 'EQ', 6, ink))
     g.append(f'<g>{jack_nut(px+pw-16, ky)}<circle cx="{px+pw-16}" cy="{ky}" r="5" fill="url(#chromeLin)"/><circle cx="{px+pw-16}" cy="{ky}" r="2.3" fill="#050505"/></g>')
     g.append(corners(x, y, w, h))
     return ''.join(g), (px+pw-16, ky)

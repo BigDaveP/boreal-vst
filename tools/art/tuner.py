@@ -8,7 +8,8 @@ the note and octave (live text), the needle (live line), the offset (live text o
 (images on/off). The glare of the glass and the cream strip that hides the needle's foot are overlays,
 drawn over the live parts.
 """
-from gear import f, pt, silk
+from gear import f, pt
+from textpath import text_path, text_width
 
 W, H = 640, 330
 
@@ -16,13 +17,17 @@ W, H = 640, 330
 NEEDLE = {'cx': 320, 'cy': 350, 'length': 153, 'from_deg': -32, 'to_deg': 32, 'cents': [-50, 50],
           'width': 1.8, 'color': '#b3261e', 'clip': [142, 186, 356, 92]}
 DEG_PER_CENT = 32 / 50
-# The note behind the glass: centred on cx, baseline `baseline`; the octave starts at octave_x.
+# The note behind the glass, in Archivo Expanded Black (plan, task 8): centred on cx at `baseline`, the octave
+# right after it (`octave_gap` past the note's advance), smaller and grey. At 96 px the widest name, "G#",
+# with octave 8 still leaves 8 px of glass on the right; the baseline centres a capital in the glass.
 GLASS = (200, 48, 240, 120)
-NOTE = {'rect': list(GLASS), 'cx': 320, 'baseline': 148, 'size': 104, 'color': 'var(--ember-300)',
-        'glow': 'var(--ember-500)', 'octave_x': 360, 'octave_baseline': 146, 'octave_size': 24,
+NOTE = {'rect': list(GLASS), 'font': 'Archivo-ExpandedBlack', 'cx': 320, 'baseline': 142, 'size': 96,
+        'color': 'var(--ember-300)', 'glow': 'var(--ember-500)', 'glow_blur': 5, 'glow_opacity': 0.8,
+        'octave_font': 'Archivo-ExpandedBlack', 'octave_gap': 5, 'octave_baseline': 140, 'octave_size': 24,
         'octave_color': 'var(--ink-200)'}
-# The offset printed under the needle, on the strip.
-OFFSET = {'cx': 320, 'baseline': 268, 'size': 11, 'color': '#2a241a'}
+# The offset printed under the needle, on the strip. The preview sets it in Archivo Bold; the plugin ships only
+# the Regular and Expanded Black instances, and Regular reads well at 11 px on the cream.
+OFFSET = {'font': 'Archivo-Regular', 'cx': 320, 'baseline': 268, 'size': 11, 'color': '#2a241a'}
 STRIP = (150, 254, 340, 18)
 GLARE = (202, 50, 236, 40)
 LAMPS = {'flat': (160, 108), 'sharp': (480, 108)}
@@ -104,7 +109,18 @@ def offset_text(cents):
     """The printed offset, e.g. '-14 ¢' with a typographic minus (for previews)."""
     n = round(cents)
     s = ('\u2212' if n < 0 else '+' if n > 0 else '') + f'{abs(n)} \u00a2'
-    return silk(OFFSET['cx'], OFFSET['baseline'], s, OFFSET['size'], OFFSET['color'], weight=700, stretch=100)
+    return text_path(s, OFFSET['cx'], OFFSET['baseline'], OFFSET['size'], 400, 100, style=f'fill:{OFFSET["color"]}')
+
+
+def note_text(name, octave):
+    """The note and its octave as NOTE lays them out (for previews; the plugin draws them live)."""
+    n = NOTE
+    adv = text_width(name, n['size'], 900, 125)
+    glyphs = text_path(name, n['cx'], n['baseline'], n['size'], 900, 125, style=f'fill:{n["glow"]}')
+    return (glyphs.replace('<path', f'<path filter="url(#glow)" opacity="{n["glow_opacity"]}"', 1)
+            + glyphs.replace(f'fill:{n["glow"]}', f'fill:{n["color"]}')
+            + text_path(str(octave), n['cx'] + adv / 2 + n['octave_gap'], n['octave_baseline'], n['octave_size'], 900, 125,
+                        anchor='start', style=f'fill:{n["octave_color"]}'))
 
 
 def check_preview_geometry():
