@@ -27,4 +27,8 @@ La version doit être numérique (`x.y.z`) : les informations de version du `.ex
 
 ## Signature
 
-Les installeurs des tags `v*` sont signés par SignPath Foundation (`.github/workflows/release.yml`, étapes de l'auteur dans `.github/SIGNPATH.md`). Ceux de la CI à chaque push ne sont pas signés.
+Les installeurs des tags `v*` sont signés par SignPath Foundation (`.github/workflows/release.yml`, étapes de l'auteur dans `.github/SIGNPATH.md`). Ceux de la CI ne sont pas signés.
+
+## Quand la CI tourne
+
+`ci.yml` tourne sur les pull requests, les pushs sur `main` et à la demande (onglet Actions → CI → Run workflow, sur n'importe quelle branche) ; elle ne tourne plus à chaque push d'une branche de travail, pour économiser les minutes GitHub Actions. Un nouveau push annule l'exécution en cours de la même branche.

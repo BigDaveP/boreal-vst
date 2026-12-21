@@ -9,6 +9,7 @@
 ; Fixed once, for ever: an update with the same AppId replaces the old version in place.
 AppId={{886F3237-99C9-40D1-8214-408703C07555}
 AppName=Boréal
+UninstallDisplayName=Boréal
 AppVersion={#AppVersion}
 AppPublisher=BigDaveP
 AppPublisherURL=https://github.com/BigDaveP/boreal-vst

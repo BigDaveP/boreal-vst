@@ -1,8 +1,16 @@
 name: CI
 
+# Not on every push to a feature branch (GitHub Actions minutes are limited): pull requests, pushes
+# to main, and a manual run (Actions tab -> CI -> Run workflow) on any branch.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always

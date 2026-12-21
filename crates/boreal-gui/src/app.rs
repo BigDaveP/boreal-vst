@@ -661,10 +661,19 @@ mod tests {
         }
         assert!((boreal.vu_in.pos() - VU_STOPS.0).abs() < 1e-3);
 
+        // The cached value is the opposite of what the system reports, so a re-read shows.
+        let system = reduce_motion();
         let t0 = Instant::now();
-        boreal.reduce_motion = (true, Some(t0));
-        assert!(boreal.reduce_motion(t0 + Duration::from_millis(900)));
-        // After a second, it is read again (no reduction off Windows).
-        assert!(!boreal.reduce_motion(t0 + Duration::from_millis(1100)));
+        boreal.reduce_motion = (!system, Some(t0));
+        assert_eq!(
+            boreal.reduce_motion(t0 + Duration::from_millis(900)),
+            !system,
+            "still cached at 900 ms"
+        );
+        // After a second, it is read again.
+        assert_eq!(
+            boreal.reduce_motion(t0 + Duration::from_millis(1100)),
+            system
+        );
     }
 }

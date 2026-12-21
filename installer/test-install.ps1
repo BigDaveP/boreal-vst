@@ -48,12 +48,13 @@ function Install([string]$Exe, [string[]]$Extra) {
     Run $Exe (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log") + $Extra)
 }
 
-# The entries of "Programs and Features" that are ours (one per AppId, whatever the view).
+# The entries of "Programs and Features" that are ours: the key is the fixed AppId plus _is1 (found
+# in either registry view, so a duplicate in the other view would show).
 function Entries {
     $found = @()
     foreach ($key in $uninstallKeys) {
         $found += @(Get-ChildItem $key -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } |
-            Where-Object { $_.PSObject.Properties['Publisher'] -and $_.Publisher -eq 'BigDaveP' -and $_.PSChildName -like '*_is1' -and $_.DisplayName -like 'Bor*al' })
+            Where-Object { $_.PSChildName -eq "{$appId}_is1" })
     }
     return $found
 }

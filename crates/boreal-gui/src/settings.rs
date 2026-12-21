@@ -188,7 +188,7 @@ impl UserSettings {
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
         let text = toml::to_string(&File::from(self)).map_err(io::Error::other)?;
         let tmp = temp_path(path);
-        let result = write_synced(&tmp, text.as_bytes()).and_then(|()| std::fs::rename(&tmp, path));
+        let result = write_synced(&tmp, text.as_bytes()).and_then(|()| replace_file(&tmp, path));
         if result.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
@@ -215,6 +215,26 @@ fn temp_path(path: &Path) -> PathBuf {
     let mut name: OsString = path.as_os_str().to_owned();
     name.push(".tmp");
     PathBuf::from(name)
+}
+
+/// How many times a refused replace is tried, and the pause between tries (about 200 ms at most).
+const REPLACE_TRIES: u32 = 100;
+const REPLACE_PAUSE: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// `rename`, tried again a few times when it is refused with `PermissionDenied`:
+/// on Windows a reader (an antivirus scan, the search indexer, our own reader)
+/// holding the destination open makes the replace fail for a moment.
+fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 1;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < REPLACE_TRIES => {
+                tries += 1;
+                std::thread::sleep(REPLACE_PAUSE);
+            }
+            other => return other,
+        }
+    }
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
