@@ -135,17 +135,40 @@ impl Shared {
         })
     }
 
-    /// Audio thread, every block, with the input *before* calibration.
-    /// Starts a measure when the interface asks (`cal_request`), feeds it,
-    /// publishes its progress, and at the end the suggestion (NaN when no
-    /// clear signal) and [`CAL_DONE`]. Does not allocate.
-    pub fn run_calibration(&self, meter: &mut CalibrationMeter, input: &[f32]) {
+    /// Interface: asks for a measure, in place of the one under way or of
+    /// its result. Everything stored before it, the guitar's input above
+    /// all, is seen by the audio thread when it starts the measure.
+    pub fn request_measure(&self) {
+        // Idle first: the audio thread's « measuring » then comes after it
+        // (it takes the request with `Acquire`).
+        self.cal_state.store(CAL_IDLE, Ordering::Relaxed);
+        self.cal_request.store(true, Ordering::Release);
+    }
+
+    /// Interface: no measure asked for, under way or done.
+    pub fn cancel_measure(&self) {
+        self.cal_request.store(false, Ordering::Relaxed);
+        self.cal_state.store(CAL_IDLE, Ordering::Relaxed);
+    }
+
+    /// Audio thread, before it reads the guitar's input for a block: starts
+    /// a measure when the interface asks (`cal_request`). An input chosen
+    /// just before is then the one measured, from the first sample. Does
+    /// not allocate.
+    pub fn start_calibration(&self, meter: &mut CalibrationMeter) {
         if self.cal_request.swap(false, Ordering::Acquire) {
             meter.reset();
             self.cal_progress.store(0.0);
             self.cal_suggest.store(f32::NAN);
             self.cal_state.store(CAL_MEASURING, Ordering::Release);
         }
+    }
+
+    /// Audio thread, every block, with the input *before* calibration.
+    /// Feeds the measure under way, publishes its progress, and at the end
+    /// the suggestion (NaN when no clear signal) and [`CAL_DONE`]. Does not
+    /// allocate.
+    pub fn run_calibration(&self, meter: &mut CalibrationMeter, input: &[f32]) {
         if self.cal_state.load(Ordering::Relaxed) != CAL_MEASURING {
             return;
         }

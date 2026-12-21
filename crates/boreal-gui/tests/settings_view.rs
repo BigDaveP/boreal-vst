@@ -160,6 +160,10 @@ impl Rig {
         self.click(at);
     }
 
+    fn settings(&self) -> UserSettings {
+        *self.h.state().settings()
+    }
+
     fn saved(&self) -> UserSettings {
         UserSettings::load_from(&self.path)
     }
@@ -343,6 +347,32 @@ fn ladder_segments() {
     }
 }
 
+/// The sprites are the colours their names say, at both scales.
+#[test]
+fn ladder_sprites_have_their_colours() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/gen");
+    let middle = |name: &str, scale: u8| -> [i32; 3] {
+        let file = std::fs::File::open(dir.join(format!("{name}@{scale}x.png"))).unwrap();
+        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut data = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut data).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba, "{name}");
+        let (w, h) = (info.width as usize, info.height as usize);
+        let at = (h / 2 * w + w / 2) * 4;
+        [data[at], data[at + 1], data[at + 2]].map(i32::from)
+    };
+    for scale in [1, 2] {
+        let [r, g, _] = middle("ladder_green", scale);
+        assert!(g > r + 60, "green at {scale}x: {r} {g}");
+        let [r, g, b] = middle("ladder_amber", scale);
+        assert!(r > g + 30 && g > b + 60, "amber at {scale}x: {r} {g} {b}");
+        let [r, g, _] = middle("ladder_red", scale);
+        assert!(r > g + 100, "red at {scale}x: {r} {g}");
+    }
+}
+
 /// The « calibrée » mark stands at `cal_dbfs` on the ladder's own scale.
 #[test]
 fn cal_marker_follows_cal_dbfs() {
@@ -415,20 +445,43 @@ impl Rig {
     }
 
     /// Lit segments of the ladder in the last frame, from its left end
-    /// without a gap.
+    /// without a gap, each in its zone's colour.
     fn lit_drawn(&self) -> usize {
         let ladder = self.zone("ladder");
         let pitch = (ladder.width() + 2.0) / SEGMENTS as f32;
-        let centres: Vec<Pos2> = self
-            .drawn("ladder_green")
-            .into_iter()
-            .filter(|c| ladder.contains(*c))
+        let size = {
+            let i = Manifest::embedded().images["ladder_green"];
+            vec2(i.w as f32, i.h as f32)
+        };
+        // The three colours have the same size: the texture tells them apart.
+        let textures = self.h.ctx.tex_manager();
+        let textures = textures.read();
+        let segments: Vec<(f32, String)> = self
+            .h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Mesh(m) => Some((m.calc_bounds(), m.texture_id)),
+                _ => None,
+            })
+            .filter(|(r, _)| {
+                (r.size() - size).abs().max_elem() < 0.01 && ladder.contains(r.center())
+            })
+            .map(|(r, id)| (r.center().x, textures.meta(id).unwrap().name.clone()))
             .collect();
-        for (i, c) in centres.iter().enumerate() {
+        for (i, (x, sprite)) in segments.iter().enumerate() {
             let want = ladder.left() + pitch * i as f32 + pitch / 2.0 - 1.0;
-            assert!((c.x - want).abs() < 0.01, "segment {i} at {c:?}");
+            assert!((x - want).abs() < 0.01, "segment {i} at {x}");
+            // Green below −12 dBFS, amber below −3, red above.
+            let want = match i {
+                0..=23 => "ladder_green",
+                24..=29 => "ladder_amber",
+                _ => "ladder_red",
+            };
+            assert_eq!(sprite, want, "segment {i}");
         }
-        centres.len()
+        segments.len()
     }
 
     /// The x of the calibration mark in the last frame.
@@ -628,6 +681,71 @@ fn guitar_input_choice() {
     assert_eq!(r.shared.input_channel(), InputChannel::Sum);
 }
 
+/// A suggestion measured on one input says nothing of another: changing
+/// the input discards it, and nothing can apply it any more.
+#[test]
+fn another_input_discards_the_suggestion() {
+    let mut r = rig("input-done", fr());
+    r.open_panel();
+    r.button("Mesurer 5 s");
+    r.audio(CAL_DONE, 1.0, -20.0);
+    // The input in force, clicked again: nothing changes.
+    r.button_or_option("Gauche");
+    assert_eq!(r.cal_state(), CAL_DONE);
+    assert!(r.has("Appliquer") && r.has(&dbfs_fr(-20.0)));
+
+    r.button_or_option("Droite");
+    assert_eq!(r.cal_state(), CAL_IDLE);
+    assert!(!r.shared.cal_request.load(Ordering::Relaxed), "no new one");
+    assert!(!r.has("Appliquer"));
+    assert!(!r.has(&dbfs_fr(-20.0)));
+    assert!(r.has("Mesurer 5 s"));
+    assert_eq!(r.shared.cal_dbfs.load(), -12.0);
+    assert_eq!(r.saved().cal_dbfs, -12.0);
+
+    // « Aucun signal clair » was about the old input too.
+    r.button("Mesurer 5 s");
+    r.audio(CAL_DONE, 1.0, f32::NAN);
+    r.button_or_option("Somme");
+    assert_eq!(r.cal_state(), CAL_IDLE);
+    assert!(!r.has("Aucun signal clair"));
+}
+
+/// A running measure starts again on the new input; without a measure,
+/// changing the input starts none.
+#[test]
+fn another_input_restarts_the_measure() {
+    let mut r = rig("input-measuring", fr());
+    r.open_panel();
+    r.button_or_option("Droite");
+    assert!(!r.shared.cal_request.load(Ordering::Relaxed));
+    assert_eq!(r.cal_state(), CAL_IDLE);
+
+    r.button("Mesurer 5 s");
+    r.audio(CAL_MEASURING, 0.6, f32::NAN);
+    assert!(r.has("Encore 2 s"));
+    // The input in force: the measure goes on.
+    r.button_or_option("Droite");
+    assert!(!r.shared.cal_request.load(Ordering::Relaxed));
+    assert!(r.has("Encore 2 s"));
+
+    r.button_or_option("Somme");
+    assert!(r.shared.cal_request.load(Ordering::Relaxed), "asked again");
+    assert!(r.has("Encore 5 s"));
+    // The old measure may end in the block that was running: its result
+    // does not show while the new one is asked for.
+    r.shared.cal_suggest.store(-20.0);
+    r.shared.cal_state.store(CAL_DONE, Ordering::Release);
+    r.frames(2);
+    assert!(!r.has("Appliquer"));
+    assert!(r.has("Encore 5 s"));
+
+    // A measure asked for and not yet started stays asked for.
+    r.button_or_option("Gauche");
+    assert!(r.shared.cal_request.load(Ordering::Relaxed));
+    assert!(r.has("Encore 5 s"));
+}
+
 /// The one selected option of each choice is exposed as such.
 #[test]
 fn latch_selected_is_exposed() {
@@ -677,24 +795,71 @@ fn keyboard_reaches_the_controls() {
     assert_eq!(r.h.state().settings().input_channel, InputChannel::Right);
 }
 
-/// A click whose press and release fall in one frame.
+/// A click whose press and release fall in one frame works on every
+/// control of the panel, even when the pointer arrives in that frame.
 #[test]
 fn click_within_a_frame() {
-    let mut r = rig("one-frame", fr());
-    r.open_panel();
-    let at = r.rect_of("Somme").center();
-    r.h.hover_at(at);
-    r.h.step();
-    for pressed in [true, false] {
-        r.h.input_mut().events.push(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+    type Changed = fn(&Rig) -> bool;
+    let controls: [(&str, Changed); 14] = [
+        ("measure", |r| r.shared.cal_request.load(Ordering::Relaxed)),
+        ("cancel", |r| r.cal_state() == CAL_IDLE),
+        ("input_left", |r| {
+            r.settings().input_channel == InputChannel::Left
+        }),
+        ("input_right", |r| {
+            r.settings().input_channel == InputChannel::Right
+        }),
+        ("input_sum", |r| {
+            r.settings().input_channel == InputChannel::Sum
+        }),
+        ("a4_down", |r| r.settings().a4_hz == 439.0),
+        ("a4_up", |r| r.settings().a4_hz == 441.0),
+        ("vu_down", |r| r.settings().vu_ref_dbfs == -19.0),
+        ("vu_up", |r| r.settings().vu_ref_dbfs == -17.0),
+        ("scale_75", |r| r.settings().ui_scale == UiScale::P75),
+        ("scale_100", |r| r.settings().ui_scale == UiScale::P100),
+        ("scale_125", |r| r.settings().ui_scale == UiScale::P125),
+        ("scale_150", |r| r.settings().ui_scale == UiScale::P150),
+        ("lang_en", |r| r.settings().language == Some(Lang::En)),
+    ];
+    for arrives in [false, true] {
+        for (zone, changed) in controls {
+            let mut r = rig(
+                "one-frame",
+                UserSettings {
+                    input_channel: if zone == "input_left" {
+                        InputChannel::Sum
+                    } else {
+                        InputChannel::Left
+                    },
+                    ui_scale: if zone == "scale_100" {
+                        UiScale::P150
+                    } else {
+                        UiScale::P100
+                    },
+                    ..fr()
+                },
+            );
+            r.open_panel();
+            if zone == "cancel" {
+                r.audio(CAL_DONE, 1.0, -20.0);
+            }
+            assert!(!changed(&r), "{zone}: already");
+            let at = r.zone(zone).center();
+            r.h.hover_at(if arrives { pos2(300.0, 500.0) } else { at });
+            r.h.step();
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let events = [egui::Event::PointerMoved(at), button(true), button(false)];
+            r.h.input_mut().events.extend(events);
+            r.h.step();
+            assert!(changed(&r), "{zone}, pointer arriving: {arrives}");
+        }
     }
-    r.h.step();
-    assert_eq!(r.h.state().settings().input_channel, InputChannel::Sum);
 }
 
 // ------------------------------------------------------- the host's line
@@ -1003,8 +1168,9 @@ fn panel_and_tuner_are_never_open_together() {
 
 // -------------------------------------------------------------- snapshots
 
-/// The panel over the window at `ppp`, the guitar peaking at −15 dBFS, in
-/// a host at 48 kHz.
+/// The panel over the window at `ppp`, the guitar peaking at −15 dBFS, or
+/// at −1 dBFS (the ladder's three colours) while `measuring`, in a host at
+/// 48 kHz.
 #[cfg(feature = "snapshots")]
 fn snapshot(name: &str, lang: Lang, ppp: f32, measuring: bool) {
     let settings = UserSettings {
@@ -1012,7 +1178,8 @@ fn snapshot(name: &str, lang: Lang, ppp: f32, measuring: bool) {
         ..UserSettings::default()
     };
     let shared = Arc::new(Shared::default());
-    shared.in_peak.store(db_to_gain(-15.0));
+    let peak = if measuring { -1.0 } else { -15.0 };
+    shared.in_peak.store(db_to_gain(peak));
     shared.publish_host(48_000.0, 64, 19);
     if measuring {
         shared.cal_progress.store(0.35);

@@ -19,6 +19,7 @@ fn state(s: &Shared) -> u8 {
 /// Feeds `x` in host-sized blocks, as `process` does.
 fn feed(s: &Shared, meter: &mut CalibrationMeter, x: &[f32]) {
     for block in x.chunks(BLOCK) {
+        s.start_calibration(meter);
         s.run_calibration(meter, block);
     }
 }

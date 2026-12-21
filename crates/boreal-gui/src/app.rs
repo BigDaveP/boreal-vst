@@ -10,7 +10,7 @@ use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::{UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
-use crate::views::settings::{Action, Panel, Row, SaveError};
+use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
@@ -295,10 +295,7 @@ impl BorealUi {
                 return;
             }
             Action::Measure => {
-                // Idle first: the audio thread's « measuring » then comes
-                // after it (it takes the request with `Acquire`).
-                self.shared.cal_state.store(CAL_IDLE, Ordering::Relaxed);
-                self.shared.cal_request.store(true, Ordering::Release);
+                self.shared.request_measure();
                 return;
             }
             Action::Cancel => {
@@ -314,6 +311,14 @@ impl BorealUi {
             Action::Input(channel) => {
                 self.settings.input_channel = channel;
                 self.shared.set_input_channel(channel);
+                // What was measured on another input does not hold.
+                if channel != s.input_channel {
+                    match Wizard::read(&self.shared) {
+                        Wizard::Measuring(_) => self.shared.request_measure(),
+                        Wizard::Done(_) => self.shared.cancel_measure(),
+                        Wizard::Idle => {}
+                    }
+                }
                 Row::GuitarInput
             }
             Action::StepA4 { up } => {

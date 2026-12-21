@@ -144,6 +144,10 @@ pub enum Wizard {
 
 impl Wizard {
     pub fn read(shared: &Shared) -> Wizard {
+        // Asked for: whatever the state still says is about the last one.
+        if shared.cal_request.load(Ordering::Relaxed) {
+            return Wizard::Measuring(0.0);
+        }
         // Acquire: the progress and suggestion stored before the state.
         match shared.cal_state.load(Ordering::Acquire) {
             CAL_MEASURING => Wizard::Measuring(unit(shared.cal_progress.load())),
@@ -152,7 +156,6 @@ impl Wizard {
                     .filter(|v| v.is_finite())
                     .map(|v| v.clamp(CAL_RANGE_DBFS.0, CAL_RANGE_DBFS.1)),
             ),
-            _ if shared.cal_request.load(Ordering::Relaxed) => Wizard::Measuring(0.0),
             _ => Wizard::Idle,
         }
     }

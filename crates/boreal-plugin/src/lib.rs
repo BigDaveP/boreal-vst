@@ -100,6 +100,9 @@ impl Boreal {
     /// `right` holds no input and only `left` is read.
     fn process_channels(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.chain.set(&self.chain_settings());
+        // Before the input is chosen: a measure asked for with another
+        // input hears nothing of the old one.
+        self.shared.start_calibration(&mut self.cal_meter);
         let channel = if self.mono_input {
             InputChannel::Left
         } else {
