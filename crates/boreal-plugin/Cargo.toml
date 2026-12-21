@@ -1,0 +1,13 @@
+[package]
+name = "boreal-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+boreal-dsp = { path = "../boreal-dsp" }
+nice-plug = { version = "0.4.2", default-features = false, features = ["vst3", "assert_process_allocs", "unsafe_flush_denormals"] }
