@@ -20,7 +20,8 @@
 //!
 //! The loop has no delay: each sample solves `y = Vsat tanh(G (u - beta
 //! (c0 y + s)) / Vsat)` (where `c0 y + s` is the feedback filters' next
-//! output) by Newton's method. Small-signal gain with the feedback flat is
+//! output) by Newton's method, started from the linear extrapolation of the
+//! last two outputs. Small-signal gain with the feedback flat is
 //! the master gain: MASTER 10 is +12 dB, MASTER 0 is silent (audio taper).
 //!
 //! Sag: an envelope follower (attack 5 ms, release 150 ms) on the current
@@ -60,6 +61,8 @@ pub const SAG_KNEE: f64 = 0.4;
 const SAG_FULL: f64 = 0.9;
 const SMOOTH_MS: f32 = 20.0;
 const NEWTON_MAX: usize = 64;
+/// Newton stops once its step is below this.
+const NEWTON_TOL: f64 = 1e-6;
 const ANTI_DENORMAL: f64 = 1e-20;
 
 /// Audio-taper master: (100^(k/10) - 1) / 99 of the maximum gain.
@@ -68,9 +71,9 @@ fn master_gain(master: f32) -> f32 {
     (100f32.powf(k) - 1.0) / 99.0 * 10f32.powf(MASTER_MAX_DB / 20.0)
 }
 
-/// RBJ biquad in `f64`, transposed direct form II.
+/// RBJ biquad in `f64`, transposed direct form II (also used by FORGE's EQ).
 #[derive(Clone, Copy, Debug)]
-struct Biquad64 {
+pub(crate) struct Biquad64 {
     b: [f64; 3],
     a: [f64; 2],
     z: [f64; 2],
@@ -108,7 +111,7 @@ impl Biquad64 {
         );
     }
 
-    fn peak(&mut self, sr: f64, hz: f64, q: f64, gain_db: f64) {
+    pub(crate) fn peak(&mut self, sr: f64, hz: f64, q: f64, gain_db: f64) {
         let a = 10f64.powf(gain_db / 40.0);
         let w0 = 2.0 * std::f64::consts::PI * (hz / sr).min(0.49);
         let (sw, cw) = w0.sin_cos();
@@ -130,31 +133,42 @@ impl Biquad64 {
     }
 
     #[inline]
-    fn tick(&mut self, x: f64) -> f64 {
+    pub(crate) fn tick(&mut self, x: f64) -> f64 {
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
         self.z[1] = self.b[2] * x - self.a[1] * y;
         y
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.z = [0.0; 2];
     }
+}
+
+/// `tanh` from one `exp`: `1 - 2 / (e^2x + 1)`, odd by construction.
+/// Absolute error below 1e-15 (cancellation near 0 costs relative, not
+/// absolute, accuracy), about twice as fast as `f64::tanh`.
+#[inline]
+fn fast_tanh(x: f64) -> f64 {
+    let a = x.abs().min(40.0);
+    let t = 1.0 - 2.0 / ((2.0 * a).exp() + 1.0);
+    t.copysign(x)
 }
 
 /// Solves `w = tanh(a - b w)` for `w` (b >= 0). `g(w) = w - tanh(a - b w)` is
 /// increasing with `g(-1) <= 0 <= g(1)`, so the root is unique and lies in
 /// [-1, 1]. Newton's method from `guess`, falling back to bisection whenever
-/// a step leaves the bracket.
+/// a step leaves the bracket; it returns once a step is below
+/// [`NEWTON_TOL`], after taking that step (residual of order step^2).
 #[inline]
 fn solve_loop(a: f64, b: f64, guess: f64) -> f64 {
     let (mut lo, mut hi) = (-1.0f64, 1.0f64);
     let mut w = guess.clamp(lo, hi);
     for _ in 0..NEWTON_MAX {
-        let th = (a - b * w).tanh();
+        let th = fast_tanh(a - b * w);
         let g = w - th;
         if g.abs() < 1e-12 {
-            break;
+            return w;
         }
         if g < 0.0 {
             lo = w;
@@ -162,11 +176,19 @@ fn solve_loop(a: f64, b: f64, guess: f64) -> f64 {
             hi = w;
         }
         let dg = 1.0 + b * (1.0 - th * th);
-        let mut next = w - g / dg;
-        if !(next > lo && next < hi) {
-            next = 0.5 * (lo + hi);
+        let step = g / dg;
+        let next = w - step;
+        if step.abs() < NEWTON_TOL {
+            // Converged: this last Newton step leaves an error of order
+            // step^2, with no further tanh. (The root may sit on the
+            // bracket's edge when tanh rounds to +-1.)
+            return next.clamp(-1.0, 1.0);
         }
-        w = next;
+        w = if next > lo && next < hi {
+            next
+        } else {
+            0.5 * (lo + hi)
+        };
     }
     w
 }
@@ -185,8 +207,10 @@ pub struct PowerAmp {
     env: f64,
     attack: f64,
     release: f64,
-    /// Previous normalised output, Newton's starting point.
+    /// Last two normalised outputs; their linear extrapolation is Newton's
+    /// starting point.
     w1: f64,
+    w2: f64,
 }
 
 impl PowerAmp {
@@ -205,6 +229,7 @@ impl PowerAmp {
             attack: 0.0,
             release: 0.0,
             w1: 0.0,
+            w2: 0.0,
         };
         p.prepare(48_000.0);
         p
@@ -233,6 +258,7 @@ impl PowerAmp {
         self.fb_resonance.reset();
         self.env = 0.0;
         self.w1 = 0.0;
+        self.w2 = 0.0;
     }
 
     /// Knobs 0..10; ramps over 20 ms.
@@ -270,7 +296,7 @@ impl PowerAmp {
         let over = ((self.env - SAG_KNEE) / (SAG_FULL - SAG_KNEE)).clamp(0.0, 1.0);
         let depth = over * over;
         let sag = if depth > 0.0 {
-            10f64.powf(-SAG_DB * depth / 20.0)
+            (-SAG_DB * std::f64::consts::LN_10 / 20.0 * depth).exp()
         } else {
             1.0
         };
@@ -287,7 +313,8 @@ impl PowerAmp {
         // y = vsat * w,  w = tanh(a - b w).
         let a = FORWARD_GAIN * (u - beta * s) / vsat;
         let b = FORWARD_GAIN * beta * c0;
-        let w = solve_loop(a, b, self.w1);
+        let w = solve_loop(a, b, 2.0 * self.w1 - self.w2);
+        self.w2 = self.w1;
         self.w1 = w;
         let y = vsat * w;
         self.fb_presence.tick(self.fb_resonance.tick(y));
@@ -315,6 +342,16 @@ impl Default for PowerAmp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_tanh_matches_tanh() {
+        let mut x = -45.0f64;
+        while x < 45.0 {
+            assert!((fast_tanh(x) - x.tanh()).abs() < 1e-15, "{x}");
+            x += 0.000_37;
+        }
+        assert_eq!(fast_tanh(0.0), 0.0);
+    }
 
     #[test]
     fn loop_solution_is_exact() {

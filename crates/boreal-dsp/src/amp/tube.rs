@@ -47,18 +47,32 @@ const ANTI_DENORMAL: f32 = 1e-20;
 #[inline]
 fn ln_cosh(x: f64) -> f64 {
     let a = x.abs();
-    a + (-2.0 * a).exp().ln_1p() - std::f64::consts::LN_2
+    if a > 20.0 {
+        // ln(1 + e^-2a) < 5e-18, below half an ulp of `a`: same result.
+        a - std::f64::consts::LN_2
+    } else {
+        // `ln` rather than `ln_1p`: only the absolute error matters here
+        // (it is that of `a` itself, a few 1e-16), and `ln` is cheaper.
+        a + (1.0 + (-2.0 * a).exp()).ln() - std::f64::consts::LN_2
+    }
 }
 
-/// First-order ADAA tanh: the mean of tanh over the segment `x1..x`.
+/// First-order ADAA tanh: the mean of tanh over the segment `x1..x`, given
+/// `lc = ln_cosh(x)` and `lc1 = ln_cosh(x1)`.
 #[inline]
-fn tanh_adaa(x: f64, x1: f64) -> f64 {
+fn tanh_adaa_cached(x: f64, x1: f64, lc: f64, lc1: f64) -> f64 {
     let dx = x - x1;
     if dx.abs() < 1e-6 {
         (0.5 * (x + x1)).tanh()
     } else {
-        (ln_cosh(x) - ln_cosh(x1)) / dx
+        (lc - lc1) / dx
     }
+}
+
+/// First-order ADAA tanh: the mean of tanh over the segment `x1..x`.
+#[cfg(test)]
+fn tanh_adaa(x: f64, x1: f64) -> f64 {
+    tanh_adaa_cached(x, x1, ln_cosh(x), ln_cosh(x1))
 }
 
 /// Coefficient of a one-pole smoother with time constant `ms` at `rate`.
@@ -74,8 +88,9 @@ pub struct TubeStage {
     norm: f64,
     drive: Smoother,
     hp: OnePole,
-    /// Previous curve input, for ADAA.
+    /// Previous curve input, for ADAA, and its `ln_cosh`.
     z1: f64,
+    lc1: f64,
     shift: f32,
     attack: f32,
     release: f32,
@@ -97,6 +112,7 @@ impl TubeStage {
             drive,
             hp: OnePole::default(),
             z1: 0.0,
+            lc1: 0.0,
             shift: 0.0,
             attack: 0.0,
             release: 0.0,
@@ -118,6 +134,7 @@ impl TubeStage {
     pub fn reset(&mut self) {
         self.hp.reset();
         self.z1 = self.bias as f64;
+        self.lc1 = ln_cosh(self.z1);
         self.shift = 0.0;
     }
 
@@ -136,8 +153,10 @@ impl TubeStage {
         let g = self.drive.next();
         let v = self.hp.highpass(x + ANTI_DENORMAL) * g - self.shift;
         let z = (v + self.bias) as f64;
-        let y = (tanh_adaa(z, self.z1) - self.tanh_bias) * self.norm;
+        let lc = ln_cosh(z);
+        let y = (tanh_adaa_cached(z, self.z1, lc, self.lc1) - self.tanh_bias) * self.norm;
         self.z1 = z;
+        self.lc1 = lc;
 
         // Grid current (smooth, ~linear above onset) charges the coupling cap.
         let d = z as f32 - GRID_ONSET;

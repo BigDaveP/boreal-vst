@@ -257,6 +257,7 @@ pub struct Oversampler {
     /// Two ping-pong buffers of `factor * max_block` samples.
     scratch: [Vec<f32>; 2],
     latency: usize,
+    group_delay: f64,
 }
 
 impl Oversampler {
@@ -283,6 +284,7 @@ impl Oversampler {
             max_block: 0,
             scratch: [Vec::new(), Vec::new()],
             latency: 0,
+            group_delay: 0.0,
         }
     }
 
@@ -297,9 +299,8 @@ impl Oversampler {
         let len = self.factor * max_block;
         self.scratch = [vec![0.0; len], vec![0.0; len]];
         self.reset();
-        self.latency = self
-            .group_delay_samples(sample_rate as f64, 1_000.0)
-            .round() as usize;
+        self.group_delay = self.group_delay_samples(sample_rate as f64, 1_000.0);
+        self.latency = self.group_delay.round() as usize;
     }
 
     /// Clears the filter states (no allocation).
@@ -384,5 +385,11 @@ impl Oversampler {
     /// Depends only on the sample rate given to `prepare`.
     pub fn latency(&self) -> usize {
         self.latency
+    }
+
+    /// The group delay at 1 kHz in base-rate samples, unrounded, for a
+    /// processor that adds its own fixed delay before rounding.
+    pub fn group_delay(&self) -> f64 {
+        self.group_delay
     }
 }

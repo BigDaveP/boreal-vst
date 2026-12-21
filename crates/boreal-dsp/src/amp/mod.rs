@@ -1,14 +1,16 @@
 //! Amp building blocks: preamp tube stage, passive tone stack, power stage.
 //!
-//! These are per-sample (`tick`) blocks meant to be composed by an amp model
-//! (FORGE). [`TubeStage`] runs at the oversampled rate, inside an
-//! `Oversampler` closure; [`ToneStack`] is linear and runs at the base rate;
-//! [`PowerAmp`] runs at whatever rate its `prepare` is given.
+//! These are per-sample (`tick`) blocks composed by an amp model ([`Forge`]).
+//! Each runs at whatever rate its `prepare` is given: [`TubeStage`] and
+//! [`PowerAmp`] must be oversampled; [`ToneStack`] is linear (FORGE runs it
+//! inside its oversampler too, between the preamp and the power amp).
 
+pub mod forge;
 pub mod power;
 pub mod tonestack;
 pub mod tube;
 
+pub use forge::{FORGE_GEQ_HZ, Forge, ForgeChannelSettings, ForgeSettings};
 pub use power::PowerAmp;
 pub use tonestack::{ToneStack, ToneStackValues};
 pub use tube::TubeStage;
