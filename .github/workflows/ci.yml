@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  CLAP_VALIDATOR_VERSION: "0.3.2"
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows first: it is the primary target.
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            artifact: boreal-windows
+            validator_exe: validator.exe
+          - os: macos-latest
+            artifact: boreal-macos
+            validator_exe: validator
+          - os: ubuntu-latest
+            artifact: boreal-linux
+            validator_exe: validator
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-xcb-dev libxcursor-dev libgl-dev libasound2-dev libjack-jackd2-dev
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          rustc --version
+
+      - name: Add macOS universal targets
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --release
+
+      - name: Bundle (VST3 + CLAP)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cargo xtask bundle-universal boreal-plugin --release
+          else
+            cargo xtask bundle boreal-plugin --release
+          fi
+          ls -la target/bundled
+
+      - name: Download clap-validator
+        run: |
+          mkdir -p tools-cache/clap-validator
+          cd tools-cache/clap-validator
+          base="https://github.com/free-audio/clap-validator/releases/download/${CLAP_VALIDATOR_VERSION}"
+          case "$RUNNER_OS" in
+            Linux)
+              curl -fsSL -o cv.tar.gz "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-ubuntu-18.04.tar.gz"
+              tar xzf cv.tar.gz
+              ;;
+            macOS)
+              curl -fsSL -o cv.tar.gz "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-macos-universal.tar.gz"
+              tar xzf cv.tar.gz
+              mv binaries/clap-validator .
+              ;;
+            Windows)
+              curl -fsSL -o cv.zip "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-windows.zip"
+              7z x -y cv.zip
+              ;;
+          esac
+          ls -la
+
+      - name: Validate CLAP
+        run: |
+          exe="$PWD/tools-cache/clap-validator/clap-validator"
+          [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
+          "$exe" validate target/bundled/Boreal.clap
+
+      - name: Resolve VST3 SDK commit
+        id: vst3sdk
+        run: echo "sha=$(git ls-remote https://github.com/steinbergmedia/vst3sdk HEAD | cut -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache VST3 validator
+        id: validator-cache
+        uses: actions/cache@v4
+        with:
+          path: vst3-validator
+          key: vst3-validator-${{ runner.os }}-${{ runner.arch }}-${{ steps.vst3sdk.outputs.sha }}
+
+      - name: Build VST3 validator
+        if: steps.validator-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --recursive --depth 1 https://github.com/steinbergmedia/vst3sdk "$RUNNER_TEMP/vst3sdk"
+          cd "$RUNNER_TEMP/vst3sdk"
+          git rev-parse HEAD
+          cmake -B build \
+            -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target validator --config Release --parallel
+          mkdir -p "$GITHUB_WORKSPACE/vst3-validator"
+          cp "build/bin/Release/${{ matrix.validator_exe }}" "$GITHUB_WORKSPACE/vst3-validator/"
+
+      - name: Validate VST3
+        run: |
+          "$PWD/vst3-validator/${{ matrix.validator_exe }}" target/bundled/Boreal.vst3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/bundled/*
