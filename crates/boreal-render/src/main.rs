@@ -1,7 +1,7 @@
 //! `boreal-render`: runs the plugin's signal chain ([`Chain`]) offline.
 //!
 //! ```text
-//! boreal-render render --input <di.wav> --settings <x.toml> --output <out.wav> [--rate <hz>] [--block <n>]
+//! boreal-render render --input <di.wav> --settings <x.toml> --output <out.wav> [--rate <hz>] [--block <n>] [--cal <dbfs>]
 //! boreal-render tune --input <wav>
 //! boreal-render bench --block <n> --seconds <s> [--rate <hz>]
 //! boreal-render render-all --out <dir> [--root <dir>]
@@ -10,6 +10,7 @@
 //! Input WAVs are read on channel 0 (where the plugin reads the guitar),
 //! 8 to 32-bit integer or 32-bit float. Renders are 24-bit stereo WAVs.
 
+use boreal_dsp::calibration::CAL_RANGE_DBFS;
 use boreal_dsp::chain::{Chain, ChainSettings};
 use boreal_dsp::tuner::{Tuner, nearest_note};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
@@ -21,9 +22,10 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "\
 usage:
-  boreal-render render --input <di.wav> --settings <x.toml> --output <out.wav> [--rate <hz>] [--block <n>]
+  boreal-render render --input <di.wav> --settings <x.toml> --output <out.wav> [--rate <hz>] [--block <n>] [--cal <dbfs>]
       Renders a DI file through the chain to a 24-bit stereo WAV, at the
       input's rate or, with --rate, after resampling the input to <hz>.
+      --cal overrides the settings' cal_dbfs (-40..0).
   boreal-render tune --input <wav>
       Prints the tuner's reading every half second.
   boreal-render bench --block <n> --seconds <s> [--rate <hz>]
@@ -32,8 +34,10 @@ usage:
   boreal-render render-all --out <dir> [--root <dir>]
       Renders every WAV of assets/di/riffs (if present) and assets/di/notes
       with every file of crates/boreal-render/settings, to
-      <dir>/<input>__<settings>.wav. <root> is the repository root; by
-      default the one this binary was built from.";
+      <dir>/<input>__<settings>.wav. Each input is calibrated to its own
+      sample peak (cal_dbfs = the file's peak, overriding the settings), so
+      its loudest note sits at the -12 dBFS reference. <root> is the
+      repository root; by default the one this binary was built from.";
 
 /// Host block size when `--block` is not given.
 const DEFAULT_BLOCK: usize = 64;
@@ -244,32 +248,73 @@ fn render_signal(input: &[f32], rate: u32, block: usize, settings: &ChainSetting
     out_l
 }
 
-/// Renders one file; returns the output's peak and RMS, dBFS.
+/// Where a render's input calibration (`cal_dbfs`) comes from.
+#[derive(Clone, Copy)]
+enum Cal {
+    /// The settings file's value.
+    Settings,
+    /// This value, dBFS.
+    Fixed(f32),
+    /// The input file's sample peak, as the calibration assistant would
+    /// measure it: the file's loudest note becomes the -12 dBFS reference.
+    FilePeak,
+}
+
+/// What a render did: the calibration used and the output's levels, dBFS.
+struct Rendered {
+    cal_dbfs: f32,
+    peak_dbfs: f32,
+    rms_dbfs: f32,
+}
+
+/// Renders one file.
 fn render_file(
     input: &Path,
     settings: &ChainSettings,
+    cal: Cal,
     output: &Path,
     rate: Option<u32>,
     block: usize,
-) -> Result<(f32, f32)> {
+) -> Result<Rendered> {
     let (x, file_rate) = read_wav(input)?;
+    let mut settings = *settings;
+    settings.cal_dbfs = match cal {
+        Cal::Settings => settings.cal_dbfs,
+        Cal::Fixed(db) => db,
+        Cal::FilePeak => peak_dbfs(&x).clamp(CAL_RANGE_DBFS.0, CAL_RANGE_DBFS.1),
+    };
     let rate = rate.unwrap_or(file_rate);
     let x = resample(&x, file_rate, rate)?;
-    let y = render_signal(&x, rate, block, settings);
+    let y = render_signal(&x, rate, block, &settings);
     write_stereo_wav(output, rate, &y)?;
-    Ok((peak_dbfs(&y), rms_dbfs(&y)))
+    Ok(Rendered {
+        cal_dbfs: settings.cal_dbfs,
+        peak_dbfs: peak_dbfs(&y),
+        rms_dbfs: rms_dbfs(&y),
+    })
 }
 
-fn report_line(output: &Path, (peak, rms): (f32, f32)) -> String {
-    let clipped = if peak >= 0.0 { "  CLIPPED" } else { "" };
+fn report_line(output: &Path, r: &Rendered) -> String {
+    let clipped = if r.peak_dbfs >= 0.0 { "  CLIPPED" } else { "" };
+    // No "-0.0" for a file normalised to full scale.
+    let cal = if r.cal_dbfs.abs() < 0.05 {
+        0.0
+    } else {
+        r.cal_dbfs
+    };
     format!(
-        "{} peak={peak:.1}dBFS rms={rms:.1}dBFS{clipped}",
-        output.display()
+        "{} cal={cal:.1}dBFS peak={:.1}dBFS rms={:.1}dBFS{clipped}",
+        output.display(),
+        r.peak_dbfs,
+        r.rms_dbfs
     )
 }
 
 fn cmd_render(args: &[String]) -> Result<()> {
-    let o = Opts::parse(args, &["input", "settings", "output", "rate", "block"])?;
+    let o = Opts::parse(
+        args,
+        &["input", "settings", "output", "rate", "block", "cal"],
+    )?;
     let input = Path::new(o.required("input")?);
     let settings = load_settings(Path::new(o.required("settings")?))?;
     let output = Path::new(o.required("output")?);
@@ -278,8 +323,12 @@ fn cmd_render(args: &[String]) -> Result<()> {
         None => None,
     };
     let block = o.number("block", Some(DEFAULT_BLOCK), (1, MAX_BLOCK))?;
-    let levels = render_file(input, &settings, output, rate, block)?;
-    println!("{}", report_line(output, levels));
+    let cal = match o.get("cal") {
+        Some(_) => Cal::Fixed(o.number("cal", None, CAL_RANGE_DBFS)?),
+        None => Cal::Settings,
+    };
+    let rendered = render_file(input, &settings, cal, output, rate, block)?;
+    println!("{}", report_line(output, &rendered));
     Ok(())
 }
 
@@ -345,8 +394,8 @@ fn cmd_render_all(args: &[String]) -> Result<()> {
     for input in &inputs {
         for (name, s) in &settings {
             let output = out_dir.join(format!("{}__{name}.wav", stem(input)));
-            let levels = render_file(input, s, &output, None, DEFAULT_BLOCK)?;
-            println!("{}", report_line(&output, levels));
+            let rendered = render_file(input, s, Cal::FilePeak, &output, None, DEFAULT_BLOCK)?;
+            println!("{}", report_line(&output, &rendered));
         }
     }
     Ok(())

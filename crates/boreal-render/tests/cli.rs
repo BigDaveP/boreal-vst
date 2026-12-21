@@ -114,6 +114,68 @@ fn render_resamples_to_rate() {
     assert_eq!(r.duration(), 96_000);
 }
 
+/// RMS of a rendered 24-bit WAV, dBFS.
+fn wav_rms_dbfs(path: &Path) -> f64 {
+    let mut r = hound::WavReader::open(path).unwrap();
+    let samples: Vec<f64> = r
+        .samples::<i32>()
+        .map(|v| v.unwrap() as f64 / 8_388_608.0)
+        .collect();
+    let ms = samples.iter().map(|v| v * v).sum::<f64>() / samples.len() as f64;
+    10.0 * ms.log10()
+}
+
+#[test]
+fn render_cal_overrides_settings() {
+    let dir = scratch("render-cal");
+    let input = dir.join("sine.wav");
+    write_wav(&input, 48_000, &sine(48_000, 220.0, -12.0, 1.0));
+    let clean = settings_dir().join("clean.toml");
+    let render = |name: &str, cal: Option<&str>| -> f64 {
+        let output = dir.join(name);
+        let mut args = vec![
+            "render",
+            "--input",
+            input.to_str().unwrap(),
+            "--settings",
+            clean.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ];
+        if let Some(c) = cal {
+            args.extend(["--cal", c]);
+        }
+        run(&args);
+        wav_rms_dbfs(&output)
+    };
+    let settings = render("settings.wav", None);
+    // The settings' -12 dBFS, given explicitly: the same render.
+    let same = render("same.wav", Some("-12"));
+    assert!((settings - same).abs() < 1e-9, "{settings} vs {same}");
+    // A card that reads a hard pick at -24 dBFS: the input is raised 12 dB.
+    let louder = render("louder.wav", Some("-24"));
+    // A card that reads it at 0 dBFS: the input is lowered 12 dB.
+    let quieter = render("quieter.wav", Some("0"));
+    assert!(louder > settings + 3.0, "{louder} vs {settings}");
+    assert!(quieter < settings - 3.0, "{quieter} vs {settings}");
+    // Outside -40..0: refused.
+    let out = Command::new(BIN)
+        .args([
+            "render",
+            "--input",
+            input.to_str().unwrap(),
+            "--settings",
+            clean.to_str().unwrap(),
+            "--output",
+            dir.join("x.wav").to_str().unwrap(),
+            "--cal",
+            "6",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
 #[test]
 fn tune_prints_note() {
     let dir = scratch("tune");

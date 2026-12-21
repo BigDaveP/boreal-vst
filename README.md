@@ -82,7 +82,9 @@ cargo run -p boreal-render --release -- bench --block 32 --seconds 20
 ```
 
 Les réglages de départ sont `clean`, `crunch` et `metal`, dans
-`crates/boreal-render/settings/`. La CI Windows publie les rendus dans
+`crates/boreal-render/settings/`. `render-all` calibre chaque fichier sur sa
+propre crête, comme le fera l'assistant de calibration ; avec `render`,
+`--cal <dBFS>` remplace le `cal_dbfs` du réglage. La CI Windows publie les rendus dans
 l'artefact `boreal-renders`, prêts à écouter.
 
 ## Licence
