@@ -48,6 +48,10 @@
       "h": 170,
       "w": 548
     },
+    "cal_marker": {
+      "h": 18,
+      "w": 22
+    },
     "chan_lamp_1_on": {
       "h": 44,
       "w": 44
@@ -124,9 +128,53 @@
       "h": 62,
       "w": 62
     },
+    "ladder_amber": {
+      "h": 24,
+      "w": 20
+    },
+    "ladder_green": {
+      "h": 24,
+      "w": 20
+    },
+    "ladder_red": {
+      "h": 24,
+      "w": 20
+    },
+    "latch_down": {
+      "h": 30,
+      "w": 44
+    },
+    "latch_up": {
+      "h": 30,
+      "w": 44
+    },
     "rack": {
       "h": 198,
       "w": 1200
+    },
+    "settings_panel": {
+      "h": 504,
+      "w": 520
+    },
+    "settings_shadow": {
+      "h": 612,
+      "w": 628
+    },
+    "settings_vfd_124": {
+      "h": 30,
+      "w": 126
+    },
+    "settings_vfd_124_glare": {
+      "h": 9,
+      "w": 118
+    },
+    "settings_vfd_96": {
+      "h": 32,
+      "w": 98
+    },
+    "settings_vfd_96_glare": {
+      "h": 10,
+      "w": 90
     },
     "slider_cap": {
       "h": 10,
@@ -135,6 +183,14 @@
     "stage": {
       "h": 334,
       "w": 1200
+    },
+    "step_left": {
+      "h": 32,
+      "w": 32
+    },
+    "step_right": {
+      "h": 32,
+      "w": 32
     },
     "tn1_big": {
       "h": 778,
@@ -614,6 +670,262 @@
       "image": "rack",
       "x": 0,
       "y": 672
+    },
+    "settings_panel": {
+      "hits": [
+        {
+          "name": "ladder",
+          "rect": [
+            28,
+            130,
+            318,
+            12
+          ]
+        },
+        {
+          "name": "measure",
+          "rect": [
+            22,
+            166,
+            132,
+            30
+          ]
+        },
+        {
+          "name": "cancel",
+          "rect": [
+            162,
+            166,
+            100,
+            30
+          ]
+        },
+        {
+          "name": "input_left",
+          "rect": [
+            200,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "input_right",
+          "rect": [
+            272,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "input_sum",
+          "rect": [
+            344,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "scale_75",
+          "rect": [
+            200,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_100",
+          "rect": [
+            254,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_125",
+          "rect": [
+            308,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_150",
+          "rect": [
+            362,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "lang_fr",
+          "rect": [
+            200,
+            432,
+            104,
+            26
+          ]
+        },
+        {
+          "name": "lang_en",
+          "rect": [
+            308,
+            432,
+            104,
+            26
+          ]
+        },
+        {
+          "name": "a4_down",
+          "rect": [
+            200,
+            284,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "a4_up",
+          "rect": [
+            330,
+            284,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "vu_down",
+          "rect": [
+            200,
+            328,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "vu_up",
+          "rect": [
+            330,
+            328,
+            28,
+            28
+          ]
+        }
+      ],
+      "image": "settings_panel",
+      "shadow": {
+        "dx": -54,
+        "dy": -54,
+        "image": "settings_shadow"
+      },
+      "sprites": [
+        "latch_up",
+        "latch_down",
+        "step_left",
+        "step_right",
+        "ladder_green",
+        "ladder_amber",
+        "ladder_red",
+        "cal_marker"
+      ],
+      "x": 664,
+      "y": 64
+    },
+    "settings_vfd_a4": {
+      "image": "settings_vfd_96",
+      "overlays": [
+        {
+          "image": "settings_vfd_96_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 14.7,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.5,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          8.65
+        ],
+        "rect": [
+          1,
+          1,
+          96,
+          30
+        ]
+      },
+      "x": 894,
+      "y": 346
+    },
+    "settings_vfd_cal": {
+      "image": "settings_vfd_124",
+      "overlays": [
+        {
+          "image": "settings_vfd_124_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 17.5,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.9,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          6.25
+        ],
+        "rect": [
+          1,
+          1,
+          124,
+          28
+        ]
+      },
+      "x": 1031,
+      "y": 185
+    },
+    "settings_vfd_vu": {
+      "image": "settings_vfd_96",
+      "overlays": [
+        {
+          "image": "settings_vfd_96_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 14.7,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.5,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          8.65
+        ],
+        "rect": [
+          1,
+          1,
+          96,
+          30
+        ]
+      },
+      "x": 894,
+      "y": 390
     },
     "stage": {
       "image": "stage",

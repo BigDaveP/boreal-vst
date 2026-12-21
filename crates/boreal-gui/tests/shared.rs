@@ -91,16 +91,18 @@ fn telemetry_is_published() {
         freq_hz: 82.4,
         clarity: 0.97,
     };
-    run_no_alloc(|| shared.publish((0.25, 0.5), Some(reading)));
+    run_no_alloc(|| shared.publish((0.25, 0.5), 0.4, Some(reading)));
     assert_eq!(shared.in_rms.load(), 0.25);
     assert_eq!(shared.out_rms.load(), 0.5);
+    assert_eq!(shared.in_peak.load(), 0.4);
     assert_eq!(shared.tuner_hz.load(), 82.4);
 
-    shared.publish((0.0, 0.0), None);
+    shared.publish((0.0, 0.0), 0.0, None);
     assert_eq!(shared.tuner_hz.load(), 0.0);
     for bad in [f32::NAN, f32::INFINITY, 0.0, -10.0] {
         shared.publish(
             (0.0, 0.0),
+            0.0,
             Some(Reading {
                 freq_hz: bad,
                 clarity: 1.0,
@@ -108,4 +110,18 @@ fn telemetry_is_published() {
         );
         assert_eq!(shared.tuner_hz.load(), 0.0, "{bad}");
     }
+}
+
+/// What the host set, for the settings panel's last line: nothing until
+/// the plugin is prepared.
+#[test]
+fn host_values_are_published() {
+    let shared = Shared::default();
+    assert_eq!(shared.host(), None);
+    shared.publish_host(48_000.0, 64, 19);
+    let host = shared.host().unwrap();
+    assert_eq!(
+        (host.sample_rate, host.max_block, host.latency_samples),
+        (48_000.0, 64, 19)
+    );
 }

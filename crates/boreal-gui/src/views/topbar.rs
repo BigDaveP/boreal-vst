@@ -1,7 +1,6 @@
 //! The top bar: plate, display, fork, IN/OUT meters, volume and cog.
 
 use super::{Meters, Scene};
-use crate::vfd;
 use std::sync::atomic::Ordering;
 
 /// The bar with `vfd_text` on its display. A click on the fork opens or
@@ -14,15 +13,7 @@ pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> bool {
     let cog = bar.clicked("cog");
     bar.body();
     bar.knobs(1);
-    if let Some(layout) = &bar.object.vfd {
-        vfd::draw(
-            scene.painter,
-            bar.at,
-            layout,
-            scene.assets.vfd_glow(),
-            vfd_text,
-        );
-    }
+    bar.display(vfd_text);
     bar.overlays();
 
     for (name, pos) in [("vu_in", meters.vu_in), ("vu_out", meters.vu_out)] {

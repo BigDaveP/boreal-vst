@@ -1,7 +1,10 @@
 //! The generated art: the manifest (where each layer and control sits) and
 //! the PNGs compiled into the plugin, decoded into egui textures at 1x or 2x.
 
-use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2};
+use egui::{
+    Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
+    pos2,
+};
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -82,6 +85,10 @@ pub struct Object {
     /// The tuner's modes printed on its scale, in order (`tn1_big`).
     #[serde(default)]
     pub modes: Vec<TunerModeLabel>,
+    /// Images the view places itself (the settings panel's buttons, the
+    /// segments of its ladder).
+    #[serde(default)]
+    pub sprites: Vec<String>,
 }
 
 impl Object {
@@ -213,7 +220,7 @@ impl Manifest {
     }
 
     /// Every image an object draws: body, shadow, knobs, lamps, toggles,
-    /// slider caps and overlays.
+    /// slider caps, overlays and sprites.
     pub fn images_of<'a>(&'a self, object: &'a Object) -> impl Iterator<Item = &'a str> + 'a {
         let o = object;
         std::iter::once(o.image.as_str())
@@ -231,6 +238,7 @@ impl Manifest {
             )
             .chain(o.sliders.iter().map(|s| s.cap.as_str()))
             .chain(o.overlays.iter().map(|v| v.image.as_str()))
+            .chain(o.sprites.iter().map(String::as_str))
     }
 }
 
@@ -248,6 +256,7 @@ macro_rules! embedded {
 
 static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "cab_a",
+    "cal_marker",
     "chan_lamp_1_on",
     "chan_lamp_2_on",
     "chan_lamp_3_on",
@@ -273,9 +282,22 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "knob_skirt_black_r11_36",
     "knob_skirt_cream_r11_36",
     "knob_skirt_cream_r8_18",
+    "ladder_amber",
+    "ladder_green",
+    "ladder_red",
+    "latch_down",
+    "latch_up",
     "rack",
+    "settings_panel",
+    "settings_shadow",
+    "settings_vfd_124",
+    "settings_vfd_124_glare",
+    "settings_vfd_96",
+    "settings_vfd_96_glare",
     "slider_cap",
     "stage",
+    "step_left",
+    "step_right",
     "tn1_big",
     "tn1_big_check_on",
     "tn1_big_flat_arrow_on",
@@ -385,7 +407,8 @@ pub struct Assets {
     manifest: &'static Manifest,
     images: HashMap<String, Image>,
     filmstrips: HashMap<String, Filmstrip>,
-    vfd_glow: Option<TextureHandle>,
+    /// The glow of a lit dot, for each size of dot.
+    vfd_glows: Vec<(f32, TextureHandle)>,
 }
 
 impl Assets {
@@ -399,16 +422,19 @@ impl Assets {
             manifest,
             images: HashMap::new(),
             filmstrips: HashMap::new(),
-            vfd_glow: None,
+            vfd_glows: Vec::new(),
         };
         for object in crate::views::all_objects() {
             let object = assets.object(object);
             for name in manifest.images_of(object) {
                 assets.load_image(ctx, name);
             }
-            if let Some(vfd) = &object.vfd {
+            if let Some(vfd) = &object.vfd
+                && assets.vfd_glow(vfd).is_none()
+            {
                 let glow = crate::vfd::glow_image(vfd, scale);
-                assets.vfd_glow = Some(ctx.load_texture("vfd_glow", glow, TextureOptions::LINEAR));
+                let glow = ctx.load_texture("vfd_glow", glow, TextureOptions::LINEAR);
+                assets.vfd_glows.push((vfd.dot, glow));
             }
         }
         assets
@@ -496,9 +522,11 @@ impl Assets {
         self.filmstrips.get(name)
     }
 
-    /// The VFD's glow, one lit dot blurred, centred on the dot.
-    pub fn vfd_glow(&self) -> Option<&TextureHandle> {
-        self.vfd_glow.as_ref()
+    /// The glow of the display `vfd`: one of its lit dots blurred, centred
+    /// on the dot.
+    pub fn vfd_glow(&self, vfd: &Vfd) -> Option<&TextureHandle> {
+        let mut glows = self.vfd_glows.iter();
+        glows.find(|(dot, _)| *dot == vfd.dot).map(|(_, glow)| glow)
     }
 
     /// Draws image `name` with its top left corner at `min` (screen
@@ -548,6 +576,52 @@ impl Assets {
             let tile = Rect::from_min_size(min + rect.min.to_vec2() * zoom, rect.size() * zoom);
             painter.image(texture.id(), tile, full, tint);
         }
+    }
+
+    /// Draws image `name` over `rect`, multiplied by `tint`: its four
+    /// corners, `corner` wide, at their own size, its sides and middle
+    /// stretched.
+    pub fn paint_stretched(
+        &self,
+        painter: &Painter,
+        name: &str,
+        rect: Rect,
+        corner: f32,
+        tint: Color32,
+    ) {
+        let Some(image) = self.images.get(name) else {
+            debug_assert!(false, "image {name:?} not loaded");
+            return;
+        };
+        let [(_, texture)] = image.tiles.as_slice() else {
+            debug_assert!(false, "image {name:?} is tiled");
+            return;
+        };
+        let xs = [
+            rect.left(),
+            rect.left() + corner,
+            rect.right() - corner,
+            rect.right(),
+        ];
+        let ys = [
+            rect.top(),
+            rect.top() + corner,
+            rect.bottom() - corner,
+            rect.bottom(),
+        ];
+        let (u, v) = (corner / image.size.x, corner / image.size.y);
+        let (us, vs) = ([0.0, u, 1.0 - u, 1.0], [0.0, v, 1.0 - v, 1.0]);
+        let mut mesh = Mesh::with_texture(texture.id());
+        for i in 0..3 {
+            for j in 0..3 {
+                mesh.add_rect_with_uv(
+                    Rect::from_min_max(pos2(xs[i], ys[j]), pos2(xs[i + 1], ys[j + 1])),
+                    Rect::from_min_max(pos2(us[i], vs[j]), pos2(us[i + 1], vs[j + 1])),
+                    tint,
+                );
+            }
+        }
+        painter.add(Shape::mesh(mesh));
     }
 
     /// Draws the image of filmstrip `name` for value `v` centred on `center`.

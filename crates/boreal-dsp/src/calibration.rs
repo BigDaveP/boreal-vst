@@ -8,7 +8,8 @@ pub const REFERENCE_PEAK_DBFS: f32 = -12.0;
 /// Accepted range for the card's measured peak.
 pub const CAL_RANGE_DBFS: (f32, f32) = (-40.0, 0.0);
 
-const MEASURE_SECS: f32 = 5.0;
+/// Length of the calibration measure.
+pub const MEASURE_SECS: f32 = 5.0;
 const WINDOW_SECS: f32 = 0.05;
 const SILENCE_FLOOR_DBFS: f32 = -60.0;
 

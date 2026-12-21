@@ -6,7 +6,9 @@ pub mod params;
 
 use boreal_dsp::calibration::CalibrationMeter;
 use boreal_dsp::chain::Chain;
+use boreal_dsp::meter::PeakMeter;
 use boreal_gui::Shared;
+use boreal_gui::settings::InputChannel;
 use nice_plug::prelude::*;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -20,13 +22,17 @@ pub struct Boreal {
     /// Global settings, read once off the audio thread; never part of the
     /// preset state. The editor starts from them.
     user: UserSettings,
-    /// Live state shared with the interface: calibration level, tuner
-    /// switch (rule R30), levels and pitch.
+    /// Live state shared with the interface: calibration level, guitar
+    /// input, tuner switch (rule R30), levels and pitch.
     shared: Arc<Shared>,
     chain: Chain,
     /// The input calibration measure, made in `activate` for its rate.
     cal_meter: CalibrationMeter,
-    /// Copy of the guitar (input channel 0), which the chain writes over.
+    /// The guitar's peak before calibration, for the interface.
+    in_peak: PeakMeter,
+    /// The host's input is mono: the guitar is its one channel.
+    mono_input: bool,
+    /// Copy of the guitar (rule R43), which the chain writes over.
     input: Vec<f32>,
 }
 
@@ -42,12 +48,15 @@ impl Boreal {
         let shared = Shared::new(user.cal_dbfs);
         let bypass = user.tuner_output == boreal_gui::tuner_logic::TunerOutput::Bypass;
         shared.tuner_bypass.store(bypass, Ordering::Relaxed);
+        shared.set_input_channel(user.input_channel);
         Self {
             params: Arc::new(BorealParams::default()),
             shared: Arc::new(shared),
             user,
             chain: Chain::new(),
             cal_meter: CalibrationMeter::new(48_000.0),
+            in_peak: PeakMeter::new(48_000.0),
+            mono_input: false,
             input: Vec::new(),
         }
     }
@@ -65,34 +74,60 @@ impl Boreal {
         s
     }
 
-    /// Off the audio thread: the chain and the input copy for blocks of up
-    /// to `max_block` at `sample_rate`.
+    /// Off the audio thread: remembers whether the input is mono.
+    fn set_layout(&mut self, layout: &AudioIOLayout) {
+        self.mono_input = layout.main_input_channels == NonZeroU32::new(1);
+    }
+
+    /// Off the audio thread: the chain, the meters and the input copy for
+    /// blocks of up to `max_block` at `sample_rate`, which the interface is
+    /// told.
     fn prepare(&mut self, sample_rate: f32, max_block: usize) {
         let max_block = max_block.max(1);
         // Settings first: `prepare` then starts from them without a ramp.
         self.chain.set(&self.chain_settings());
         self.chain.prepare(sample_rate, max_block);
         self.cal_meter = CalibrationMeter::new(sample_rate);
+        self.in_peak = PeakMeter::new(sample_rate);
         self.input = vec![0.0; max_block];
+        self.shared
+            .publish_host(sample_rate, max_block as u32, self.chain.latency() as u32);
     }
 
-    /// Audio thread: the guitar, read from `left` (input channel 0),
-    /// through the chain into `left` and `right`; then the levels and the
-    /// pitch are published.
+    /// Audio thread: the guitar, read from `left` and `right` (input
+    /// channels 0 and 1) as the settings say, through the chain into both;
+    /// then the levels and the pitch are published. With a mono input,
+    /// `right` holds no input and only `left` is read.
     fn process_channels(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.chain.set(&self.chain_settings());
+        let channel = if self.mono_input {
+            InputChannel::Left
+        } else {
+            self.shared.input_channel()
+        };
         let n = left.len().min(right.len());
         let mut start = 0;
         while start < n && !self.input.is_empty() {
             let end = (start + self.input.len()).min(n);
             let input = &mut self.input[..end - start];
-            input.copy_from_slice(&left[start..end]);
+            // Both channels are read before the chain writes over them.
+            let (l, r) = (&mut left[start..end], &mut right[start..end]);
+            match channel {
+                InputChannel::Left => input.copy_from_slice(l),
+                InputChannel::Right => input.copy_from_slice(r),
+                InputChannel::Sum => {
+                    for ((x, l), r) in input.iter_mut().zip(&*l).zip(&*r) {
+                        *x = (l + r) / 2.0;
+                    }
+                }
+            }
+            self.in_peak.push(input);
             self.shared.run_calibration(&mut self.cal_meter, input);
-            self.chain
-                .process(input, &mut left[start..end], &mut right[start..end]);
+            self.chain.process(input, l, r);
             start = end;
         }
-        self.shared.publish(self.chain.levels(), self.chain.tuner());
+        self.shared
+            .publish(self.chain.levels(), self.in_peak.peak(), self.chain.tuner());
     }
 }
 
@@ -130,10 +165,11 @@ impl Plugin for Boreal {
 
     fn activate(
         &mut self,
-        _audio_io_layout: &AudioIOLayout,
+        audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
         context: &mut impl ActivateContext<Self>,
     ) -> bool {
+        self.set_layout(audio_io_layout);
         self.prepare(
             buffer_config.sample_rate,
             buffer_config.max_buffer_size as usize,
@@ -144,6 +180,7 @@ impl Plugin for Boreal {
 
     fn reset(&mut self) {
         self.chain.reset();
+        self.in_peak.reset();
     }
 
     fn process(
@@ -160,7 +197,7 @@ impl Plugin for Boreal {
         let Some(right) = rest.first_mut() else {
             return ProcessStatus::Normal; // every layout has two outputs
         };
-        // The guitar is read from input channel 0; the same signal goes to L and R.
+        // One guitar in; the same signal goes to L and R.
         self.process_channels(&mut left[..n], &mut right[..n]);
         ProcessStatus::Normal
     }
@@ -257,6 +294,82 @@ mod tests {
         assert!(run(true, false).iter().all(|&x| x == 0.0));
         // Closed, BYPASS changes nothing.
         assert_eq!(run(false, true), closed);
+    }
+
+    /// The guitar comes from the chosen input (rule R43): L, R or
+    /// (L + R)/2, the same through the chain, the live peak and the
+    /// calibration's measure; a mono input is always channel 0. The buffers
+    /// are the host's, processed in place, longer than the block prepared.
+    #[test]
+    fn input_channel_routing() {
+        const N: usize = 256;
+        let [stereo, mono] = Boreal::AUDIO_IO_LAYOUTS else {
+            panic!("two layouts");
+        };
+        let tone = |hz: f32, gain: f32| -> Vec<f32> {
+            (0..N * 40)
+                .map(|i| gain * (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin())
+                .collect()
+        };
+        let l = tone(196.0, 0.3);
+        let r = tone(330.0, 0.15);
+        let sum: Vec<f32> = l.iter().zip(&r).map(|(a, b)| (a + b) / 2.0).collect();
+        // The output, and the live peak after it.
+        let run = |layout: &AudioIOLayout, channel, l: &[f32], r: &[f32]| -> (Vec<f32>, f32) {
+            let mut p = Boreal::new(UserSettings {
+                input_channel: channel,
+                ..UserSettings::default()
+            });
+            p.set_layout(layout);
+            p.prepare(48_000.0, N);
+            let (mut left, mut right) = (l.to_vec(), r.to_vec());
+            let blocks = left.chunks_mut(N * 5 / 2).zip(right.chunks_mut(N * 5 / 2));
+            for (left, right) in blocks {
+                p.process_channels(left, right);
+            }
+            assert_eq!(left, right);
+            (left, p.shared.in_peak.load())
+        };
+        let left_only = |x: &[f32]| run(stereo, InputChannel::Left, x, &vec![0.0; x.len()]);
+
+        let of_left = left_only(&l);
+        assert!(of_left.0.iter().any(|x| x.abs() > 1e-3), "the chain sounds");
+        assert!((of_left.1 - 0.3).abs() < 0.01, "raw, before calibration");
+        assert_eq!(run(stereo, InputChannel::Left, &l, &r), of_left);
+        assert_eq!(run(stereo, InputChannel::Right, &l, &r), left_only(&r));
+        assert_eq!(run(stereo, InputChannel::Sum, &l, &r), left_only(&sum));
+        for channel in InputChannel::ALL {
+            assert_eq!(run(mono, channel, &l, &r), of_left, "{channel:?}, mono");
+        }
+    }
+
+    /// The calibration measures the chosen input, on the live peak's scale.
+    #[test]
+    fn calibration_measures_the_chosen_input() {
+        let mut p = Boreal::new(UserSettings {
+            input_channel: InputChannel::Right,
+            ..UserSettings::default()
+        });
+        p.prepare(48_000.0, 512);
+        p.shared.cal_request.store(true, Ordering::Release);
+        for _ in 0..480 {
+            let mut left = [0.9; 512];
+            let mut right = [0.25; 512];
+            p.process_channels(&mut left, &mut right);
+        }
+        assert_eq!(p.shared.cal_suggest.load(), -12.0);
+        assert_eq!(p.shared.in_peak.load(), 0.25);
+    }
+
+    /// What the settings panel's last line shows, once prepared.
+    #[test]
+    fn host_values_reach_the_panel() {
+        let mut p = Boreal::new(UserSettings::default());
+        assert_eq!(p.shared.host(), None);
+        p.prepare(96_000.0, 128);
+        let host = p.shared.host().unwrap();
+        assert_eq!((host.sample_rate, host.max_block), (96_000.0, 128));
+        assert_eq!(host.latency_samples, p.chain.latency() as u32);
     }
 
     /// The editor's bridge reads and writes the plugin's parameters by id.

@@ -77,6 +77,9 @@ fn build(root: &Path, scratch: &Path) -> Result<(Tree, Tree), String> {
     for rel in [
         "manifest.json",
         "fonts/Archivo-Regular.ttf",
+        "fonts/Archivo-Medium.ttf",
+        "fonts/Archivo-SemiBold.ttf",
+        "fonts/Archivo-Bold.ttf",
         "fonts/Archivo-ExpandedBlack.ttf",
     ] {
         let data = fs::read(svg_dir.join(rel))

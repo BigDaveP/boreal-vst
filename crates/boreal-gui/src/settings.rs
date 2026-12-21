@@ -71,6 +71,35 @@ impl UiScale {
     }
 }
 
+/// Which of the card's two inputs the guitar is on (rule R43). A mono
+/// input is always its one channel, whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InputChannel {
+    #[default]
+    Left,
+    Right,
+    /// Both, (L + R)/2.
+    Sum,
+}
+
+impl InputChannel {
+    pub const ALL: [InputChannel; 3] = [InputChannel::Left, InputChannel::Right, InputChannel::Sum];
+
+    /// The name stored in `settings.toml`.
+    pub fn code(self) -> &'static str {
+        match self {
+            InputChannel::Left => "left",
+            InputChannel::Right => "right",
+            InputChannel::Sum => "sum",
+        }
+    }
+
+    /// `"left"`, `"right"` or `"sum"`; anything else is `None`.
+    pub fn from_code(code: &str) -> Option<InputChannel> {
+        InputChannel::ALL.into_iter().find(|c| c.code() == code)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserSettings {
     /// The sound card's level for a hard pick, dBFS (-40..0).
@@ -89,6 +118,8 @@ pub struct UserSettings {
     pub tuner_meter: Meter,
     /// The TN-1's jack the board's cable leaves from (rule R42).
     pub tuner_output: TunerOutput,
+    /// The card's input the guitar is on.
+    pub input_channel: InputChannel,
 }
 
 impl Default for UserSettings {
@@ -102,13 +133,14 @@ impl Default for UserSettings {
             tuner_mode: TunerMode::DEFAULT_INDEX,
             tuner_meter: Meter::Cent,
             tuner_output: TunerOutput::Output,
+            input_channel: InputChannel::Left,
         }
     }
 }
 
 /// The file's layout. A value of the wrong type rejects the whole file; an
-/// unknown language, scale, tuner mode, tuner display or tuner output only
-/// resets that entry.
+/// unknown language, scale, tuner mode, tuner display, tuner output or input
+/// channel only resets that entry.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct File {
@@ -121,6 +153,7 @@ struct File {
     tuner_mode: i64,
     tuner_meter: String,
     tuner_output: String,
+    input_channel: String,
 }
 
 impl Default for File {
@@ -140,6 +173,7 @@ impl From<&UserSettings> for File {
             tuner_mode: i64::from(s.tuner_mode),
             tuner_meter: s.tuner_meter.code().to_owned(),
             tuner_output: s.tuner_output.code().to_owned(),
+            input_channel: s.input_channel.code().to_owned(),
         }
     }
 }
@@ -168,6 +202,7 @@ impl From<File> for UserSettings {
                 .unwrap_or(TunerMode::DEFAULT_INDEX),
             tuner_meter: Meter::from_code(&f.tuner_meter).unwrap_or_default(),
             tuner_output: TunerOutput::from_code(&f.tuner_output).unwrap_or_default(),
+            input_channel: InputChannel::from_code(&f.input_channel).unwrap_or_default(),
         }
     }
 }

@@ -1,14 +1,17 @@
-//! The settings panel: the calibration wizard, the reference A, 0 VU, the
-//! window size and the language; save errors; the panel against the tuner;
-//! the window scale across a reopen.
+//! The « Atelier » settings panel: the live input ladder and its
+//! calibration mark, the calibration wizard, the guitar's input, the
+//! reference A, 0 VU, the window size, the language and the host's line;
+//! save errors; the panel against the tuner; the window scale across a
+//! reopen.
 
+use boreal_dsp::util::db_to_gain;
 use boreal_gui::app::{ScaleRequest, apply_pending_scale};
 use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::FakeBridge;
 use boreal_gui::i18n::{self, Lang, Text, tr};
-use boreal_gui::settings::{UiScale, UserSettings};
+use boreal_gui::settings::{InputChannel, UiScale, UserSettings};
 use boreal_gui::shared::{CAL_DONE, CAL_IDLE, CAL_MEASURING};
-use boreal_gui::views::settings::EMBER_500;
+use boreal_gui::views::settings::{EMBER_500, SEGMENTS, Zone, lit_segments, segment_zone};
 use boreal_gui::{BorealUi, Shared, create_editor};
 use egui::accesskit::{Role, Toggled};
 use egui::{Key, Pos2, Rect, Shape, ViewportCommand, ViewportId, pos2, vec2};
@@ -222,13 +225,16 @@ fn calibration_flow() {
     assert_eq!(r.cal_state(), CAL_IDLE);
     // Until the audio thread starts, the measure shows at 0 %, and no
     // second measure can be asked.
-    assert!(r.has("Joue fort pendant 5 secondes"));
+    assert!(r.has("Joue ton passage le plus fort pendant la mesure."));
+    assert!(r.has("Encore 5 s"));
     assert!(!r.has("Mesurer 5 s"));
     assert!(r.bar_fill() < 0.01);
 
-    // Measuring, 40 % done.
+    // Measuring, 40 % done: the button counts down, the ladder stays live.
+    r.shared.in_peak.store(db_to_gain(-15.0));
     r.audio(CAL_MEASURING, 0.4, f32::NAN);
-    assert!(r.has("Joue fort pendant 5 secondes"));
+    assert!(r.has("Encore 3 s"));
+    assert_eq!(r.lit_drawn(), 22);
     let bar = r.h.get_by_role(Role::ProgressIndicator);
     assert_eq!(bar.accesskit_node().numeric_value(), Some(0.4f32 as f64));
     let fill = r.bar_fill();
@@ -238,12 +244,14 @@ fn calibration_flow() {
     r.audio(CAL_DONE, 1.0, -9.5);
     assert!(r.h.query_by_role(Role::ProgressIndicator).is_none());
     assert!(r.has(&dbfs_fr(-9.5)), "the suggestion");
+    assert!(r.has("Crête mesurée, dBFS"));
     r.button("Appliquer");
     assert_eq!(r.shared.cal_dbfs.load(), -9.5);
     assert_eq!(r.h.state().settings().cal_dbfs, -9.5);
     assert_eq!(r.saved().cal_dbfs, -9.5);
     assert_eq!(r.cal_state(), CAL_IDLE, "done goes back to idle");
     assert!(r.has(&dbfs_fr(-9.5)), "the new calibration");
+    assert!(r.has("Crête calibrée, dBFS"));
     assert!(r.has("Mesurer 5 s"));
     assert!(!r.has("Appliquer"));
 
@@ -270,6 +278,7 @@ fn calibration_no_signal() {
         r.audio(CAL_DONE, 1.0, suggest);
         assert!(r.has("Aucun signal clair"), "{suggest}");
         assert!(!r.has("Appliquer"), "{suggest}");
+        assert!(r.has(&dbfs_fr(-12.0)), "the calibration in force");
         r.button("Annuler");
         assert_eq!(r.cal_state(), CAL_IDLE);
         assert_eq!(r.shared.cal_dbfs.load(), -12.0);
@@ -288,6 +297,146 @@ fn calibration_suggestion_is_bounded() {
     assert!(r.has(&dbfs_fr(0.0)));
     r.button("Appliquer");
     assert_eq!(r.shared.cal_dbfs.load(), 0.0);
+}
+
+// ------------------------------------------------------------- the ladder
+
+/// 32 segments of 1.5 dB from −48 to 0 dBFS, lit up to the peak: green
+/// below −12, amber below −3, red above.
+#[test]
+fn ladder_segments() {
+    assert_eq!(SEGMENTS, 32);
+    for (peak, lit) in [
+        (f32::NEG_INFINITY, 0),
+        (f32::NAN, 0),
+        (-60.0, 0),
+        (-48.0, 0),
+        (-15.0, 22),
+        (-12.0, 24),
+        (-3.0, 30),
+        (0.0, 32),
+        (6.0, 32),
+    ] {
+        assert_eq!(lit_segments(peak), lit, "{peak}");
+    }
+    for i in 0..SEGMENTS {
+        let want = match i {
+            0..=23 => Zone::Green,
+            24..=29 => Zone::Amber,
+            _ => Zone::Red,
+        };
+        assert_eq!(segment_zone(i), want, "{i}");
+    }
+
+    // On the panel: the live peak, the ladder's value for assistive
+    // technology and its lit segments.
+    let mut r = rig("ladder", fr());
+    r.open_panel();
+    assert_eq!(r.lit_drawn(), 0);
+    for (peak, lit) in [(-15.0, 22), (-1.0, 31), (-40.0, 5)] {
+        r.shared.in_peak.store(db_to_gain(peak));
+        r.frames(1);
+        assert_eq!(r.lit_drawn(), lit, "{peak}");
+        let ladder = r.h.get_by_role_and_label(Role::Meter, "Entrée en direct");
+        let value = ladder.accesskit_node().numeric_value().unwrap();
+        assert!((value - f64::from(peak)).abs() < 0.01, "{value}");
+    }
+}
+
+/// The « calibrée » mark stands at `cal_dbfs` on the ladder's own scale.
+#[test]
+fn cal_marker_follows_cal_dbfs() {
+    let mut r = rig("marker", fr());
+    r.open_panel();
+    let ladder = r.zone("ladder");
+    let at = |db: f32| ladder.left() + ladder.width() * (db + 48.0) / 48.0;
+    assert!((r.marker_drawn() - at(-12.0)).abs() <= 0.5);
+
+    r.button("Mesurer 5 s");
+    r.audio(CAL_DONE, 1.0, -24.0);
+    // The suggestion is not yet the calibration.
+    assert!((r.marker_drawn() - at(-12.0)).abs() <= 0.5);
+    r.button("Appliquer");
+    assert!((r.marker_drawn() - at(-24.0)).abs() <= 0.5);
+    assert!(r.rect_of("calibrée").left() > at(-24.0));
+
+    // At either end of the calibration range, its label stays on the
+    // panel and clear of the ladder's own label.
+    for cal in [-40.0, 0.0] {
+        r.button("Mesurer 5 s");
+        r.audio(CAL_DONE, 1.0, cal);
+        r.button("Appliquer");
+        assert!((r.marker_drawn() - at(cal)).abs() <= 0.5, "{cal}");
+        let label = r.rect_of("calibrée");
+        assert!(r.panel_rect().contains_rect(label), "{cal}: {label:?}");
+        let live = r.live_label();
+        assert!(live.right() < label.left(), "{cal}: {live:?} {label:?}");
+    }
+}
+
+impl Rig {
+    /// The panel, on screen.
+    fn panel_rect(&self) -> Rect {
+        let m = Manifest::embedded();
+        let o = &m.objects["settings_panel"];
+        let i = m.images[&o.image];
+        Rect::from_min_size(pos2(o.x, o.y), vec2(i.w as f32, i.h as f32))
+    }
+
+    /// The panel's zone `name`, on screen.
+    fn zone(&self, name: &str) -> Rect {
+        let o = &Manifest::embedded().objects["settings_panel"];
+        let [x, y, w, h] = o.hits.iter().find(|h| h.name == name).unwrap().rect;
+        Rect::from_min_size(pos2(o.x + x, o.y + y), vec2(w, h))
+    }
+
+    /// The ladder's label « Entrée en direct ».
+    fn live_label(&self) -> Rect {
+        self.h
+            .get_by_role_and_label(Role::Label, "Entrée en direct")
+            .rect()
+    }
+
+    /// Where the last frame drew images the size of `image`: their centres.
+    fn drawn(&self, image: &str) -> Vec<Pos2> {
+        let i = Manifest::embedded().images[image];
+        let size = vec2(i.w as f32, i.h as f32);
+        self.h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Mesh(m) => Some(m.calc_bounds()),
+                _ => None,
+            })
+            .filter(|r| (r.size() - size).abs().max_elem() < 0.01)
+            .map(|r| r.center())
+            .collect()
+    }
+
+    /// Lit segments of the ladder in the last frame, from its left end
+    /// without a gap.
+    fn lit_drawn(&self) -> usize {
+        let ladder = self.zone("ladder");
+        let pitch = (ladder.width() + 2.0) / SEGMENTS as f32;
+        let centres: Vec<Pos2> = self
+            .drawn("ladder_green")
+            .into_iter()
+            .filter(|c| ladder.contains(*c))
+            .collect();
+        for (i, c) in centres.iter().enumerate() {
+            let want = ladder.left() + pitch * i as f32 + pitch / 2.0 - 1.0;
+            assert!((c.x - want).abs() < 0.01, "segment {i} at {c:?}");
+        }
+        centres.len()
+    }
+
+    /// The x of the calibration mark in the last frame.
+    fn marker_drawn(&self) -> f32 {
+        let marks = self.drawn("cal_marker");
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        marks[0].x
+    }
 }
 
 // ------------------------------------------------------------ save errors
@@ -337,11 +486,11 @@ fn settings_write_error_is_shown() {
     assert!(tr(Text::CouldNotSave, Lang::Fr).starts_with("Impossible d'enregistrer"));
     let error = r.h.get_by_label_contains(prefix).rect();
     assert!(
-        error.top() >= r.rect_of("Calibration").bottom(),
+        error.top() >= r.rect_of("Calibration de l’entrée").bottom(),
         "{error:?}"
     );
     assert!(
-        error.bottom() <= r.rect_of("La de référence").top(),
+        error.bottom() <= r.rect_of("Entrée guitare").top(),
         "{error:?}"
     );
     // No temporary file is left.
@@ -353,7 +502,7 @@ fn settings_write_error_is_shown() {
     if r.path.is_dir() {
         std::fs::remove_dir(&r.path).unwrap();
     }
-    r.button("0 VU +");
+    r.button("0 VU correspond à +");
     assert!(r.h.query_by_label_contains(prefix).is_none());
     assert_eq!(r.saved().cal_dbfs, -9.5);
     assert_eq!(r.saved().vu_ref_dbfs, -17.0);
@@ -382,7 +531,10 @@ fn tuner_save_error_shows_in_the_panel() {
         error.top() >= r.rect_of("La de référence").bottom(),
         "{error:?}"
     );
-    assert!(error.bottom() <= r.rect_of("0 VU").top(), "{error:?}");
+    assert!(
+        error.bottom() <= r.rect_of("0 VU correspond à").top(),
+        "{error:?}"
+    );
 }
 
 // ---------------------------------------------------------- A4 and 0 VU
@@ -407,14 +559,169 @@ fn reference_a_and_vu_steppers() {
     assert!(!r.path.exists());
 
     assert!(r.has(&i18n::dbfs(-18.0, 0, Lang::Fr)));
-    r.button("0 VU \u{2212}");
+    r.button("0 VU correspond à \u{2212}");
     assert_eq!(r.h.state().settings().vu_ref_dbfs, -19.0);
     assert!(r.has("\u{2212}19 dBFS"));
     assert_eq!(r.saved().vu_ref_dbfs, -19.0);
     for _ in 0..20 {
-        r.button("0 VU +");
+        r.button("0 VU correspond à +");
     }
     assert_eq!(r.h.state().settings().vu_ref_dbfs, -6.0, "bounded at -6");
+}
+
+/// At a bound, the button that would pass it is disabled, and a click on
+/// it changes nothing.
+#[test]
+fn stepper_bounds() {
+    for (a4, vu, down, up) in [(432.0, -24.0, false, true), (446.0, -6.0, true, false)] {
+        let mut r = rig(
+            "bounds",
+            UserSettings {
+                a4_hz: a4,
+                vu_ref_dbfs: vu,
+                ..fr()
+            },
+        );
+        r.open_panel();
+        for name in ["La de référence", "0 VU correspond à"] {
+            for (step, can) in [("\u{2212}", down), ("+", up)] {
+                let label = format!("{name} {step}");
+                let node = r.h.get_by_role_and_label(Role::Button, &label);
+                assert_eq!(!node.accesskit_node().is_disabled(), can, "{label} at {a4}");
+                if !can {
+                    r.button(&label);
+                }
+            }
+        }
+        let s = r.h.state().settings();
+        assert_eq!((s.a4_hz, s.vu_ref_dbfs), (a4, vu));
+        assert!(!r.path.exists(), "nothing changed, nothing written");
+    }
+}
+
+// ----------------------------------------------------------- guitar input
+
+/// Left, right or both: for the audio thread at once, and saved.
+#[test]
+fn guitar_input_choice() {
+    let mut r = rig("input", fr());
+    r.open_panel();
+    assert!(r.has("Entrée guitare"));
+    for (label, channel) in [
+        ("Droite", InputChannel::Right),
+        ("Somme", InputChannel::Sum),
+        ("Gauche", InputChannel::Left),
+    ] {
+        r.button_or_option(label);
+        assert_eq!(r.shared.input_channel(), channel);
+        assert_eq!(r.h.state().settings().input_channel, channel);
+        assert_eq!(r.saved().input_channel, channel);
+    }
+    // The settings' choice reaches the audio thread before any click.
+    let r = rig(
+        "input-start",
+        UserSettings {
+            input_channel: InputChannel::Sum,
+            ..fr()
+        },
+    );
+    assert_eq!(r.shared.input_channel(), InputChannel::Sum);
+}
+
+/// The one selected option of each choice is exposed as such.
+#[test]
+fn latch_selected_is_exposed() {
+    let mut r = rig(
+        "latch",
+        UserSettings {
+            input_channel: InputChannel::Right,
+            ui_scale: UiScale::P125,
+            ..fr()
+        },
+    );
+    r.open_panel();
+    for (label, on) in [
+        ("Gauche", false),
+        ("Droite", true),
+        ("Somme", false),
+        ("75\u{a0}%", false),
+        ("100\u{a0}%", false),
+        ("125\u{a0}%", true),
+        ("150\u{a0}%", false),
+        ("Français", true),
+        ("English", false),
+    ] {
+        assert_eq!(r.selected(label), on, "{label}");
+    }
+    r.button_or_option("Gauche");
+    assert!(r.selected("Gauche") && !r.selected("Droite"));
+}
+
+/// Every control answers the keyboard: Tab goes through them in the
+/// panel's order, Space presses the one in focus.
+#[test]
+fn keyboard_reaches_the_controls() {
+    let mut r = rig("keyboard", fr());
+    r.open_panel();
+    let focused = |r: &Rig, label: &str| r.h.get_by_label(label).accesskit_node().is_focused();
+    r.h.get_by_label("Mesurer 5 s").focus();
+    r.frames(2);
+    assert!(focused(&r, "Mesurer 5 s"));
+    for label in ["Gauche", "Droite"] {
+        r.h.key_press(Key::Tab);
+        r.frames(2);
+        assert!(focused(&r, label), "{label}");
+    }
+    r.h.key_press(Key::Space);
+    r.frames(2);
+    assert_eq!(r.h.state().settings().input_channel, InputChannel::Right);
+}
+
+/// A click whose press and release fall in one frame.
+#[test]
+fn click_within_a_frame() {
+    let mut r = rig("one-frame", fr());
+    r.open_panel();
+    let at = r.rect_of("Somme").center();
+    r.h.hover_at(at);
+    r.h.step();
+    for pressed in [true, false] {
+        r.h.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    r.h.step();
+    assert_eq!(r.h.state().settings().input_channel, InputChannel::Sum);
+}
+
+// ------------------------------------------------------- the host's line
+
+#[test]
+fn host_line_text() {
+    let line = |lang| i18n::host_line(48_000.0, 64, 19, lang);
+    assert_eq!(
+        line(Lang::Fr),
+        "48 kHz · bloc 64 (1,3 ms) · latence Boréal 0,4 ms"
+    );
+    assert_eq!(
+        line(Lang::En),
+        "48 kHz · block 64 (1.3 ms) · Boréal latency 0.4 ms"
+    );
+    assert_eq!(
+        i18n::host_line(44_100.0, 512, 0, Lang::Fr),
+        "44,1 kHz · bloc 512 (11,6 ms) · latence Boréal 0,0 ms"
+    );
+
+    // On the panel: nothing until the host has set the plugin up.
+    let mut r = rig("host", fr());
+    r.open_panel();
+    assert!(r.h.query_by_label_contains("kHz").is_none());
+    r.shared.publish_host(48_000.0, 64, 19);
+    r.frames(1);
+    assert!(r.has(&line(Lang::Fr)));
 }
 
 // ------------------------------------------------------------ window size
@@ -609,15 +916,19 @@ fn language_without_a_choice() {
     assert_eq!(r.h.state().settings().language, None);
     r.open_panel();
     for l in Lang::ALL {
-        let option = r.h.get_by_role_and_label(Role::RadioButton, l.name());
-        let on = option.accesskit_node().toggled() == Some(Toggled::True);
-        assert_eq!(on, l == lang, "{l:?}");
+        assert_eq!(r.selected(l.name()), l == lang, "{l:?}");
     }
     assert!(!r.path.exists(), "nothing chosen, nothing written");
 }
 
 impl Rig {
-    /// Clicks a segmented option labelled `label`.
+    /// The choice labelled `label` is the one in force.
+    fn selected(&self, label: &str) -> bool {
+        let option = self.h.get_by_role_and_label(Role::RadioButton, label);
+        option.accesskit_node().toggled() == Some(Toggled::True)
+    }
+
+    /// Clicks the choice labelled `label`.
     fn button_or_option(&mut self, label: &str) {
         let node = self.h.get_by_role_and_label(Role::RadioButton, label);
         let at = node.rect().center();
@@ -692,22 +1003,31 @@ fn panel_and_tuner_are_never_open_together() {
 
 // -------------------------------------------------------------- snapshots
 
+/// The panel over the window at `ppp`, the guitar peaking at −15 dBFS, in
+/// a host at 48 kHz.
 #[cfg(feature = "snapshots")]
-fn snapshot(name: &str, lang: Lang) {
+fn snapshot(name: &str, lang: Lang, ppp: f32, measuring: bool) {
     let settings = UserSettings {
         language: Some(lang),
         ..UserSettings::default()
     };
+    let shared = Arc::new(Shared::default());
+    shared.in_peak.store(db_to_gain(-15.0));
+    shared.publish_host(48_000.0, 64, 19);
+    if measuring {
+        shared.cal_progress.store(0.35);
+        shared.cal_state.store(CAL_MEASURING, Ordering::Release);
+    }
     // Nothing is changed, so nothing is saved there.
     let boreal = BorealUi::new(
         Box::new(FakeBridge::new(&[("out_volume", 0.75, 0.75)])),
-        Arc::new(Shared::default()),
+        shared,
         settings,
     )
     .with_settings_path(PathBuf::from("unused.toml"));
     let mut h = Harness::builder()
         .with_size(vec2(1200.0, 870.0))
-        .with_pixels_per_point(1.0)
+        .with_pixels_per_point(ppp)
         .with_step_dt(DT)
         .wgpu()
         .build_ui_state(frame, boreal);
@@ -720,11 +1040,17 @@ fn snapshot(name: &str, lang: Lang) {
 #[cfg(feature = "snapshots")]
 #[test]
 fn snapshot_settings_open() {
-    snapshot("snapshot_settings_open", Lang::Fr);
+    snapshot("snapshot_settings_open", Lang::Fr, 1.0, false);
 }
 
 #[cfg(feature = "snapshots")]
 #[test]
 fn snapshot_settings_open_en() {
-    snapshot("snapshot_settings_open_en", Lang::En);
+    snapshot("snapshot_settings_open_en", Lang::En, 1.0, false);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_settings_measuring() {
+    snapshot("snapshot_settings_measuring", Lang::Fr, 1.0, true);
 }

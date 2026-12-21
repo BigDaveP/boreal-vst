@@ -10,7 +10,7 @@ use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::{UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
-use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
+use crate::views::settings::{Action, Panel, Row, SaveError};
 use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
@@ -30,8 +30,25 @@ pub const BG_000: Color32 = Color32::from_rgb(0x08, 0x0b, 0x10);
 /// The interface's text face (OFL, see `ASSETS.md`).
 const ARCHIVO_REGULAR: &[u8] = include_bytes!("../assets/gen/fonts/Archivo-Regular.ttf");
 
-/// Gives `ctx` Archivo as its only font. egui is built without its own
-/// fonts, and text drawn without one panics. Takes effect at the next frame.
+/// Its other weights, each a font family of this name.
+pub const MEDIUM: &str = "Archivo Medium";
+pub const SEMI_BOLD: &str = "Archivo SemiBold";
+pub const BOLD: &str = "Archivo Bold";
+const WEIGHTS: [(&str, &[u8]); 3] = [
+    (
+        MEDIUM,
+        include_bytes!("../assets/gen/fonts/Archivo-Medium.ttf"),
+    ),
+    (
+        SEMI_BOLD,
+        include_bytes!("../assets/gen/fonts/Archivo-SemiBold.ttf"),
+    ),
+    (BOLD, include_bytes!("../assets/gen/fonts/Archivo-Bold.ttf")),
+];
+
+/// Gives `ctx` Archivo as its only font, in four weights. egui is built
+/// without its own fonts, and text drawn without one panics. Takes effect
+/// at the next frame.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::empty();
     fonts.font_data.insert(
@@ -44,6 +61,12 @@ pub fn install_fonts(ctx: &egui::Context) {
             .entry(family)
             .or_default()
             .push("Archivo".to_owned());
+    }
+    for (name, data) in WEIGHTS {
+        let data = Arc::new(egui::FontData::from_static(data));
+        fonts.font_data.insert(name.to_owned(), data);
+        let family = egui::FontFamily::Name(name.into());
+        fonts.families.insert(family, vec![name.to_owned()]);
     }
     ctx.set_fonts(fonts);
 }
@@ -121,10 +144,11 @@ const REDUCE_MOTION_EVERY: Duration = Duration::from_secs(1);
 
 impl BorealUi {
     /// Saves its settings to [`UserSettings::default_path`]. Tells the
-    /// audio thread which TN-1 output the settings chose.
+    /// audio thread which TN-1 output and guitar input the settings chose.
     pub fn new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings) -> Self {
         let bypass = settings.tuner_output == TunerOutput::Bypass;
         shared.tuner_bypass.store(bypass, Ordering::Relaxed);
+        shared.set_input_channel(settings.input_channel);
         Self {
             bridge: Tracked::new(bridge),
             shared,
@@ -287,6 +311,11 @@ impl BorealUi {
                 self.end_measure();
                 Row::Calibration
             }
+            Action::Input(channel) => {
+                self.settings.input_channel = channel;
+                self.shared.set_input_channel(channel);
+                Row::GuitarInput
+            }
             Action::StepA4 { up } => {
                 self.settings.a4_hz = step_a4(s.a4_hz, up);
                 Row::ReferenceA
@@ -378,6 +407,36 @@ impl BorealUi {
                 }
             }
         }
+    }
+
+    /// Runs `show` on a layer of its own that covers the window, over the
+    /// scene; `None` without textures.
+    fn over_scene<R>(
+        &self,
+        ctx: &egui::Context,
+        layer: &str,
+        show: impl FnOnce(&Scene) -> R,
+    ) -> Option<R> {
+        let window = ctx.content_rect();
+        let assets = self.assets.as_ref()?;
+        let shown = Area::new(Id::unique(layer))
+            .order(Order::Foreground)
+            .fixed_pos(window.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                // The layer covers the window, so the wheel too stops there.
+                ui.expand_to_include_rect(window);
+                let painter = ui.painter().with_clip_rect(window);
+                show(&Scene {
+                    ui,
+                    painter: &painter,
+                    assets,
+                    bridge: &self.bridge,
+                    shared: &self.shared,
+                    origin: window.min,
+                })
+            });
+        Some(shown.inner)
     }
 
     pub fn shared(&self) -> &Arc<Shared> {
@@ -509,29 +568,11 @@ impl BorealUi {
                 output: self.settings.tuner_output,
                 bright: self.tuner.bright(),
             };
-            let shown = self.assets.as_ref().map(|assets| {
-                Area::new(Id::unique(views::tuner::OBJECT))
-                    .order(Order::Foreground)
-                    .fixed_pos(window.min)
-                    .constrain(false)
-                    .show(&ctx, |ui| {
-                        // The layer covers the window, so the wheel too
-                        // stops there.
-                        ui.expand_to_include_rect(window);
-                        let painter = ui.painter().with_clip_rect(window);
-                        let scene = Scene {
-                            ui,
-                            painter: &painter,
-                            assets,
-                            bridge: &self.bridge,
-                            shared: &self.shared,
-                            origin: window.min,
-                        };
-                        views::tuner::show(&scene, &look)
-                    })
-                    .inner
-            });
-            let shown = shown.unwrap_or_default();
+            let shown = self
+                .over_scene(&ctx, views::tuner::OBJECT, |scene| {
+                    views::tuner::show(scene, &look)
+                })
+                .unwrap_or_default();
             self.meter_button(shown.meter, now);
             if let Some(click) = shown.click {
                 self.tuner_click(click, now);
@@ -546,10 +587,12 @@ impl BorealUi {
             let panel = Panel {
                 lang: self.lang(),
                 settings: &self.settings,
-                wizard: Wizard::read(&self.shared),
                 error: self.save_error.as_ref(),
             };
-            if let Some(action) = views::settings::show(&ctx, window, &panel) {
+            let action = self.over_scene(&ctx, views::settings::OBJECT, |scene| {
+                views::settings::show(scene, &panel)
+            });
+            if let Some(action) = action.flatten() {
                 self.settings_action(action);
             }
         }

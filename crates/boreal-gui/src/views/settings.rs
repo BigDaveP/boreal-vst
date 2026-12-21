@@ -1,80 +1,121 @@
-//! The settings panel, opened by the top bar's cog: the input calibration
-//! with its 5-second wizard, the reference A, the level read as 0 VU, the
-//! window size and the language. It is the one place where free text
-//! appears, in the design system's software style (`Button` and `Toggle`):
-//! Archivo on `bg-200`, controls on `bg-300` edged with `line-control`,
-//! `radius-sm`, focus ring in `ember-500`.
+//! The « Atelier » settings panel (rule R43), opened by the top bar's cog:
+//! a brushed steel plate with the input calibration (the live peak on a
+//! ladder, the 5-second wizard), the guitar's input, the reference A, the
+//! level read as 0 VU, the window size, the language and what the host set.
+//! The plate, its zones and its sprites come from the manifest
+//! (`tools/art/settings_art.py`); numbers are on the top bar's kind of
+//! display, choices on latching buttons, and the text is painted here, in
+//! Archivo.
 
-use crate::app::BG_000;
+use super::{Placed, Scene};
+use crate::app::{BOLD, MEDIUM, SEMI_BOLD};
 use crate::i18n::{self, Lang, STEP_DOWN, STEP_UP, Text, tr};
-use crate::settings::{UiScale, UserSettings, step_vu_ref};
+use crate::settings::{InputChannel, UiScale, UserSettings, step_vu_ref};
 use crate::shared::{CAL_DONE, CAL_MEASURING, Shared};
 use crate::tuner_logic::{a4_whole_hz, step_a4};
 use crate::widgets::knob::EMBER_300;
-use boreal_dsp::calibration::CAL_RANGE_DBFS;
-use egui::text::{LayoutJob, TextFormat};
+use boreal_dsp::calibration::{CAL_RANGE_DBFS, MEASURE_SECS};
+use egui::emath::GuiRounding;
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Area, Color32, CornerRadius, Direction, FontId, Frame, Id, Label, Layout, Order, Rect,
-    Response, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Color32, CursorIcon, FontFamily, FontId, Galley, Rect, Response, Sense, Stroke, StrokeKind,
+    WidgetInfo, accesskit::Role, pos2, vec2,
 };
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-// Design-system tokens (`design/project/tokens.json`, Stage theme) the
-// panel adds to `bg-000` and `ember-300`.
-/// `bg-200`: cards on a panel, popovers.
-pub const BG_200: Color32 = Color32::from_rgb(0x15, 0x1b, 0x24);
-/// `bg-300`: raised controls (buttons, the selected option).
-pub const BG_300: Color32 = Color32::from_rgb(0x1e, 0x25, 0x30);
-/// `bg-400`: hover state of anything on `bg-300`.
-pub const BG_400: Color32 = Color32::from_rgb(0x28, 0x30, 0x3c);
-/// `line-100`: hairlines.
-pub const LINE_100: Color32 = Color32::from_rgb(0x1f, 0x27, 0x31);
-/// `line-control`: borders of buttons and inputs.
-pub const LINE_CONTROL: Color32 = Color32::from_rgb(0x6c, 0x78, 0x88);
-/// `ink-100`: primary text, values.
-pub const INK_100: Color32 = Color32::from_rgb(0xee, 0xf1, 0xf4);
-/// `ink-200`: labels, secondary text.
-pub const INK_200: Color32 = Color32::from_rgb(0xa7, 0xb0, 0xbc);
-/// `ink-300`: hints, disabled labels (on `bg-000` to `bg-200` only).
-pub const INK_300: Color32 = Color32::from_rgb(0x85, 0x90, 0xa0);
-/// `ember-500`: the primary button, the selected option's underline, the
-/// progress, focus rings.
+/// The panel's objects in the manifest: the plate, and its displays.
+pub const OBJECT: &str = "settings_panel";
+pub const VFD_CAL: &str = "settings_vfd_cal";
+pub const VFD_A4: &str = "settings_vfd_a4";
+pub const VFD_VU: &str = "settings_vfd_vu";
+
+/// Labels, engraved cream.
+const CREAM: Color32 = Color32::from_rgb(0xe8, 0xdc, 0xc0);
+/// The text of a button pushed in.
+const GREEN: Color32 = Color32::from_rgb(0x3f, 0xe0, 0xb0);
+/// The ladder's scale, as its ticks in the art.
+const SCALE_INK: Color32 = Color32::from_rgb(0x6f, 0x7a, 0x88);
+// Design-system tokens (`design/project/tokens.json`, Stage theme).
+/// `ink-100`: the text of a button that acts.
+const INK_100: Color32 = Color32::from_rgb(0xee, 0xf1, 0xf4);
+/// `ink-200`: secondary text, units, choices not taken.
+const INK_200: Color32 = Color32::from_rgb(0xa7, 0xb0, 0xbc);
+/// `ember-500`: the measure's progress, the keyboard focus.
 pub const EMBER_500: Color32 = Color32::from_rgb(0xff, 0x7a, 0x1a);
-/// `on-ember`: text on `ember-500`.
-pub const ON_EMBER: Color32 = Color32::from_rgb(0x1a, 0x0d, 0x02);
 /// `meter-clip`: also errors.
-pub const METER_CLIP: Color32 = Color32::from_rgb(0xff, 0x5a, 0x6a);
+const METER_CLIP: Color32 = Color32::from_rgb(0xff, 0x5a, 0x6a);
 
-// Sizes, in points (the design system's spacing, radius and type tokens).
-const SPACE_1: f32 = 4.0;
-const SPACE_2: f32 = 8.0;
-const SPACE_3: f32 = 12.0;
-const SPACE_4: f32 = 16.0;
-const RADIUS_SM: u8 = 4;
-const RADIUS_MD: u8 = 10;
-/// `hit-min`: the height of a control.
-const HIT: f32 = 28.0;
-/// Type styles: `body`, `button`, `caption`, and the segmented options'
-/// `knob-label` (uppercase, 0.08 em apart).
-const BODY: f32 = 14.0;
-const BUTTON: f32 = 13.0;
-const CAPTION: f32 = 12.0;
-const OPTION: f32 = 11.0;
-const OPTION_HEIGHT: f32 = 24.0;
-const PROGRESS_HEIGHT: f32 = 8.0;
+// Layout, in points from the plate's top left corner; the controls' places
+// are the manifest's.
+/// The column of the labels, and the width of the engraved rule from it.
+const LABEL_X: f32 = 28.0;
+const TEXT_W: f32 = 464.0;
+/// Baselines of the title, the calibration's title and hint, the ladder's
+/// label, its scale, and the host's line.
+const TITLE_Y: f32 = 38.0;
+const CALIBRATION_Y: f32 = 76.0;
+const HINT_Y: f32 = 94.0;
+const LADDER_LABEL_Y: f32 = 116.0;
+const SCALE_Y: f32 = 156.0;
+const HOST_Y: f32 = 484.0;
+/// A control's text: its baseline under the control's middle.
+const MIDDLE: f32 = 4.0;
+/// A save error: its baseline under its row's control.
+const ERROR_BELOW: f32 = 12.0;
+/// From a stepper's right button to its unit.
+const UNIT_GAP: f32 = 8.0;
+/// The art's room around a button, and the corners it keeps unstretched.
+const SPRITE_PAD: f32 = 2.0;
+const SPRITE_CORNER: f32 = 6.0;
+const RADIUS: u8 = 3;
 
-/// The panel: its width, its label column, the width of a stepper's value,
-/// and its place under the cog, right-aligned with the window's edge.
-const PANEL_W: f32 = 480.0;
-const LABEL_W: f32 = 152.0;
-const VALUE_W: f32 = 84.0;
-const PANEL_TOP: f32 = 64.0;
+/// The ladder: its segments, its range (dBFS) and the levels written under
+/// it.
+pub const SEGMENTS: usize = 32;
+const LADDER_DB: (f32, f32) = (-48.0, 0.0);
+const SCALE_MARKS: [i8; 6] = [-48, -36, -24, -12, -6, 0];
+/// Between two segments.
+const SEGMENT_GAP: f32 = 2.0;
+/// The calibration mark's middle above the ladder, and from the mark to
+/// its label.
+const MARK_ABOVE: f32 = 5.0;
+const MARK_LABEL_GAP: f32 = 9.0;
+
+/// A segment's colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    /// Below −12 dBFS.
+    Green,
+    /// Below −3 dBFS.
+    Amber,
+    Red,
+}
+
+/// The level at the middle of segment `i`, dBFS.
+fn segment_db(i: usize) -> f32 {
+    let (lo, hi) = LADDER_DB;
+    lo + (hi - lo) * (i as f32 + 0.5) / SEGMENTS as f32
+}
+
+pub fn segment_zone(i: usize) -> Zone {
+    match segment_db(i) {
+        db if db < -12.0 => Zone::Green,
+        db if db < -3.0 => Zone::Amber,
+        _ => Zone::Red,
+    }
+}
+
+/// How many segments a peak of `dbfs` lights, from the left.
+pub fn lit_segments(dbfs: f32) -> usize {
+    (0..SEGMENTS).take_while(|&i| segment_db(i) <= dbfs).count()
+}
 
 /// A row of the panel, under which a save error shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Calibration,
+    GuitarInput,
     ReferenceA,
     VuReference,
     WindowSize,
@@ -134,6 +175,7 @@ pub enum Action {
     Apply(f32),
     /// Forget the result of the measure.
     Cancel,
+    Input(InputChannel),
     StepA4 {
         up: bool,
     },
@@ -146,373 +188,529 @@ pub enum Action {
     Close,
 }
 
-/// What the panel shows.
+/// What the panel shows, besides the live values of [`Shared`].
 pub struct Panel<'a> {
     pub lang: Lang,
     pub settings: &'a UserSettings,
-    pub wizard: Wizard,
     pub error: Option<&'a SaveError>,
 }
 
-/// The panel over `window`, on a layer of its own that covers the window,
-/// so that the scene below takes no click; a click outside the panel
-/// closes it.
-pub fn show(ctx: &egui::Context, window: Rect, panel: &Panel) -> Option<Action> {
-    Area::new(Id::unique("boreal-settings"))
-        .order(Order::Foreground)
-        .fixed_pos(window.min)
-        .constrain(false)
-        .show(ctx, |ui| {
-            ui.expand_to_include_rect(window);
-            let outside = ui.interact(window, ui.scope_id().with("outside"), Sense::click());
-            let at = pos2(window.max.x - SPACE_4 - PANEL_W, window.min.y + PANEL_TOP);
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(at, vec2(PANEL_W, window.height())))
-                    .layout(Layout::top_down(Align::Min)),
+/// The panel over the scene, painted with `scene.ui` on a layer above it
+/// that covers the window, so that the scene below takes no click; a click
+/// outside the panel closes it.
+///
+/// The panel keeps to the window's right edge: if the host has not followed
+/// a change of the window size, the sizes stay within reach.
+pub fn show(scene: &Scene, panel: &Panel) -> Option<Action> {
+    let window = scene.painter.clip_rect();
+    let short = (window.width() - crate::WINDOW_SIZE.0 as f32).min(0.0);
+    let scene = &Scene {
+        origin: scene.origin + vec2(short, 0.0),
+        ..*scene
+    };
+    let plate = scene.object(OBJECT);
+    let body = scene
+        .assets
+        .image(&plate.object.image)
+        .map_or(Rect::NOTHING, |image| {
+            Rect::from_min_size(plate.at, image.size)
+        });
+    // Clicked, but not in the keyboard's way.
+    let outside = scene
+        .ui
+        .interact(window, plate.id("zone", "outside"), Sense::CLICK);
+    scene
+        .ui
+        .interact(body, plate.id("zone", "body"), Sense::CLICK);
+    plate.body();
+
+    let face = Face {
+        scene,
+        plate,
+        panel,
+    };
+    let mut action = outside.clicked().then_some(Action::Close);
+    for asked in [face.calibration(), face.rows()] {
+        action = asked.or(action);
+    }
+    action
+}
+
+/// Where a text starts from, on its baseline.
+#[derive(Clone, Copy)]
+enum From {
+    Left(f32),
+    Middle(f32),
+}
+
+/// A text's weight (a font family of [`crate::app::install_fonts`]), size
+/// and colour.
+type Style = (&'static str, f32, Color32);
+
+const TITLE: Style = (BOLD, 17.0, CREAM);
+const HEADING: Style = (SEMI_BOLD, 13.0, CREAM);
+const LABEL: Style = (SEMI_BOLD, 12.5, CREAM);
+const HINT: Style = (MEDIUM, 11.0, INK_200);
+const UNIT: Style = (SEMI_BOLD, 11.0, INK_200);
+const SMALL: Style = (SEMI_BOLD, 10.0, INK_200);
+const CAPTION: Style = (MEDIUM, 10.0, INK_200);
+const MARK: Style = (SEMI_BOLD, 10.0, EMBER_300);
+const SCALE: Style = (SEMI_BOLD, 8.0, SCALE_INK);
+const ACT: Style = (BOLD, 11.5, INK_100);
+const CHOICE: Style = (SEMI_BOLD, 10.5, INK_200);
+const CHOSEN: Style = (BOLD, 10.5, GREEN);
+const ERROR: Style = (MEDIUM, 10.0, METER_CLIP);
+
+fn font((weight, size, _): Style) -> FontId {
+    FontId::new(size, FontFamily::Name(weight.into()))
+}
+
+/// How far below its top a line of text has its baseline.
+fn ascent(galley: &Galley) -> f32 {
+    let Some(row) = galley.rows.first() else {
+        return 0.0;
+    };
+    row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y)
+}
+
+struct Face<'a> {
+    scene: &'a Scene<'a>,
+    plate: Placed<'a>,
+    panel: &'a Panel<'a>,
+}
+
+impl Face<'_> {
+    fn tr(&self, text: Text) -> &'static str {
+        tr(text, self.panel.lang)
+    }
+
+    /// The zone `name` of the plate, on screen.
+    fn zone(&self, name: &str) -> Rect {
+        let zone = self.plate.hit(name);
+        debug_assert!(zone.is_some(), "no zone {name:?} on the panel");
+        zone.unwrap_or(Rect::NOTHING)
+    }
+
+    // --------------------------------------------------------------- text
+
+    /// Paints `text` on the baseline `y` (on screen). Returns its place.
+    fn paint_text(&self, text: &str, style: Style, from: From, y: f32) -> Rect {
+        let painter = self.scene.painter;
+        let galley = painter.layout_no_wrap(text.to_owned(), font(style), style.2);
+        self.paint_galley(galley, style, from, y)
+    }
+
+    fn paint_galley(&self, galley: Arc<Galley>, style: Style, from: From, y: f32) -> Rect {
+        let x = match from {
+            From::Left(x) => x,
+            From::Middle(x) => x - galley.size().x / 2.0,
+        };
+        let rect = Rect::from_min_size(pos2(x, y - ascent(&galley)), galley.size());
+        self.scene.painter.galley(rect.min, galley, style.2);
+        rect
+    }
+
+    /// Text `(x, y)` from the plate's corner, on its baseline: a label to
+    /// assistive technology.
+    fn text(&self, text: &str, style: Style, x: f32, y: f32) -> Rect {
+        let at = self.plate.point(x, y);
+        let rect = self.paint_text(text, style, From::Left(at.x), at.y);
+        self.name(rect, text);
+        rect
+    }
+
+    /// `text`, for assistive technology, at `rect`.
+    fn name(&self, rect: Rect, text: &str) -> Response {
+        let id = self.plate.id("text", text);
+        let response = self.scene.ui.interact(rect, id, Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+        response
+    }
+
+    /// `number` on the display `object`; `value`, with its unit, for
+    /// assistive technology.
+    fn display(&self, object: &'static str, number: &str, value: &str) -> Rect {
+        let vfd = self.scene.object(object);
+        vfd.body();
+        vfd.display(number);
+        vfd.overlays();
+        let rect = vfd.object.vfd.as_ref().map_or(Rect::NOTHING, |layout| {
+            let [x, y, w, h] = layout.rect;
+            Rect::from_min_size(vfd.point(x, y), vec2(w, h))
+        });
+        self.name(rect, value);
+        rect
+    }
+
+    // ------------------------------------------------------------ buttons
+
+    /// The control in `zone`, described by `info`.
+    fn control(&self, zone: &str, enabled: bool, info: impl Fn() -> WidgetInfo) -> Response {
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let id = self.plate.id("zone", zone);
+        let response = self.scene.ui.interact(self.zone(zone), id, sense);
+        response.widget_info(info);
+        if enabled {
+            response.on_hover_cursor(CursorIcon::PointingHand)
+        } else {
+            response
+        }
+    }
+
+    /// The sprite `name` stretched to the button `rect`.
+    fn sprite(&self, name: &str, rect: Rect, tint: Color32) {
+        self.scene.assets.paint_stretched(
+            self.scene.painter,
+            name,
+            rect.expand(SPRITE_PAD),
+            SPRITE_CORNER,
+            tint,
+        );
+    }
+
+    /// Over a button once it is painted: brighter under the pointer, and
+    /// ringed in `ember-500` when it has the keyboard focus.
+    fn feedback(&self, response: &Response) {
+        let painter = self.scene.painter;
+        if response.hovered() && !response.is_pointer_button_down_on() {
+            let light = Color32::from_white_alpha(10);
+            painter.rect_filled(response.rect.shrink(0.5), RADIUS, light);
+        }
+        if response.has_focus() {
+            painter.rect_stroke(
+                response.rect.expand(1.0),
+                RADIUS + 1,
+                Stroke::new(1.5, EMBER_500),
+                StrokeKind::Outside,
             );
-            let mut action = None;
-            let frame = Frame::new()
-                .fill(BG_200)
-                .stroke(Stroke::new(1.0, LINE_100))
-                .corner_radius(RADIUS_MD)
-                .inner_margin(SPACE_4)
-                .shadow(Shadow {
-                    offset: [0, 8],
-                    blur: 24,
-                    spread: 0,
-                    color: Color32::from_black_alpha(140),
-                })
-                .show(&mut child, |ui| {
-                    ui.set_width(PANEL_W - 2.0 * SPACE_4 - 2.0);
-                    body(ui, panel, &mut action);
-                });
-            let inside = outside
-                .interact_pointer_pos()
-                .is_some_and(|p| frame.response.rect.contains(p));
-            if outside.clicked() && !inside && action.is_none() {
-                action = Some(Action::Close);
-            }
-            action
-        })
-        .inner
-}
+        }
+    }
 
-fn body(ui: &mut Ui, p: &Panel, action: &mut Option<Action>) {
-    let lang = p.lang;
-    let s = p.settings;
-    ui.spacing_mut().item_spacing = vec2(SPACE_2, SPACE_3);
-    text(ui, tr(Text::Settings, lang), BODY, INK_100);
-
-    row(ui, p, Row::Calibration, tr(Text::Calibration, lang), |ui| {
-        ui.horizontal(|ui| {
-            ui.set_min_height(HIT);
-            text(ui, &i18n::dbfs(s.cal_dbfs, 1, lang), BODY, INK_100);
-            if p.wizard == Wizard::Idle && button(ui, tr(Text::Measure, lang), Kind::Secondary) {
-                *action = Some(Action::Measure);
-            }
+    /// A text button in `zone`: `true` when clicked.
+    fn button(&self, zone: &str, label: &str) -> bool {
+        let r = self.control(zone, true, || {
+            WidgetInfo::labeled(Role::Button, true, label)
         });
-        match p.wizard {
-            Wizard::Idle => {}
-            Wizard::Measuring(done) => {
-                progress(ui, done);
-                text(ui, tr(Text::PlayHard, lang), CAPTION, INK_300);
+        let (tint, down) = pressed(&r);
+        self.sprite("latch_up", r.rect, tint);
+        let c = r.rect.center();
+        self.paint_text(label, ACT, From::Middle(c.x), c.y + MIDDLE + down);
+        self.feedback(&r);
+        r.clicked()
+    }
+
+    /// Latching buttons, one of them pushed in: each choice with its zone
+    /// and its text. `Some` when another choice is clicked.
+    fn latches<T: Copy + PartialEq>(&self, choices: &[(&str, T, String)], chosen: T) -> Option<T> {
+        let mut picked = None;
+        for (zone, value, label) in choices {
+            let on = *value == chosen;
+            let r = self.control(zone, true, || {
+                WidgetInfo::selected(Role::RadioButton, true, on, label)
+            });
+            let (tint, down) = pressed(&r);
+            let (sprite, style, down) = if on {
+                ("latch_down", CHOSEN, 0.0)
+            } else {
+                ("latch_up", CHOICE, down)
+            };
+            self.sprite(sprite, r.rect, tint);
+            let c = r.rect.center();
+            self.paint_text(label, style, From::Middle(c.x), c.y + MIDDLE + down);
+            self.feedback(&r);
+            if r.clicked() && !on {
+                picked = Some(*value);
             }
-            Wizard::Done(suggest) => {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(HIT);
-                    if let Some(v) = suggest {
-                        text(ui, &i18n::dbfs(v, 1, lang), BODY, INK_100);
-                        if button(ui, tr(Text::Apply, lang), Kind::Primary) {
-                            *action = Some(Action::Apply(v));
-                        }
-                    } else {
-                        text(ui, tr(Text::NoClearSignal, lang), BODY, INK_200);
-                    }
-                    if button(ui, tr(Text::Cancel, lang), Kind::Ghost) {
-                        *action = Some(Action::Cancel);
-                    }
-                });
-            }
         }
-    });
+        picked
+    }
 
-    let label = tr(Text::ReferenceA, lang);
-    row(ui, p, Row::ReferenceA, label, |ui| {
-        let a4 = s.a4_hz;
-        let value = i18n::hz(a4_whole_hz(a4));
-        let can = |up| step_a4(a4, up) != a4;
-        if let Some(up) = stepper(ui, label, &value, can(false), can(true)) {
-            *action = Some(Action::StepA4 { up });
-        }
-    });
-
-    let label = tr(Text::VuReference, lang);
-    row(ui, p, Row::VuReference, label, |ui| {
-        let vu = s.vu_ref_dbfs;
-        let value = i18n::dbfs(vu.round(), 0, lang);
-        let can = |up| step_vu_ref(vu, up) != vu;
-        if let Some(up) = stepper(ui, label, &value, can(false), can(true)) {
-            *action = Some(Action::StepVuRef { up });
-        }
-    });
-
-    row(ui, p, Row::WindowSize, tr(Text::WindowSize, lang), |ui| {
-        let options = UiScale::ALL.map(|scale| (scale, i18n::percent(scale.percent(), lang)));
-        if let Some(scale) = segmented(ui, "scale", &options, s.ui_scale) {
-            *action = Some(Action::Scale(scale));
-        }
-    });
-
-    row(ui, p, Row::Language, i18n::LANGUAGE_ROW, |ui| {
-        let options = Lang::ALL.map(|l| (l, l.name().to_owned()));
-        if let Some(lang) = segmented(ui, "language", &options, lang) {
-            *action = Some(Action::Language(lang));
-        }
-    });
-
-    error(ui, p, None);
-}
-
-/// A row: its label, then its controls in a column, then the save error
-/// of its change, if any.
-fn row(ui: &mut Ui, p: &Panel, which: Row, label: &str, controls: impl FnOnce(&mut Ui)) {
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            vec2(LABEL_W, HIT),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.set_min_size(vec2(LABEL_W, HIT));
-                text(ui, label, BODY, INK_200);
-            },
-        );
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_1;
-            controls(ui);
-            error(ui, p, Some(which));
+    /// An arrow button; a disabled one is dimmed and does nothing.
+    fn arrow(&self, zone: &str, sprite: &str, name: &str, enabled: bool) -> Response {
+        let r = self.control(zone, enabled, || {
+            WidgetInfo::labeled(Role::Button, enabled, name)
         });
-    });
-}
+        let tint = if enabled {
+            pressed(&r).0
+        } else {
+            Color32::from_gray(110)
+        };
+        let center = r.rect.center();
+        self.scene
+            .assets
+            .paint_centred_with(self.scene.painter, sprite, center, 1.0, tint);
+        if enabled {
+            self.feedback(&r);
+        }
+        r
+    }
 
-/// The save error, if it belongs to `row`.
-fn error(ui: &mut Ui, p: &Panel, row: Option<Row>) {
-    let Some(e) = p.error.filter(|e| e.row == row) else {
-        return;
-    };
-    let message = i18n::could_not_save(&e.message, p.lang);
-    ui.add(
-        Label::new(RichText::new(message).size(CAPTION).color(METER_CLIP))
-            .wrap()
-            .selectable(false),
-    );
-}
-
-/// Text in Archivo: a label to assistive technology.
-fn text(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Response {
-    ui.add(Label::new(RichText::new(text).size(size).color(color)).selectable(false))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// `ember-500`, at most one per view.
-    Primary,
-    Secondary,
-    /// Dismissive actions.
-    Ghost,
-}
-
-/// A text button: `true` when clicked.
-fn button(ui: &mut Ui, label: &str, kind: Kind) -> bool {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        FontId::proportional(BUTTON),
-        Color32::PLACEHOLDER,
-    );
-    let size = vec2(galley.size().x + 2.0 * SPACE_3, HIT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    let hot = response.hovered() || response.is_pointer_button_down_on();
-    let (fill, edge, ink) = match (kind, hot) {
-        (Kind::Primary, false) => (EMBER_500, EMBER_500, ON_EMBER),
-        (Kind::Primary, true) => (EMBER_300, EMBER_300, ON_EMBER),
-        (Kind::Secondary, false) => (BG_300, LINE_CONTROL, INK_100),
-        (Kind::Secondary, true) => (BG_400, LINE_CONTROL, INK_100),
-        (Kind::Ghost, false) => (Color32::TRANSPARENT, Color32::TRANSPARENT, INK_200),
-        (Kind::Ghost, true) => (BG_300, BG_300, INK_100),
-    };
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        RADIUS_SM,
-        fill,
-        Stroke::new(1.0, edge),
-        StrokeKind::Inside,
-    );
-    painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
-    focus_ring(ui, &response, rect, RADIUS_SM);
-    response.clicked()
-}
-
-/// A square button with one glyph, named `name` for assistive technology.
-/// A disabled one does nothing.
-fn icon_button(ui: &mut Ui, glyph: &str, name: &str, enabled: bool) -> bool {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(HIT, HIT), sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
-    let hot = enabled && (response.hovered() || response.is_pointer_button_down_on());
-    let (fill, edge, ink) = match (enabled, hot) {
-        (false, _) => (Color32::TRANSPARENT, LINE_100, INK_300),
-        (true, false) => (BG_300, LINE_CONTROL, INK_100),
-        (true, true) => (BG_400, LINE_CONTROL, INK_100),
-    };
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        RADIUS_SM,
-        fill,
-        Stroke::new(1.0, edge),
-        StrokeKind::Inside,
-    );
-    let galley = painter.layout_no_wrap(glyph.to_owned(), FontId::proportional(BODY), ink);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
-    focus_ring(ui, &response, rect, RADIUS_SM);
-    enabled && response.clicked()
-}
-
-/// `−` value `+`: `Some(up)` when a step is asked for.
-fn stepper(ui: &mut Ui, name: &str, value: &str, down: bool, up: bool) -> Option<bool> {
-    ui.horizontal(|ui| {
-        ui.set_min_height(HIT);
-        ui.spacing_mut().item_spacing.x = SPACE_1;
-        let lower = icon_button(ui, STEP_DOWN, &format!("{name} {STEP_DOWN}"), down);
-        ui.allocate_ui_with_layout(
-            vec2(VALUE_W, HIT),
-            Layout::centered_and_justified(Direction::LeftToRight),
-            |ui| text(ui, value, BODY, INK_100),
+    /// `‹` and `›` around a display, in the zones `down` and `up`, then the
+    /// unit. `can(up)`: the value can still go that way. `Some(up)` when a
+    /// step is asked for.
+    fn stepper(
+        &self,
+        [down, up]: [&str; 2],
+        name: &str,
+        unit: &str,
+        can: impl Fn(bool) -> bool,
+        display: impl FnOnce(),
+    ) -> Option<bool> {
+        let lower = self.arrow(
+            down,
+            "step_left",
+            &format!("{name} {STEP_DOWN}"),
+            can(false),
         );
-        let raise = icon_button(ui, STEP_UP, &format!("{name} {STEP_UP}"), up);
-        match (lower, raise) {
+        display();
+        let raise = self.arrow(up, "step_right", &format!("{name} {STEP_UP}"), can(true));
+        let at = raise.rect.right_center() + vec2(UNIT_GAP, MIDDLE);
+        self.paint_text(unit, UNIT, From::Left(at.x), at.y);
+        match (lower.clicked(), raise.clicked()) {
             (true, _) => Some(false),
             (_, true) => Some(true),
             _ => None,
         }
-    })
-    .inner
-}
+    }
 
-/// A segmented switch: each option with its text (shown in capitals). The
-/// selected one is raised to `bg-300` with an `ember-500` underline, so
-/// colour is not its only cue. `Some` when another option is clicked.
-fn segmented<T: Copy + PartialEq>(
-    ui: &mut Ui,
-    salt: &str,
-    options: &[(T, String)],
-    selected: T,
-) -> Option<T> {
-    const PAD: f32 = 2.0;
-    const GAP: f32 = 2.0;
-    let galleys: Vec<_> = options
-        .iter()
-        .map(|(value, label)| {
-            let color = if *value == selected { INK_100 } else { INK_200 };
-            let mut job = LayoutJob::default();
-            job.append(
-                &label.to_uppercase(),
-                0.0,
-                TextFormat {
-                    font_id: FontId::proportional(OPTION),
-                    extra_letter_spacing: 0.08 * OPTION,
-                    color,
-                    ..TextFormat::default()
-                },
-            );
-            ui.painter().layout_job(job)
-        })
-        .collect();
-    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + 2.0 * SPACE_3).collect();
-    let inner: f32 = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
-    let size = vec2(inner, OPTION_HEIGHT) + vec2(1.0 + PAD, 1.0 + PAD) * 2.0;
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(
-        rect,
-        RADIUS_SM,
-        BG_000,
-        Stroke::new(1.0, LINE_100),
-        StrokeKind::Inside,
-    );
+    // -------------------------------------------------------- calibration
 
-    let mut picked = None;
-    let mut x = rect.min.x + 1.0 + PAD;
-    for (((value, label), galley), width) in options.iter().zip(galleys).zip(widths) {
-        let r = Rect::from_min_size(pos2(x, rect.min.y + 1.0 + PAD), vec2(width, OPTION_HEIGHT));
-        x += width + GAP;
-        let on = *value == selected;
-        let response = ui.interact(
-            r,
-            ui.scope_id().with((salt, label.as_str())),
-            Sense::click(),
-        );
-        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, label));
-        let radius = RADIUS_SM - 1;
-        let painter = ui.painter();
-        if on {
-            painter.rect_filled(r, radius, BG_300);
-            let line = Rect::from_min_max(pos2(r.min.x, r.max.y - 2.0), r.max);
-            let bottom = CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: radius,
-                se: radius,
+    /// The title, then the calibration: its ladder, its display and its
+    /// wizard.
+    fn calibration(&self) -> Option<Action> {
+        let cal = self.panel.settings.cal_dbfs;
+        let lang = self.panel.lang;
+        self.text(self.tr(Text::Settings), TITLE, LABEL_X, TITLE_Y);
+        let calibration = self.tr(Text::Calibration);
+        self.text(calibration, HEADING, LABEL_X, CALIBRATION_Y);
+        self.text(self.tr(Text::PlayHard), HINT, LABEL_X, HINT_Y);
+        self.ladder(20.0 * self.scene.shared.in_peak.load().log10(), cal);
+
+        let wizard = Wizard::read(self.scene.shared);
+        let (shown, caption) = match wizard {
+            Wizard::Done(Some(measured)) => (measured, Text::MeasuredPeak),
+            _ => (cal, Text::CalibratedPeak),
+        };
+        let number = i18n::vfd_number(shown, 1);
+        let vfd = self.display(VFD_CAL, &number, &i18n::dbfs(shown, 1, lang));
+        let caption = self.tr(caption);
+        let below = From::Middle(vfd.center().x);
+        let rect = self.paint_text(caption, CAPTION, below, vfd.bottom() + 16.0);
+        self.name(rect, caption);
+
+        let mut action = None;
+        match wizard {
+            Wizard::Idle => {
+                if self.button("measure", self.tr(Text::Measure)) {
+                    action = Some(Action::Measure);
+                }
+            }
+            Wizard::Measuring(done) => self.progress(done),
+            Wizard::Done(suggest) => {
+                if let Some(v) = suggest {
+                    if self.button("measure", self.tr(Text::Apply)) {
+                        action = Some(Action::Apply(v));
+                    }
+                } else {
+                    let y = self.zone("measure").center().y - self.plate.at.y + MIDDLE;
+                    self.text(self.tr(Text::NoClearSignal), HINT, LABEL_X, y);
+                }
+                if self.button("cancel", self.tr(Text::Cancel)) {
+                    action = Some(Action::Cancel);
+                }
+            }
+        }
+        self.error(Row::Calibration, "measure");
+        action
+    }
+
+    /// The input's `peak` (dBFS) on the ladder, and the mark at the
+    /// calibration `cal`, on the same scale.
+    fn ladder(&self, peak: f32, cal: f32) {
+        let Scene {
+            painter, assets, ..
+        } = *self.scene;
+        let rect = self.zone("ladder");
+        let label = self.tr(Text::LiveInput);
+        let live = self.text(label, SMALL, LABEL_X, LADDER_LABEL_Y);
+        let (lo, hi) = LADDER_DB;
+        let meter = self.control("ladder", false, || WidgetInfo {
+            value: Some(f64::from(peak.clamp(lo, hi))),
+            ..WidgetInfo::labeled(Role::Meter, true, label)
+        });
+        debug_assert_eq!(meter.rect, rect);
+
+        let pitch = (rect.width() + SEGMENT_GAP) / SEGMENTS as f32;
+        for i in 0..lit_segments(peak) {
+            let sprite = match segment_zone(i) {
+                Zone::Green => "ladder_green",
+                Zone::Amber => "ladder_amber",
+                Zone::Red => "ladder_red",
             };
-            painter.rect_filled(line, bottom, EMBER_500);
-        } else if response.hovered() {
-            painter.rect_filled(r, radius, BG_200);
+            let x = rect.left() + pitch * i as f32 + (pitch - SEGMENT_GAP) / 2.0;
+            assets.paint_centred(painter, sprite, pos2(x, rect.center().y));
         }
-        painter.galley(r.center() - galley.size() / 2.0, galley, INK_200);
-        focus_ring(ui, &response, r, radius);
-        if response.clicked() && !on {
-            picked = Some(*value);
+        let x_of = |db: f32| rect.left() + rect.width() * (db - lo) / (hi - lo);
+        let scale_y = self.plate.at.y + SCALE_Y;
+        for db in SCALE_MARKS {
+            let x = x_of(f32::from(db));
+            self.paint_text(&i18n::scale_mark(db), SCALE, From::Middle(x), scale_y);
+        }
+
+        let mark = x_of(cal).round_to_pixels(painter.pixels_per_point());
+        assets.paint_centred(painter, "cal_marker", pos2(mark, rect.top() - MARK_ABOVE));
+        // Beside the mark, unless the ladder's own label is there.
+        let x = (mark + MARK_LABEL_GAP).max(live.right() + MARK_LABEL_GAP);
+        let x = x - self.plate.at.x;
+        self.text(self.tr(Text::Calibrated), MARK, x, LADDER_LABEL_Y);
+    }
+
+    /// The measure under way, `done` of it: its button, held in, counts the
+    /// seconds left over a bar.
+    fn progress(&self, done: f32) {
+        // The 0.01 forgives a share a hair under a whole second.
+        let left = (MEASURE_SECS * (1.0 - done) - 0.01).ceil().max(0.0) as u32;
+        let label = i18n::seconds_left(left, self.panel.lang);
+        let r = self.control("measure", false, || WidgetInfo {
+            value: Some(f64::from(done)),
+            ..WidgetInfo::labeled(Role::ProgressIndicator, true, &label)
+        });
+        self.sprite("latch_up", r.rect, PRESSED);
+        let c = r.rect.center();
+        self.paint_text(&label, ACT, From::Middle(c.x), c.y + MIDDLE);
+        if done > 0.0 {
+            let track = r.rect.shrink(1.0);
+            let min = pos2(track.left(), track.bottom() - 2.0);
+            let bar = Rect::from_min_size(min, vec2(track.width() * done, 2.0));
+            self.scene.painter.rect_filled(bar, 0.0, EMBER_500);
         }
     }
-    picked
-}
 
-/// The measure's progress: `ember-500` over a `bg-000` track, `done` of
-/// its width.
-fn progress(ui: &mut Ui, done: f32) {
-    let width = ui.available_width().min(LABEL_W * 2.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, PROGRESS_HEIGHT), Sense::hover());
-    response.widget_info(|| WidgetInfo {
-        value: Some(f64::from(done)),
-        ..WidgetInfo::new(Role::ProgressIndicator)
-    });
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        RADIUS_SM,
-        BG_000,
-        Stroke::new(1.0, LINE_CONTROL),
-        StrokeKind::Inside,
-    );
-    if done > 0.0 {
-        let fill = Rect::from_min_size(rect.min, vec2(rect.width() * done, rect.height()));
-        painter.rect_filled(fill, RADIUS_SM, EMBER_500);
-    }
-}
+    // --------------------------------------------------------------- rows
 
-/// The keyboard focus: a 2 px `ember-500` outline, 2 px out.
-fn focus_ring(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect.expand(2.0),
-            radius + 2,
-            Stroke::new(2.0, EMBER_500),
-            StrokeKind::Outside,
+    /// The rows under the engraved rule, then the host's line.
+    fn rows(&self) -> Option<Action> {
+        let lang = self.panel.lang;
+        let s = self.panel.settings;
+        let mut action = None;
+
+        self.label(Row::GuitarInput, self.tr(Text::GuitarInput), "input_left");
+        let choices = [
+            ("input_left", InputChannel::Left, Text::InputLeft),
+            ("input_right", InputChannel::Right, Text::InputRight),
+            ("input_sum", InputChannel::Sum, Text::InputSum),
+        ]
+        .map(|(zone, channel, text)| (zone, channel, self.tr(text).to_owned()));
+        if let Some(channel) = self.latches(&choices, s.input_channel) {
+            action = Some(Action::Input(channel));
+        }
+
+        let name = self.tr(Text::ReferenceA);
+        self.label(Row::ReferenceA, name, "a4_down");
+        let a4 = s.a4_hz;
+        let step = self.stepper(
+            ["a4_down", "a4_up"],
+            name,
+            i18n::HERTZ,
+            |up| step_a4(a4, up) != a4,
+            || {
+                let hz = a4_whole_hz(a4);
+                self.display(VFD_A4, &hz.to_string(), &i18n::hz(hz));
+            },
         );
+        if let Some(up) = step {
+            action = Some(Action::StepA4 { up });
+        }
+
+        let name = self.tr(Text::VuReference);
+        self.label(Row::VuReference, name, "vu_down");
+        let vu = s.vu_ref_dbfs;
+        let step = self.stepper(
+            ["vu_down", "vu_up"],
+            name,
+            i18n::DBFS,
+            |up| step_vu_ref(vu, up) != vu,
+            || {
+                let value = i18n::dbfs(vu.round(), 0, lang);
+                self.display(VFD_VU, &i18n::vfd_number(vu.round(), 0), &value);
+            },
+        );
+        if let Some(up) = step {
+            action = Some(Action::StepVuRef { up });
+        }
+
+        self.label(Row::WindowSize, self.tr(Text::WindowSize), "scale_75");
+        let choices = [
+            ("scale_75", UiScale::P75),
+            ("scale_100", UiScale::P100),
+            ("scale_125", UiScale::P125),
+            ("scale_150", UiScale::P150),
+        ]
+        .map(|(zone, scale)| (zone, scale, i18n::percent(scale.percent(), lang)));
+        if let Some(scale) = self.latches(&choices, s.ui_scale) {
+            action = Some(Action::Scale(scale));
+        }
+
+        self.label(Row::Language, i18n::LANGUAGE_ROW, "lang_fr");
+        let choices = [("lang_fr", Lang::Fr), ("lang_en", Lang::En)]
+            .map(|(zone, l)| (zone, l, l.name().to_owned()));
+        if let Some(lang) = self.latches(&choices, lang) {
+            action = Some(Action::Language(lang));
+        }
+
+        if let Some(host) = self.scene.shared.host() {
+            let line =
+                i18n::host_line(host.sample_rate, host.max_block, host.latency_samples, lang);
+            self.text(&line, CAPTION, LABEL_X, HOST_Y);
+        }
+        action
+    }
+
+    /// A row's label, level with its control in `zone`, and the save error
+    /// of its change, if any.
+    fn label(&self, row: Row, label: &str, zone: &str) {
+        let y = self.zone(zone).center().y - self.plate.at.y + MIDDLE;
+        self.text(label, LABEL, LABEL_X, y);
+        self.error(row, zone);
+    }
+
+    /// The save error, if it belongs to `row`, on one line under the
+    /// control in `zone`; whole under the pointer. One without a row shows
+    /// under the last.
+    fn error(&self, row: Row, zone: &str) {
+        let error = self.panel.error;
+        let Some(e) = error.filter(|e| e.row.unwrap_or(Row::Language) == row) else {
+            return;
+        };
+        let message = i18n::could_not_save(&e.message, self.panel.lang);
+        let mut job = LayoutJob::simple_singleline(message.clone(), font(ERROR), ERROR.2);
+        let x = self.plate.at.x + LABEL_X;
+        job.wrap = TextWrapping::truncate_at_width(TEXT_W);
+        let galley = self.scene.painter.layout_job(job);
+        let elided = galley.elided;
+        let y = self.zone(zone).bottom() + ERROR_BELOW;
+        let rect = self.paint_galley(galley, ERROR, From::Left(x), y);
+        let response = self.name(rect, &message);
+        if elided {
+            response.on_hover_text(message);
+        }
+    }
+}
+
+/// A raised button held in: darker.
+const PRESSED: Color32 = Color32::from_gray(180);
+
+/// How a button looks under the pointer's button: its tint, and how far
+/// its text goes down.
+fn pressed(response: &Response) -> (Color32, f32) {
+    if response.is_pointer_button_down_on() {
+        (PRESSED, 1.0)
+    } else {
+        (Color32::WHITE, 0.0)
     }
 }
 
@@ -535,18 +733,10 @@ mod tests {
             Color32::from_hex(t["value"]["stage"].as_str().unwrap()).unwrap()
         };
         for (name, color) in [
-            ("bg-000", BG_000),
-            ("bg-200", BG_200),
-            ("bg-300", BG_300),
-            ("bg-400", BG_400),
-            ("line-100", LINE_100),
-            ("line-control", LINE_CONTROL),
             ("ink-100", INK_100),
             ("ink-200", INK_200),
-            ("ink-300", INK_300),
             ("ember-500", EMBER_500),
             ("ember-300", EMBER_300),
-            ("on-ember", ON_EMBER),
             ("meter-clip", METER_CLIP),
         ] {
             assert_eq!(color, token(name), "{name}");

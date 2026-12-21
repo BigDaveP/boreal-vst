@@ -29,6 +29,7 @@ import gear
 import gear2
 import kit
 import installer_art
+import settings_art
 import tn1
 import window3
 from gear2 import DEFS
@@ -272,6 +273,15 @@ def shadow_image(ex, name, w, h, rx):
 
 # ---------- top bar ----------
 
+def vfd_entry(x, y, w, h, dot):
+    """The manifest's `vfd`: where the display gear2.vfd(x, y, w, h, text, dot) puts its dots."""
+    vfd = {k: (num(v) if isinstance(v, float) else [num(c) for c in v] if isinstance(v, list) else v)
+           for k, v in gear2.vfd_layout(x, y, w, h, dot).items()}
+    vfd['color'] = resolve(vfd['color'])
+    vfd['glow_blur'] = 1.6
+    return vfd
+
+
 def topbar(ex):
     with Capture(ex) as cap:
         body = window3.topbar(WIN_W, step3=True)
@@ -279,11 +289,7 @@ def topbar(ex):
     assert len(cap.knobs) == 1
     cap.knobs[0]['label'] = 'VOLUME'
     x, y, w, h, dot = window3.VFD
-    vfd = gear2.vfd_layout(x, y, w, h, dot)
-    vfd = {k: (num(v) if isinstance(v, float) else [num(c) for c in v] if isinstance(v, list) else v)
-           for k, v in vfd.items()}
-    vfd['color'] = resolve(vfd['color'])
-    vfd['glow_blur'] = 1.6
+    vfd = vfd_entry(x, y, w, h, dot)
     ex.region('vfd_glare', x + 3, y + 3, w - 6, math.ceil((h - 6) * 0.4), gear2.vfd(x, y, w, h, '', dot, parts='glare'))
     # 28 px squares around the icons. window3.icon_fork(x, y) is drawn from y-9 to y+11 (its centre is y+1,
     # hence -13); window3.icon_cog(x, y) is round about (x, y), radius 9 plus its stroke (hence -14).
@@ -427,11 +433,41 @@ def tn1_big(ex):
     ex.objects['tn1_big'] = obj
 
 
+# ---------- settings panel ----------
+
+def settings(ex):
+    """The settings panel (rule R43): the plate and its shadow, the sprites the interface places itself
+    (`sprites`), the controls' zones; and its three displays, objects of their own like the top bar's: the
+    dark window, the dots' layout and the glare over them."""
+    art = settings_art
+    ex.image('settings_panel', art.W, art.H, art.DEFS + art.panel())
+    pad = art.SHADOW_PAD
+    ex.image('settings_shadow', art.W + 2 * pad, art.H + 2 * pad, art.DEFS + art.shadow(),
+             view=(-pad, -pad, art.W + 2 * pad, art.H + 2 * pad))
+    for name, (w, h, body) in art.SPRITES.items():
+        ex.image(name, w, h, art.DEFS + body)
+    ex.objects['settings_panel'] = {'image': 'settings_panel', 'x': art.X, 'y': art.Y,
+                                    'shadow': {'image': 'settings_shadow', 'dx': -pad, 'dy': -pad},
+                                    'hits': art.hits(), 'sprites': list(art.SPRITES)}
+    for name, (x, y, w, h, dot) in art.VFDS.items():
+        frame, glare = f'settings_vfd_{w}', f'settings_vfd_{w}_glare'  # one image serves every display of a size
+        if frame not in ex.images:
+            # 1 px around the window, for its edge
+            ex.image(frame, w + 2, h + 2, gear2.vfd(1, 1, w, h, '', dot, parts='frame'))
+            ex.region(glare, 4, 4, w - 6, math.ceil((h - 6) * 0.4), gear2.vfd(1, 1, w, h, '', dot, parts='glare'))
+        ex.objects[f'settings_vfd_{name}'] = {
+            'image': frame, 'x': art.X + x - 1, 'y': art.Y + y - 1, 'vfd': vfd_entry(1, 1, w, h, dot),
+            'overlays': [{'image': glare, 'x': 4, 'y': 4}]}
+
+
 def fonts(out):
-    """Static instances for egui: Archivo Regular and Archivo Expanded Black."""
+    """Static instances for egui: Archivo Regular, the weights of the settings panel, and Archivo Expanded
+    Black."""
     d = os.path.join(out, 'fonts')
     os.makedirs(d, exist_ok=True)
-    for fname, wght, wdth in (('Archivo-Regular.ttf', 400, 100), ('Archivo-ExpandedBlack.ttf', 900, 125)):
+    for fname, wght, wdth in (('Archivo-Regular.ttf', 400, 100), ('Archivo-Medium.ttf', 500, 100),
+                              ('Archivo-SemiBold.ttf', 600, 100), ('Archivo-Bold.ttf', 700, 100),
+                              ('Archivo-ExpandedBlack.ttf', 900, 125)):
         static_font(wght, wdth).save(os.path.join(d, fname))
 
 
@@ -452,6 +488,7 @@ def main(out):
     stage(ex)
     rack(ex)
     tn1_big(ex)
+    settings(ex)
     fonts(out)
     installer(out)
     manifest = {'scales': SCALES, 'images': ex.images, 'filmstrips': ex.filmstrips, 'objects': ex.objects}

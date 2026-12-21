@@ -1,7 +1,7 @@
 //! Global user settings: defaults, bounds, atomic saving, language choice.
 
 use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
-use boreal_gui::settings::{UiScale, UserSettings};
+use boreal_gui::settings::{InputChannel, UiScale, UserSettings};
 use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -174,6 +174,7 @@ fn settings_roundtrip() {
             tuner_mode: 2,
             tuner_meter: Meter::Stream,
             tuner_output: TunerOutput::Bypass,
+            input_channel: InputChannel::Right,
         },
         UserSettings {
             cal_dbfs: -3.123_457,
@@ -184,6 +185,7 @@ fn settings_roundtrip() {
             tuner_mode: 10,
             tuner_meter: Meter::Cent,
             tuner_output: TunerOutput::Output,
+            input_channel: InputChannel::Left,
         },
         UserSettings {
             cal_dbfs: -40.0,
@@ -194,6 +196,7 @@ fn settings_roundtrip() {
             tuner_mode: 0,
             tuner_meter: Meter::Stream,
             tuner_output: TunerOutput::Bypass,
+            input_channel: InputChannel::Sum,
         },
     ];
     for s in cases {
@@ -216,6 +219,7 @@ fn settings_save_is_atomic() {
         tuner_mode: 4,
         tuner_meter: Meter::Stream,
         tuner_output: TunerOutput::Bypass,
+        input_channel: InputChannel::Sum,
     };
     let b = UserSettings {
         cal_dbfs: -9.0,
@@ -226,6 +230,7 @@ fn settings_save_is_atomic() {
         tuner_mode: 13,
         tuner_meter: Meter::Cent,
         tuner_output: TunerOutput::Output,
+        input_channel: InputChannel::Right,
     };
     a.save_to(&path).unwrap();
 
@@ -423,6 +428,47 @@ fn settings_tuner_output() {
         assert_eq!(s.tuner_output, TunerOutput::Output, "{text}");
         assert_eq!(s.cal_dbfs, -20.0, "the rest is kept: {text}");
         assert_eq!(s.tuner_meter, Meter::Stream, "the rest is kept: {text}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The guitar's input (rule R43): `left`, `right` or `sum`; anything else
+/// is the default, left, and keeps the rest of the file.
+#[test]
+fn settings_input_channel() {
+    let dir = temp_dir("input-channel");
+    let path = dir.join("settings.toml");
+
+    let d = UserSettings::default();
+    assert_eq!(d.input_channel, InputChannel::Left);
+    d.save_to(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("input_channel = \"left\"\n"), "{text}");
+
+    for (channel, code) in [
+        (InputChannel::Left, "left"),
+        (InputChannel::Right, "right"),
+        (InputChannel::Sum, "sum"),
+    ] {
+        let s = UserSettings {
+            input_channel: channel,
+            ..UserSettings::default()
+        };
+        s.save_to(&path).unwrap();
+        assert_eq!(UserSettings::load_from(&path), s);
+        let read = load_text(&dir, &format!("input_channel = \"{code}\"\n"));
+        assert_eq!(read.input_channel, channel);
+    }
+
+    for text in [
+        "input_channel = \"x\"\ncal_dbfs = -20\ntuner_output = \"bypass\"\n",
+        "input_channel = \"RIGHT\"\ncal_dbfs = -20\ntuner_output = \"bypass\"\n",
+    ] {
+        let s = load_text(&dir, text);
+        assert_eq!(s.input_channel, InputChannel::Left, "{text}");
+        assert_eq!(s.cal_dbfs, -20.0, "the rest is kept: {text}");
+        assert_eq!(s.tuner_output, TunerOutput::Bypass, "{text}");
     }
 
     let _ = std::fs::remove_dir_all(&dir);

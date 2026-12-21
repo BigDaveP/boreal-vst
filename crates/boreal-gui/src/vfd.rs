@@ -3,7 +3,9 @@
 //! lit dots with their glow.
 
 use crate::assets::Vfd;
-use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, pos2, vec2};
+use egui::{
+    Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, TextureHandle, Vec2, pos2, vec2,
+};
 
 /// Dots per character, down and across.
 pub const ROWS: usize = 7;
@@ -214,13 +216,48 @@ fn erf(x: f32) -> f32 {
     if x < 0.0 { -y } else { y }
 }
 
+/// Dots narrower than this many pixels are antialiased ([`cover`]): snapped
+/// to whole pixels, as egui does, some rows would touch and a `1` read `i`.
+const SNAPPED_DOT_PX: f32 = 2.0;
+
+/// `dot` in `mesh`, each pixel it touches filled by the share it covers.
+fn cover(mesh: &mut Mesh, dot: Rect, color: Color32, ppp: f32) {
+    let (min, max) = (dot.min.to_vec2() * ppp, dot.max.to_vec2() * ppp);
+    // Along one axis: the pixels from `a` to `b`, and the share of each.
+    let span = |a: f32, b: f32| {
+        let pixels = a.floor() as i32..b.ceil() as i32;
+        pixels.map(move |p| (p as f32, b.min(p as f32 + 1.0) - a.max(p as f32)))
+    };
+    for (y, sy) in span(min.y, max.y) {
+        for (x, sx) in span(min.x, max.x) {
+            let pixel = Rect::from_min_size(pos2(x, y) / ppp, Vec2::splat(1.0 / ppp));
+            mesh.add_colored_rect(pixel, color.gamma_multiply(sx * sy));
+        }
+    }
+}
+
 /// Draws `text` on the display laid out by `vfd`, whose object has its top
 /// left corner at `at`: unlit dots faint, lit dots with `glow` under them.
 pub fn draw(painter: &Painter, at: Pos2, vfd: &Vfd, glow: Option<&TextureHandle>, text: &str) {
     let pitch = vfd.dot + vfd.gap;
     let origin = at + vec2(vfd.origin[0], vfd.origin[1]);
     let dim = vfd.color.gamma_multiply(vfd.dim);
+    let ppp = painter.pixels_per_point();
+    let fill = |dots: &[Rect], color: Color32| {
+        if vfd.dot * ppp >= SNAPPED_DOT_PX {
+            for &dot in dots {
+                painter.rect_filled(dot, 0.0, color);
+            }
+        } else {
+            let mut mesh = Mesh::default();
+            for &dot in dots {
+                cover(&mut mesh, dot, color, ppp);
+            }
+            painter.add(Shape::mesh(mesh));
+        }
+    };
     let mut lit = Vec::with_capacity(lit_dots(text));
+    let mut unlit = Vec::new();
     for (i, rows) in glyphs(text).enumerate() {
         for (r, bits) in rows.iter().enumerate() {
             for c in 0..COLS {
@@ -229,11 +266,12 @@ pub fn draw(painter: &Painter, at: Pos2, vfd: &Vfd, glow: Option<&TextureHandle>
                 if bits >> (COLS - 1 - c) & 1 == 1 {
                     lit.push(dot);
                 } else {
-                    painter.rect_filled(dot, 0.0, dim);
+                    unlit.push(dot);
                 }
             }
         }
     }
+    fill(&unlit, dim);
     if let Some(glow) = glow {
         let side = glow_side(vfd);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -242,9 +280,7 @@ pub fn draw(painter: &Painter, at: Pos2, vfd: &Vfd, glow: Option<&TextureHandle>
             painter.image(glow.id(), rect, uv, Color32::WHITE);
         }
     }
-    for dot in lit {
-        painter.rect_filled(dot, 0.0, vfd.color);
-    }
+    fill(&lit, vfd.color);
 }
 
 #[cfg(test)]
@@ -261,6 +297,27 @@ mod tests {
         ] {
             assert!((erf(x) - want).abs() < 1e-6, "erf({x})");
             assert!((erf(-x) + want).abs() < 1e-6, "erf(-{x})");
+        }
+    }
+
+    /// A small dot between pixels: the shares of its pixels add up to its
+    /// area, and the pixels are whole.
+    #[test]
+    fn small_dots_are_antialiased() {
+        for ppp in [0.75, 1.0] {
+            let dot = Rect::from_min_size(pos2(10.3, 20.9), Vec2::splat(1.5));
+            let mut mesh = Mesh::default();
+            cover(&mut mesh, dot, Color32::WHITE, ppp);
+            let mut area = 0.0;
+            for corners in mesh.vertices.chunks(4) {
+                area += f32::from(corners[0].color.a()) / 255.0;
+                for v in corners {
+                    let px = v.pos.to_vec2() * ppp;
+                    assert!((px - px.round()).length() < 1e-3, "{px:?}");
+                }
+            }
+            let want = (1.5 * ppp).powi(2);
+            assert!((area - want).abs() < 0.03, "{area} at {ppp}, not {want}");
         }
     }
 

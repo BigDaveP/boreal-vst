@@ -1,4 +1,4 @@
-use boreal_dsp::meter::RmsMeter;
+use boreal_dsp::meter::{PeakMeter, RmsMeter};
 use boreal_dsp::testkit::*;
 
 #[global_allocator]
@@ -111,4 +111,44 @@ fn meter_reset_prepare_and_bad_input() {
     m.push(&[1.0; 4800]);
     m.prepare(44_100.0);
     assert_eq!(m.rms(), 0.0);
+}
+
+/// The peak meter jumps to a louder sample and falls 20 dB in a second, the
+/// same whatever the rate and the blocks.
+#[test]
+fn peak_meter_jumps_and_falls() {
+    for sr in RATES {
+        for block in [1, 64, 4096] {
+            let mut m = PeakMeter::new(sr);
+            assert_eq!(m.peak(), 0.0);
+            m.push(&[0.1, -0.5, 0.2]);
+            assert!((db(m.peak()) + 6.02).abs() < 0.01, "sr {sr}");
+            for c in silence((0.5 * sr) as usize).chunks(block) {
+                m.push(c);
+            }
+            let fallen = db(m.peak());
+            assert!(
+                (fallen + 16.02).abs() < 0.1,
+                "sr {sr}, blocks of {block}: {fallen} dB"
+            );
+        }
+    }
+}
+
+#[test]
+fn peak_meter_bad_input_and_silence() {
+    let mut m = PeakMeter::new(48_000.0);
+    // Not a number, or infinite: silence. Over full scale: full scale, so
+    // the meter comes down at once when the input does.
+    m.push(&[f32::NAN, f32::INFINITY, f32::NEG_INFINITY]);
+    assert_eq!(m.peak(), 0.0);
+    m.push(&[8.0]);
+    assert_eq!(m.peak(), 1.0);
+    // A long silence ends at exactly zero, never at a denormal.
+    let quiet = silence(48_000 * 10);
+    run_no_alloc(|| m.push(&quiet));
+    assert_eq!(m.peak(), 0.0);
+    m.push(&[0.5]);
+    m.reset();
+    assert_eq!(m.peak(), 0.0);
 }

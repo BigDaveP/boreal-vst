@@ -50,8 +50,18 @@ pub enum Text {
     Settings,
     /// The language, in a single language.
     Language,
-    /// The settings panel's rows.
+    /// The settings panel's calibration: its title, its ladder and mark,
+    /// and what its display shows.
     Calibration,
+    LiveInput,
+    Calibrated,
+    CalibratedPeak,
+    MeasuredPeak,
+    /// The settings panel's rows.
+    GuitarInput,
+    InputLeft,
+    InputRight,
+    InputSum,
     ReferenceA,
     VuReference,
     WindowSize,
@@ -71,6 +81,14 @@ impl Text {
         Text::Settings,
         Text::Language,
         Text::Calibration,
+        Text::LiveInput,
+        Text::Calibrated,
+        Text::CalibratedPeak,
+        Text::MeasuredPeak,
+        Text::GuitarInput,
+        Text::InputLeft,
+        Text::InputRight,
+        Text::InputSum,
         Text::ReferenceA,
         Text::VuReference,
         Text::WindowSize,
@@ -87,9 +105,14 @@ impl Text {
 /// interface language, so that a player who cannot read it finds it.
 pub const LANGUAGE_ROW: &str = "Langue / Language";
 
-/// The steppers' buttons (reference A, 0 VU): a true minus sign.
+/// The steppers' buttons (reference A, 0 VU), as assistive technology names
+/// them after their row: a true minus sign.
 pub const STEP_DOWN: &str = "\u{2212}";
 pub const STEP_UP: &str = "+";
+
+/// The units beside the steppers' displays.
+pub const HERTZ: &str = "Hz";
+pub const DBFS: &str = "dBFS";
 
 /// What the top bar's display shows until presets exist (rule R32): the
 /// name of the initial patch, as hardware shows it, the same in both
@@ -101,6 +124,43 @@ pub const VFD_INIT: &str = "INIT";
 /// languages.
 pub fn vfd_a4(hz: u32) -> String {
     format!("A4 {hz}HZ")
+}
+
+/// A number on a display, which has a plain hyphen for its minus sign and
+/// a dot in every language: `-12.0`. Never `-0`.
+pub fn vfd_number(v: f32, decimals: usize) -> String {
+    number(v, decimals, Lang::En).replace('\u{2212}', "-")
+}
+
+/// A level of the ladder's scale: `−12`.
+pub fn scale_mark(db: i8) -> String {
+    number(f32::from(db), 0, Lang::En)
+}
+
+/// The measure's button while it runs: the whole seconds left.
+pub fn seconds_left(s: u32, lang: Lang) -> String {
+    match lang {
+        Lang::Fr => format!("Encore {s} s"),
+        Lang::En => format!("{s} s left"),
+    }
+}
+
+/// What the host set, and Boréal's latency:
+/// `48 kHz · bloc 64 (1,3 ms) · latence Boréal 0,4 ms`.
+pub fn host_line(sample_rate: f32, block: u32, latency: u32, lang: Lang) -> String {
+    let ms = |samples: u32| number(samples as f32 * 1000.0 / sample_rate, 1, lang);
+    // To 10 Hz, without trailing zeros: 48, 44.1, 22.05.
+    let khz = (f64::from(sample_rate) / 10.0).round() / 100.0;
+    let (block_ms, latency_ms) = (ms(block), ms(latency));
+    match lang {
+        Lang::Fr => {
+            let khz = khz.to_string().replace('.', ",");
+            format!("{khz} kHz · bloc {block} ({block_ms} ms) · latence Boréal {latency_ms} ms")
+        }
+        Lang::En => {
+            format!("{khz} kHz · block {block} ({block_ms} ms) · Boréal latency {latency_ms} ms")
+        }
+    }
 }
 
 /// A save error: `CouldNotSave` then the system's message.
@@ -127,12 +187,12 @@ fn number(v: f32, decimals: usize, lang: Lang) -> String {
 
 /// A level: `−12,0 dBFS` in French, `−12.0 dBFS` in English.
 pub fn dbfs(v: f32, decimals: usize, lang: Lang) -> String {
-    format!("{} dBFS", number(v, decimals, lang))
+    format!("{} {DBFS}", number(v, decimals, lang))
 }
 
 /// A frequency in whole hertz: `440 Hz`.
 pub fn hz(v: u32) -> String {
-    format!("{v} Hz")
+    format!("{v} {HERTZ}")
 }
 
 /// A percentage: `125 %` in French (no-break space), `125%` in English.
@@ -152,17 +212,34 @@ pub fn tr(t: Text, lang: Lang) -> &'static str {
         (Text::Settings, En) => "Settings",
         (Text::Language, Fr) => "Langue",
         (Text::Language, En) => "Language",
-        (Text::Calibration, Fr) => "Calibration",
-        (Text::Calibration, En) => "Calibration",
+        (Text::Calibration, Fr) => "Calibration de l’entrée",
+        (Text::Calibration, En) => "Input calibration",
+        (Text::LiveInput, Fr) => "Entrée en direct",
+        (Text::LiveInput, En) => "Live input",
+        (Text::Calibrated, Fr) => "calibrée",
+        (Text::Calibrated, En) => "calibrated",
+        (Text::CalibratedPeak, Fr) => "Crête calibrée, dBFS",
+        (Text::CalibratedPeak, En) => "Calibrated peak, dBFS",
+        (Text::MeasuredPeak, Fr) => "Crête mesurée, dBFS",
+        (Text::MeasuredPeak, En) => "Measured peak, dBFS",
+        (Text::GuitarInput, Fr) => "Entrée guitare",
+        (Text::GuitarInput, En) => "Guitar input",
+        (Text::InputLeft, Fr) => "Gauche",
+        (Text::InputLeft, En) => "Left",
+        (Text::InputRight, Fr) => "Droite",
+        (Text::InputRight, En) => "Right",
+        (Text::InputSum, Fr) => "Somme",
+        (Text::InputSum, En) => "Sum",
         (Text::ReferenceA, Fr) => "La de référence",
         (Text::ReferenceA, En) => "Reference A",
-        (Text::VuReference, Fr | En) => "0 VU",
+        (Text::VuReference, Fr) => "0 VU correspond à",
+        (Text::VuReference, En) => "0 VU equals",
         (Text::WindowSize, Fr) => "Taille de la fenêtre",
         (Text::WindowSize, En) => "Window size",
         (Text::Measure, Fr) => "Mesurer 5 s",
         (Text::Measure, En) => "Measure 5 s",
-        (Text::PlayHard, Fr) => "Joue fort pendant 5 secondes",
-        (Text::PlayHard, En) => "Play hard for 5 seconds",
+        (Text::PlayHard, Fr) => "Joue ton passage le plus fort pendant la mesure.",
+        (Text::PlayHard, En) => "Play your loudest passage during the measurement.",
         (Text::Apply, Fr) => "Appliquer",
         (Text::Apply, En) => "Apply",
         (Text::Cancel, Fr) => "Annuler",
@@ -233,6 +310,14 @@ mod tests {
         assert_eq!(dbfs(-0.0, 0, Lang::En), "0 dBFS");
         assert_eq!(dbfs(0.0, 1, Lang::En), "0.0 dBFS");
         assert_eq!(hz(441), "441 Hz");
+        // The displays: a hyphen and a dot.
+        assert_eq!(vfd_number(-12.0, 1), "-12.0");
+        assert_eq!(vfd_number(-0.04, 1), "0.0");
+        assert_eq!(vfd_number(-18.0, 0), "-18");
+        assert_eq!(scale_mark(-48), "\u{2212}48");
+        assert_eq!(scale_mark(0), "0");
+        assert_eq!(seconds_left(3, Lang::Fr), "Encore 3 s");
+        assert_eq!(seconds_left(3, Lang::En), "3 s left");
         assert_eq!(percent(75, Lang::Fr), "75\u{a0}%");
         assert_eq!(percent(150, Lang::En), "150%");
         assert_eq!(

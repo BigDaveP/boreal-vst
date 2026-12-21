@@ -1,5 +1,6 @@
-//! Level meter for the VU needles: the RMS (one-pole average of the squared
-//! signal, 300 ms time constant), never the peak.
+//! Level meters: the RMS for the VU needles (one-pole average of the squared
+//! signal, 300 ms time constant), never the peak; and the peak for the
+//! settings panel's input ladder.
 
 /// Time constant of the average of the squared signal.
 pub const RMS_TIME_CONSTANT_S: f32 = 0.3;
@@ -66,5 +67,52 @@ impl RmsMeter {
 impl Default for RmsMeter {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// How fast the peak meter falls once the signal is quieter.
+pub const PEAK_FALL_DB_PER_S: f32 = 20.0;
+/// Below this (-120 dB) the falling peak is flushed to zero.
+const PEAK_FLUSH: f32 = 1e-6;
+
+/// Peak meter: up at once, down at [`PEAK_FALL_DB_PER_S`]. `push` on the
+/// audio thread, `peak` anywhere after.
+#[derive(Clone, Copy, Debug)]
+pub struct PeakMeter {
+    /// Gain of the fall over one sample.
+    fall: f32,
+    peak: f32,
+}
+
+impl PeakMeter {
+    pub fn new(sr: f32) -> Self {
+        let per_sample = -f64::from(PEAK_FALL_DB_PER_S) / f64::from(sr.max(1.0));
+        Self {
+            fall: 10f64.powf(per_sample / 20.0) as f32,
+            peak: 0.0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.peak = 0.0;
+    }
+
+    /// Audio thread: takes `x` in (no allocation). Non-finite samples count
+    /// as silence, and nothing reads above full scale.
+    pub fn push(&mut self, x: &[f32]) {
+        let mut peak = self.peak;
+        for &v in x {
+            let v = if v.is_finite() { v.abs().min(1.0) } else { 0.0 };
+            peak = v.max(peak * self.fall);
+            if peak < PEAK_FLUSH {
+                peak = 0.0;
+            }
+        }
+        self.peak = peak;
+    }
+
+    /// Current peak, linear, 0..1.
+    pub fn peak(&self) -> f32 {
+        self.peak
     }
 }

@@ -6,6 +6,7 @@
 //! suggestion, so an `Acquire` load on the interface side sees the values
 //! that go with the state; and [`Shared::cal_request`] (see there).
 
+use crate::settings::InputChannel;
 use boreal_dsp::calibration::{CalibrationMeter, REFERENCE_PEAK_DBFS};
 use boreal_dsp::tuner::Reading;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
@@ -33,12 +34,30 @@ pub const CAL_IDLE: u8 = 0;
 pub const CAL_MEASURING: u8 = 1;
 pub const CAL_DONE: u8 = 2;
 
+/// What the host set the plugin up with, and the plugin's own latency.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Host {
+    pub sample_rate: f32,
+    pub max_block: u32,
+    pub latency_samples: u32,
+}
+
 #[derive(Debug)]
 pub struct Shared {
     /// RMS levels, linear, published every block by the audio thread:
     /// input after calibration, output after the volume and the mute.
     pub in_rms: AtomicF32,
     pub out_rms: AtomicF32,
+    /// The guitar's peak, linear, *before* calibration, falling 20 dB/s;
+    /// published with the levels.
+    pub in_peak: AtomicF32,
+    /// The input the guitar is on, an index in [`InputChannel::ALL`]. The
+    /// interface sets it from the settings ([`Shared::set_input_channel`]).
+    input_channel: AtomicU8,
+    /// See [`Host`]; a rate of 0.0 before the host has set the plugin up.
+    sample_rate: AtomicF32,
+    max_block: AtomicU32,
+    latency_samples: AtomicU32,
     /// The tuner is open (and the output muted, unless `tuner_bypass`). Not
     /// saved (rule R30).
     pub tuner_open: AtomicBool,
@@ -72,6 +91,11 @@ impl Shared {
         Self {
             in_rms: AtomicF32::new(0.0),
             out_rms: AtomicF32::new(0.0),
+            in_peak: AtomicF32::new(0.0),
+            input_channel: AtomicU8::new(InputChannel::Left as u8),
+            sample_rate: AtomicF32::new(0.0),
+            max_block: AtomicU32::new(0),
+            latency_samples: AtomicU32::new(0),
             tuner_open: AtomicBool::new(false),
             tuner_bypass: AtomicBool::new(false),
             tuner_hz: AtomicF32::new(0.0),
@@ -81,6 +105,34 @@ impl Shared {
             cal_progress: AtomicF32::new(0.0),
             cal_suggest: AtomicF32::new(f32::NAN),
         }
+    }
+
+    /// The input the guitar is on, read every block by the audio thread.
+    pub fn input_channel(&self) -> InputChannel {
+        let index = usize::from(self.input_channel.load(Ordering::Relaxed));
+        InputChannel::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn set_input_channel(&self, channel: InputChannel) {
+        self.input_channel.store(channel as u8, Ordering::Relaxed);
+    }
+
+    /// Off the audio thread, when the host sets the plugin up.
+    pub fn publish_host(&self, sample_rate: f32, max_block: u32, latency_samples: u32) {
+        self.max_block.store(max_block, Ordering::Relaxed);
+        self.latency_samples
+            .store(latency_samples, Ordering::Relaxed);
+        self.sample_rate.store(sample_rate);
+    }
+
+    /// What the host set, `None` before it has.
+    pub fn host(&self) -> Option<Host> {
+        let sample_rate = self.sample_rate.load();
+        (sample_rate > 0.0).then(|| Host {
+            sample_rate,
+            max_block: self.max_block.load(Ordering::Relaxed),
+            latency_samples: self.latency_samples.load(Ordering::Relaxed),
+        })
     }
 
     /// Audio thread, every block, with the input *before* calibration.
@@ -105,11 +157,12 @@ impl Shared {
         }
     }
 
-    /// Audio thread, after every block: the RMS levels and the tuner's
-    /// pitch (0 without a reading).
-    pub fn publish(&self, (in_rms, out_rms): (f32, f32), tuner: Option<Reading>) {
+    /// Audio thread, after every block: the RMS levels, the guitar's peak
+    /// and the tuner's pitch (0 without a reading).
+    pub fn publish(&self, (in_rms, out_rms): (f32, f32), in_peak: f32, tuner: Option<Reading>) {
         self.in_rms.store(in_rms);
         self.out_rms.store(out_rms);
+        self.in_peak.store(in_peak);
         let hz = tuner
             .map(|r| r.freq_hz)
             .filter(|f| f.is_finite() && *f > 0.0)

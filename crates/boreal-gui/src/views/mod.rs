@@ -13,6 +13,7 @@ use crate::assets::{Assets, Object};
 use crate::bridge::Bridge;
 use crate::shared::Shared;
 use crate::tuner_logic::{Press, TunerOutput};
+use crate::vfd;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
 use egui::{CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
@@ -34,8 +35,15 @@ pub const OBJECTS: &[&str] = &[
     "vu_out",
 ];
 
-/// Objects drawn over the scene when they are open: the TN-1 in full.
-pub const VIEWS: &[&str] = &[tuner::OBJECT];
+/// Objects drawn over the scene when they are open: the TN-1 in full, and
+/// the settings panel with its displays.
+pub const VIEWS: &[&str] = &[
+    tuner::OBJECT,
+    settings::OBJECT,
+    settings::VFD_CAL,
+    settings::VFD_A4,
+    settings::VFD_VU,
+];
 
 /// Objects drawn in place of one of [`OBJECTS`]: the cables with the
 /// TN-1's cable in BYPASS, for `floor_cables`.
@@ -365,6 +373,14 @@ impl Placed<'_> {
         painter.line_segment([pivot, tip], Stroke::new(n.width, n.color));
     }
 
+    /// `text` on the object's dot-matrix display, if it has one.
+    pub fn display(&self, text: &str) {
+        if let Some(layout) = &self.object.vfd {
+            let glow = self.scene.assets.vfd_glow(layout);
+            vfd::draw(self.scene.painter, self.at, layout, glow, text);
+        }
+    }
+
     /// The images laid over the live content.
     pub fn overlays(&self) {
         for overlay in &self.object.overlays {
@@ -457,7 +473,11 @@ mod tests {
         assert!(!OBJECTS.contains(&tuner::OBJECT), "drawn only when open");
         assert!(OBJECTS.contains(&floor::CABLES));
         assert!(!OBJECTS.contains(&floor::CABLES_BYPASS), "drawn instead");
-        assert_eq!(all_objects().count(), OBJECTS.len() + 2);
+        assert!(!OBJECTS.contains(&settings::OBJECT), "drawn only when open");
+        assert_eq!(
+            all_objects().count(),
+            OBJECTS.len() + VIEWS.len() + ALTERNATES.len()
+        );
         assert_eq!(floor::cables_layer(false), floor::CABLES);
         assert_eq!(floor::cables_layer(true), floor::CABLES_BYPASS);
     }
