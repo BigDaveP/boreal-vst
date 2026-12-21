@@ -102,9 +102,14 @@ jobs:
           [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
           "$exe" validate target/bundled/Boreal.clap
 
+      # The cache key and the build use this one commit: the build checks it
+      # out, so a push to the SDK between the two steps cannot mismatch them.
       - name: Resolve VST3 SDK commit
         id: vst3sdk
-        run: echo "sha=$(git ls-remote https://github.com/steinbergmedia/vst3sdk HEAD | cut -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          sha=$(git ls-remote https://github.com/steinbergmedia/vst3sdk HEAD | cut -f1)
+          [ -n "$sha" ] || { echo "::error::could not resolve the VST3 SDK HEAD"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Cache VST3 validator
         id: validator-cache
@@ -115,10 +120,16 @@ jobs:
 
       - name: Build VST3 validator
         if: steps.validator-cache.outputs.cache-hit != 'true'
+        env:
+          VST3SDK_SHA: ${{ steps.vst3sdk.outputs.sha }}
         run: |
-          git clone --recursive --depth 1 https://github.com/steinbergmedia/vst3sdk "$RUNNER_TEMP/vst3sdk"
+          git init -q "$RUNNER_TEMP/vst3sdk"
           cd "$RUNNER_TEMP/vst3sdk"
-          git rev-parse HEAD
+          git remote add origin https://github.com/steinbergmedia/vst3sdk
+          git fetch --depth 1 origin "$VST3SDK_SHA"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive
+          [ "$(git rev-parse HEAD)" = "$VST3SDK_SHA" ] || { echo "::error::checked out $(git rev-parse HEAD), expected $VST3SDK_SHA"; exit 1; }
           cmake -B build \
             -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF \
             -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
@@ -136,3 +147,33 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: target/bundled/*
+
+      # Renders and CPU bench: Windows only, the author's platform.
+      - name: Render DI files
+        if: runner.os == 'Windows'
+        run: cargo run -p boreal-render --release -- render-all --out renders
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: boreal-renders
+          path: renders/
+          if-no-files-found: error
+
+      # Spec §7: the chain must run in real time at 32 samples (cpu_ratio < 1).
+      # The 25 % budget is for the full Dual chain and gates from stage 6.
+      - name: CPU bench
+        if: runner.os == 'Windows'
+        run: |
+          bench() { cargo run -q -p boreal-render --release -- bench --block "$1" --seconds 20 | tr -d '\r'; }
+          out64=$(bench 64)
+          out32=$(bench 32)
+          printf '%s\n%s\n' "$out64" "$out32"
+          {
+            echo "### CPU (boreal-render bench, metal.toml, 48 kHz)"
+            echo '```'
+            echo "$out64"
+            echo "$out32"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          bash .github/scripts/cpu-gate.sh 32 <<< "$out32"
