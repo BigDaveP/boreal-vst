@@ -36,7 +36,8 @@
 | R33 | FORGE gagne un petit knob chromé **RES** (Resonance) et un mini-interrupteur **EQ** (EQ graphique on/off) sur son panneau ; les six grands knobs montrent le canal choisi. | Ces deux paramètres existent sans place sur la façade. | Redessiner deux éléments. |
 | R34 | Accordeur de l'étape 3 : note, octave, lampes bémol/dièse, aiguille ±50 ¢, écart imprimé. Le choix d'accordage et les points des cordes arrivent à l'étape 4. | Garder l'étape centrée sur la fenêtre et les contrôles. | Ajouter une liste d'accordages. |
 | R35 | Les PNG générés sont versionnés ; la CI Linux les régénère et échoue s'ils diffèrent. | Ni Python ni police à installer pour compiler le plugin. | Le dépôt grossit d'environ 15 Mo. |
-| R37 | Installeur Windows **Inno Setup 6** (assistant en français et en anglais, langue choisie au premier écran), construit en CI à chaque push : installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP`, écrit la langue, avec désinstalleur. Non signé (avertissement SmartScreen expliqué dans le README). | Demande de l'auteur ; Inno Setup est libre et sait faire un assistant bilingue. | Changer d'outil d'installation. |
+| R37 | Installeur Windows **Inno Setup 6** (assistant en français et en anglais, langue choisie au premier écran), construit en CI à chaque push : installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP`, écrit la langue, avec désinstalleur. Les installeurs des versions publiées (tags `v*`) sont **signés par SignPath Foundation** (R38) ; ceux de chaque push restent non signés. | Demande de l'auteur ; Inno Setup est libre et sait faire un assistant bilingue. | Changer d'outil d'installation. |
+| R38 | Signature du code par **SignPath Foundation** (gratuit pour l'open source ; éditeur affiché : « SignPath Foundation »). La CI prépare tout et ne signe que si les secrets existent ; l'auteur fait la demande à SignPath (MFA GitHub, formulaire), approuve chaque signature, et publie d'abord une version non signée (condition de SignPath : projet déjà publié). | Choix de l'auteur : l'avertissement SmartScreen doit disparaître. Le certificat de la fondation a déjà sa réputation. | SignPath peut refuser un projet trop jeune : on garde alors l'installeur non signé et on réessaie plus tard. |
 | R36 | Les réglages globaux (`UserSettings`) passent dans `boreal-gui` (le plugin les réexporte) et gagnent `a4_hz`, `vu_ref_dbfs`, `ui_scale`, `language`. | L'interface les lit et les écrit ; `boreal-gui` ne peut pas dépendre de `boreal-plugin`. | Déplacer un fichier. |
 
 ## Review Focus
@@ -430,9 +431,17 @@ pub struct Shared {
   5. `/COMPONENTS=vst3` → seul le VST3 est installé.
   Publier l'installeur comme artefact.
 
-- [ ] **Step 3 : Lancer la CI** (push) et vérifier le job Windows. Expected : installeur produit, les deux installations silencieuses passent.
+- [ ] **Step 3 : Signature (R38).** Workflow `release.yml`, déclenché par un tag `v*`, sur runners hébergés par GitHub uniquement (exigence de SignPath) :
+  1. construire les plugins et l'installeur comme en CI ;
+  2. `actions/upload-artifact` de l'installeur, puis `signpath/github-action-submit-signing-request@v3` avec `api-token: ${{ secrets.SIGNPATH_API_TOKEN }}`, `organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}`, `project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}`, `signing-policy-slug: release-signing`, `github-artifact-id` = sortie de l'étape d'envoi, `wait-for-completion: true`, `output-artifact-directory: signed` ;
+  3. vérifier la signature (`Get-AuthenticodeSignature` → `Valid`), puis joindre l'installeur signé à la release GitHub (brouillon, publiée à la main par l'auteur) ;
+  4. si `SIGNPATH_API_TOKEN` est absent, sauter les étapes 2–3 et joindre l'installeur non signé avec un avertissement dans le journal (le workflow reste vert).
+  Les champs de version de l'installeur (`VersionInfoProductName`, `VersionInfoProductVersion`) sont remplis : SignPath les exige. `.github/SIGNPATH.md` décrit pour l'auteur les étapes à faire de son côté (MFA GitHub, demande sur signpath.org/apply, connecteur GitHub, politique `release-signing`, secret et variables à créer).
+  Fichiers ajoutés : `.github/workflows/release.yml`, `.github/SIGNPATH.md`.
 
-- [ ] **Step 4 : Commit** `git commit -m "Bilingual Windows installer (Inno Setup) built and tested in CI"`
+- [ ] **Step 4 : Lancer la CI** (push) et vérifier le job Windows. Expected : installeur produit, les installations silencieuses passent ; `release.yml` validé par `actionlint` (sans tag, il ne se déclenche pas).
+
+- [ ] **Step 5 : Commit** `git commit -m "Bilingual Windows installer (Inno Setup), signed releases through SignPath"`
 
 ### Task 11 : Vérification dans un vrai hôte, documentation
 
@@ -442,8 +451,8 @@ pub struct Shared {
 - [ ] **Step 1 : Contrôle dans un hôte Linux.** Lancer `clap-validator` et le validateur VST3 sur les paquets ; ouvrir l'interface une fois avec un hôte CLAP minimal sous Xvfb si disponible (sinon, le noter dans le rapport). Expected : validateurs sans échec.
 
 - [ ] **Step 2 : Documentation.**
-  - `README.md` : section « Installation » (télécharger l'installeur depuis les artefacts ou la version publiée, avertissement SmartScreen de Windows pour un installeur non signé : « Informations complémentaires » puis « Exécuter quand même »), section « Interface » (ce qu'on voit, raccourci `T`, Maj pour le réglage fin, double-clic, réglages et calibration), et note : les images sont générées par `cargo xtask art`.
-  - Document des décisions : règles R30 à R37 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
+  - `README.md` : section « Installation » (télécharger l'installeur depuis les artefacts ou la version publiée, les versions publiées sont signées ; les installeurs de développement tirés de la CI ne le sont pas et Windows les signale : « Informations complémentaires » puis « Exécuter quand même »), section **« Politique de signature du code / Code signing policy »** exigée par SignPath (rôles : BigDaveP auteur, relecteur et approbateur ; déclaration de confidentialité : le plugin ne transmet aucune donnée et ne se connecte à rien ; mention exacte : « Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) »), section « Interface » (ce qu'on voit, raccourci `T`, Maj pour le réglage fin, double-clic, réglages et calibration), et note : les images sont générées par `cargo xtask art`.
+  - Document des décisions : règles R30 à R38 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
   - `ASSETS.md` : Archivo (OFL), sources et sha256.
 
 - [ ] **Step 3 : Vérifier la CI** sur les trois systèmes après le push : tests, validateurs, job `art --check`, captures Linux. Expected : vert partout.
