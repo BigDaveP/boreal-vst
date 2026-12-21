@@ -31,4 +31,4 @@ Tant que ce n'est pas fait, `release.yml` reste vert : il joint l'installeur **n
 
 - Seuls les exécuteurs hébergés par GitHub sont acceptés par SignPath : ne mets pas `runs-on` sur une machine à toi dans `release.yml`.
 - Si le jeton expire ou est retiré, `release.yml` n'échoue pas : il retombe sur l'installeur non signé, avec l'avertissement « Installer not signed » dans le journal. Regarde-le avant de publier.
-- Les installeurs construits à chaque push (`ci.yml`) ne sont jamais signés.
+- Les installeurs construits par la CI (`ci.yml`) ne sont jamais signés.

@@ -1,8 +1,11 @@
-# Boréal, étapes 1 et 2 : décisions prises en route et points reportés
+# Boréal, étapes 1 à 3 : décisions prises en route et points reportés
 
-Ce document garde la trace des choix faits pendant la construction de la branche `feat/fondations` (plan `docs/superpowers/plans/2026-12-21-boreal-fondations-premier-son.md`), là où le plan ou la spec ne tranchaient pas. Chaque décision dit ce qu'elle coûte si elle était mauvaise.
+Ce document garde la trace des choix faits pendant la construction, là où le plan ou la spec ne tranchaient pas. Chaque décision dit ce qu'elle coûte si elle était mauvaise.
 
-## Décisions
+- Étapes 1 et 2 : branche `feat/fondations`, plan `docs/superpowers/plans/2026-12-21-boreal-fondations-premier-son.md` (R1 à R29).
+- Étape 3 : branche `feat/interface`, plan `docs/superpowers/plans/2026-12-21-boreal-interface-de-base.md` (R30 à R44, puis les décisions à lettre prises pendant les travaux).
+
+## Décisions des étapes 1 et 2
 
 | # | Décision | Pourquoi | Si c'était une erreur |
 |---|---|---|---|
@@ -36,25 +39,86 @@ Ce document garde la trace des choix faits pendant la construction de la branche
 | R28 | Clippy en CI vérifie aussi les tests (`--all-targets`). | Même vérification qu'en local. | Aucun. |
 | R29 | Corrections de la revue finale : README de l'accordeur et nom « Tuner (mute) », fichier d'IR renommé, bytecode Python retiré, précision d'EMBER en f64, politique de licences, notes du README. Non corrigés : les lignes co-auteur de l'historique, les crêtes au-dessus de 0 dBFS à GAIN 10 / MASTER 10, l'écart de niveau entre canaux. | Le reste n'est pas bloquant pour ce jalon. | Voir les points reportés. |
 
+## Décisions de l'étape 3
+
+| # | Décision | Pourquoi | Si c'était une erreur |
+|---|---|---|---|
+| R30 | `tuner_on` n'est plus un paramètre. L'accordeur s'ouvre par l'interface et son état vit dans un atomique non enregistré. | Un projet enregistré pendant l'accordage rouvrait muet. | Un projet de l'étape 2 qui automatisait `tuner_on` perd cette piste. |
+| R31 | Interface en français et en anglais. Ordre : le choix fait dans les réglages, sinon celui de l'installeur Windows (`C:\ProgramData\Boreal\install.toml`), sinon le français si le système est en français, sinon l'anglais. Les noms de paramètres vus par l'hôte restent en anglais. | Demande de l'auteur ; le projet est public. | Rien : les deux langues existent. |
+| R32 | La barre du haut ne montre que ce qui marche : icône, plaque, VFD, diapason, VU, volume, réglages. A/B, ‹ › et looper arrivent avec leur fonction. | Pas de bouton mort. | Rien à défaire. |
+| R33 | FORGE gagne un petit bouton **RES** et un interrupteur **EQ** ; les six grands boutons montrent le canal choisi. | Ces paramètres existaient sans place sur la façade. | Redessiner deux éléments. |
+| R34 | L'accordeur est la pédale **TN-1**, toujours en tête du pédalier et hors des huit emplacements. Un clic, le diapason ou `T` l'ouvre en grand. 14 modes, affichage CENT ou STREAM. Il remplace l'aiguille prévue d'abord. | Choix de l'auteur, sur le modèle d'un vrai accordeur de pédalier. | Refaire la vue de l'accordeur. |
+| R35 | Les PNG générés sont versionnés ; la CI Linux les régénère et échoue s'ils diffèrent. | Ni Python ni police à installer pour compiler. | Le dépôt grossit. |
+| R36 | `UserSettings` vit dans `boreal-gui` (le plugin le réexporte) et porte aussi `a4_hz`, `vu_ref_dbfs`, `ui_scale` et `language`. | L'interface les lit et les écrit ; elle ne peut pas dépendre du plugin. | Déplacer un fichier. |
+| R37 | Installeur Windows **Inno Setup 6**, en français et en anglais, construit par la CI : VST3 et CLAP dans les dossiers communs, langue écrite, désinstalleur. | Demande de l'auteur ; outil libre et bilingue. | Changer d'outil. |
+| R38 | Signature par **SignPath Foundation** pour les tags `v*` seulement. La CI ne signe que si le secret existe. L'auteur fait la demande, approuve chaque signature et publie d'abord une version non signée. | L'avertissement de Windows doit disparaître ; gratuit pour un projet libre. | Refus possible : on garde l'installeur non signé et on réessaie plus tard. |
+| R39 | Un seul **kit de pédales** (`tools/art/kit.py`) et des familles de boîtiers communes. | Même qualité pour toutes les pédales. | Redessiner une famille. |
+| R40 | Le La de référence est une seule valeur (432 à 446 Hz). La TN-1 en montre le dernier chiffre, le VFD de la barre du haut la valeur entière pendant 1,5 s. | Un chiffre seul ne distingue pas 432 de 442. | Rien de plus que le texte du VFD. |
+| R41 | Le mode et l'affichage de la TN-1 sont enregistrés dans `UserSettings` ; une valeur inconnue donne le défaut (chromatique ♭0, CENT). | Un accordeur garde son mode. | Deux champs à retirer. |
+| R42 | TN-1 fidèle à la pédale de référence : prises **OUTPUT** (coupée pendant l'accordage) et **BYPASS** (toujours audible), guitare 7 cordes, basse 6 cordes, balayage de justesse, haute luminosité (STREAM/CENT tenu 2 s). Pas d'autre affichage que CENT et STREAM. | L'auteur la veut la plus fidèle possible, et veut pouvoir jouer pendant l'accordage. | Retirer la prise BYPASS. |
+| R43 | Le panneau de réglages suit le standard **« Atelier »** : acier brossé, libellés en casse de phrase, nombres en VFD, un seul bouton à verrou, la calibration comme seule zone en couleur. Tout futur écran de réglages le suit. Le panneau gagne l'**entrée guitare** et la **ligne de l'hôte**. | Choix de l'auteur entre trois maquettes. | Revenir au premier panneau. |
+| R44 | **Vérification locale d'abord** : `fmt`, `clippy`, tests, `art --check`, `actionlint` et la suite Windows sous Wine avant chaque push. La CI ne tourne que sur les PR, sur `main` et à la demande. | Demande de l'auteur (minutes de CI). | Ce que Wine ne reproduit pas n'est vu qu'à la CI. |
+
+Décisions à lettre prises pendant les travaux, encore utiles à connaître :
+
+| # | Décision | Pourquoi | Si c'était une erreur |
+|---|---|---|---|
+| R-m | Le titre de la fenêtre, « Boréal », reste écrit en dur dans `lib.rs`. C'est la seule exception à la règle « aucune chaîne affichée hors de `i18n.rs` ». | C'est le nom du produit, le même dans les deux langues. | Le déplacer dans `i18n.rs`. |
+| R-t | Pas de push sans l'accord de l'auteur ; ce qui ne se teste que sous Windows est listé pour la CI. | Un push publie sur un dépôt public. | L'installeur est vérifié plus tard. |
+| R-u | L'en-tête du plan de l'étape 3 attribue ce document à la tâche 10 : c'est une faute de frappe, c'est la tâche 11. | La tâche 11 le demande explicitement. | Aucun. |
+| R-v | Licence confirmée par l'auteur : **GPL-3.0-or-later**. L'installeur l'affiche. | Les liaisons VST3 de nice-plug imposent la GPLv3. | Aucun. |
+| R-w | La sortie BYPASS est une vraie deuxième prise, pas un interrupteur MUTE/THRU ; les autres vues (aiguille, chiffres) sont abandonnées. | Fidélité à la pédale de référence (R42). | Redessiner la façade de la TN-1. |
+| R-x | La maquette « Atelier » est le standard de tous les écrans de réglages (R43). Le tampon ASIO n'y est pas réglable : il appartient à l'hôte. | Ni VST3 ni CLAP ne permettent de le changer. | Une tâche de plus. |
+| R-y | Règle R44, demandée en cours d'étape. | Voir R44. | Voir R44. |
+| R-z | Une **application autonome** (ASIO) entre dans la v1. La spec §1 disait le contraire. Elle aura sa propre spec, après cette étape. | Demande de l'auteur. | Une étape de plus. |
+| R-aa | Logiciels visés élargis : REAPER, FL Studio, Cubase, Studio One, Bitwig, Cakewalk, puis OBS, Pro Tools (AAX), Logic et GarageBand (AU). Ordre : hôtes VST3 et CLAP, application autonome, AAX, AU. | Demande de l'auteur. | Seul l'ordre change. |
+| (sans lettre) | `ChainSettings::tuner_thru` dans `boreal-dsp` sépare l'analyse de la coupure du son. | Un seul drapeau faisait les deux : en BYPASS, l'accordeur aurait cessé de lire. | Un champ à retirer. |
+| (sans lettre) | La haute luminosité revient à la normale au chargement du plugin, pas à la réouverture de la fenêtre. | C'est l'équivalent de la mise sous tension de la vraie pédale. | Une ligne. |
+
+## Vérification dans un vrai hôte (étape 3)
+
+REAPER 7.86, en VST3 et en CLAP : la version Linux, et la version Windows sous Wine. L'interface s'ouvre à la bonne taille, les boutons tournent, l'accordeur lit la note, la calibration s'applique, et ouvrir puis fermer la fenêtre pendant la lecture ne casse rien. Trois défauts trouvés, **à corriger** :
+
+- fermer la fenêtre avec la TN-1 ouverte (prise OUTPUT) laisse la sortie coupée : `nice-plug-egui` 0.6.0 déclare `editor_closed` mais ne l'appelle jamais ;
+- sous Linux (et sans doute macOS), changer la taille de la fenêtre agrandit le contenu mais pas la fenêtre, jusqu'à la réouverture : baseview ignore la demande quand la fenêtre est déclarée non redimensionnable. Windows n'est pas touché ;
+- la bulle de valeur d'un bouton se met en colonne dès que le texte s'élargit pendant le geste (« 5.12 » puis « 5.20 »).
+
 ## Points reportés
 
-À faire **à l'étape 3** (interface, assistant de calibration, affichage de l'accordeur) :
-- publier la lecture de l'accordeur vers l'interface sans verrou ; la ramener à A4 borné ; ignorer les lectures invalides (`nearest_note` sur f ≤ 0) ;
-- l'assistant de calibration écrit dans un fichier temporaire puis renomme (aujourd'hui `save_to` écrit en place) ;
-- tests de `CalibrationMeter` : branche −60 dBFS, arrondi à 0,5 dB, bloc à cheval sur 5 s ;
-- `tuner_on` est enregistré avec le projet : un projet sauvegardé pendant l'accordage rouvre muet ;
-- un accord donne une lecture stable sur E1 : prévoir un filtre de polyphonie pour l'affichage ;
-- le commentaire « SM57-style » dans `tools/art/gear.py` est à reformuler.
+Faits **à l'étape 3** :
+- [x] lecture de l'accordeur publiée vers l'interface sans verrou, La borné, lectures invalides ignorées ;
+- [x] la calibration écrit dans un fichier temporaire puis renomme ;
+- [x] tests de `CalibrationMeter` : silence, arrondi à 0,5 dB, bloc à cheval sur 5 s ;
+- [x] `tuner_on` n'est plus enregistré avec le projet (R30) ;
+- [x] un accord n'affiche plus de note ;
+- [x] commentaire de `tools/art/gear.py` reformulé sans nom de micro.
+
+**Prochaine étape**, avec sa propre spec :
+- application autonome avec ASIO (R-z) : pilote, périphérique, entrée, fréquence et tampon dans un panneau « Atelier ».
+
+**Autres logiciels** (R-aa) :
+- OBS charge le VST3 à partir de la version 33.1, encore en bêta en décembre 2026 : l'affichage de l'interface y reste à vérifier ;
+- AAX : lire la licence dans le SDK avant de commencer ; la signature demande un compte et une clé matérielle ;
+- AU : compilable sur la CI macOS, mais il faut un Mac pour valider à l'oreille ;
+- vérifier Ableton Live, SoundCraft et les autres hôtes de la liste sur un vrai Windows.
+
+À faire **à l'étape 4** (reste du pédalier) :
+- accordages nommés et points de cordes dans l'accordeur.
 
 À faire **à l'étape 5** (IR de l'utilisateur, mode Dual) :
 - refuser les en-têtes WAV dont la fréquence sort de 8–768 kHz (**bloquant** avant de charger des IR de l'utilisateur) ;
 - tests : pas de pré-délai après rééchantillonnage, WAV 24 bits stéréo et 32 bits entiers, IR de l'utilisateur conservée après un changement de fréquence ;
-- décaler la phase du second convolueur en Dual pour que leurs paquets ne tombent pas sur le même bloc.
+- décaler la phase du second convolueur en Dual pour que leurs paquets ne tombent pas sur le même bloc ;
+- ampli B et boîte SPLIT dans la fenêtre.
 
 À faire **avant l'étape 6** (budget CPU bloquant) :
 - mesurer le CPU avec des boutons automatisés (un essai a montré +43 % pour FORGE automatisé en continu) ;
 - bloquer la CI sur un percentile élevé des blocs (R26) ;
 - coefficients de l'égaliseur graphique recalculés à chaque échantillon suréchantillonné pendant une rampe.
+
+À faire **à l'étape 7** (WARP, HOWL) :
+- CLAMP contre le souffle : il ferme dans les silences, mais la queue des notes le tient ouvert et le souffle s'entend dans les sons très saturés. À revoir : réglages par défaut, câblage à quatre câbles, expandeur ;
+- redessiner ANVIL, WARP, HOWL et SPLIT avec le kit (R39) dans la maquette, ainsi que les aperçus du design system : la carte « Pedal » dessine encore les anciennes CLAMP et EMBER (`previews3.py`), et la carte « Tuner » montre l'ancienne aiguille et n'a pas de générateur dans le dépôt.
 
 Sans échéance (tests à renforcer, documentation, confort) :
 - **testkit** : `should_panic` sans `expected` ; pas de test de calibration absolue de `magnitude_db_at` ; `aliasing_db` panique sur une entrée vide et n'a pas de sens sous ~12 cases ; `aliasing_probe_hz` retombe en silence ; `assert_no_click` dépend de la phase ;
@@ -78,4 +142,37 @@ Sans échéance (tests à renforcer, documentation, confort) :
   - le décodage WAV et le rééchantillonnage sont dupliqués de `cab/ir.rs` ;
   - E4 en clean passe le seuil RMS de −40 dBFS par 0,03 dB ;
 - **CI** : le validateur VST3 est construit depuis le `HEAD` du SDK et les actions sont épinglées par étiquette, pas par sha ;
-- **README** : pas de note pour Gatekeeper sur macOS.
+- **README** : pas de note pour Gatekeeper sur macOS ;
+- **accordeur (analyse)** :
+  - une vérification de l'accord dans `tuner_rejects_noise_and_silence` ne teste plus rien ;
+  - pas de test d'une corde très grave à fondamentale faible dans le bruit de secteur ;
+  - la documentation de `nearest_note` ne dit pas que le La est borné ;
+- **images et kit** :
+  - `pytest` n'est ni dans `requirements.txt` ni dans la CI ;
+  - des positions sont écrites à deux endroits (jacks de `window3`, zones cliquables, zone de prise des boutons, échelle d'entrée du panneau) ;
+  - paramètre mort `kit_pedals(rest=False)` ; ombres de la TN-1 et de CLAMP identiques en double ;
+  - un caractère absent de la police, ou une espace dans un texte en arc, fait planter le script ;
+  - la lueur du VFD est écrite en dur dans `gear.py` ;
+  - `vfd_font.json` peut s'écarter de `gear2.FONT` sans que rien ne le signale ;
+  - la clé de cache des filmstrips du kit ignore l'échelle de la face ; mesure des textes dupliquée entre `kit.py` et `textpath.py` ;
+  - noms peu cohérents (`jewel`, `led`), image `chan_lamp_off` prise au premier appel ; l'export vide son dossier de sortie sans prévenir ;
+  - anneaux de graduation de FORGE à 1,8 px l'un de l'autre (à juger à l'œil) ;
+- **interface, dessin** : pas de marge d'un demi-texel entre les images d'un filmstrip ; pas de mipmaps à 75 % ; textures décodées deux fois à l'ouverture sur un écran haute densité ;
+- **interface, gestes** : un glisser commencé pendant un geste de molette ne fait rien ; le dépassement au-delà de 0 ou 1 est perdu ; pas de test de la molette en butée, d'un glisser qui traverse un autre bouton ni du volume de sortie ;
+- **interface, tests** : le chemin « animations réduites » n'est testé qu'en partie ; pas de test que PITCH en butée n'écrit pas le fichier ; pas de capture du panneau à 75 % et 125 % ; les couleurs de l'échelle d'entrée ne sont pas vérifiées ; le code de liaison avec l'hôte (`BorealApp`) n'a pas de test ;
+- **interface, code** : `app.rs` est long ; l'accordeur et les réglages s'importent l'un l'autre ; clé de texte `Language` et champ `ScaleRequest::size` inutilisés ; `install_file()` rend un chemin vide au lieu d'un `Option` ; l'énumération privée `From` masque celle de Rust ; correspondance des prises de la TN-1 écrite deux fois ;
+- **réglages** :
+  - deux instances du plugin écrasent mutuellement leurs réglages, et partagent le même fichier temporaire ;
+  - changer d'entrée guitare pendant ou après une mesure garde la mesure de l'ancienne entrée ;
+  - le changement d'entrée est une coupure nette, qui peut cliquer ;
+  - pas d'annulation pendant la mesure : si l'hôte ne traite pas le son, elle reste à 0 % ;
+  - `ui_scale` écrit avec une décimale fait rejeter tout le fichier ;
+  - sans dossier de configuration, rien n'est enregistré et rien ne le dit ;
+  - une erreur d'enregistrement ne se voit pas quand la TN-1 est ouverte, et le message du système reste en anglais ;
+  - espace insécable manquante dans « Impossible d'enregistrer : » ; « calibrée » touche « Entrée en direct » près de −40 dBFS ;
+  - le dossier n'est pas synchronisé après le renommage ; un refus de Windows peut bloquer l'interface environ 200 ms ; deux tests laissent un dossier temporaire ;
+  - la ligne de l'hôte montre le bloc maximal annoncé, qui peut dépasser les blocs reçus ;
+  - un refus de changer de taille par l'hôte n'est pas géré (aucun hôte testé n'en a refusé) ;
+- **journal** : le plugin est compilé sans journal ; si la fenêtre ne peut pas s'ouvrir (OpenGL absent), elle reste vide et rien ne dit pourquoi ;
+- **« réduire les animations »** : lu sous Windows seulement ; à faire sur macOS ;
+- **installeur** : l'échec d'écriture de `install.toml` n'est que dans le journal ; la taille des images de l'assistant n'est pas comparée à leur nom ; petite image posée sur du blanc ; la page de licence française montre la GPL en anglais ; expression de version dupliquée entre `ci.yml` et `release.yml` ; Inno Setup non épinglé si la CI doit l'installer.
