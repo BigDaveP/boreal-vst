@@ -149,7 +149,7 @@ impl Default for BorealParams {
         let d = ChainSettings::default();
         Self {
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
-            tuner_on: BoolParam::new("Tuner", d.tuner_on),
+            tuner_on: BoolParam::new("Tuner (mute)", d.tuner_on),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
             forge_a: ForgeParams::new(&d.forge),
@@ -336,6 +336,14 @@ mod tests {
     fn params_defaults_match_settings() {
         let p = BorealParams::default();
         assert_eq!(p.chain_settings(-12.0), ChainSettings::default());
+    }
+
+    /// Until the step-3 display, the tuner switch only mutes the output:
+    /// its name says so. The identifier stays `tuner_on`.
+    #[test]
+    fn tuner_display_name_says_mute() {
+        let p = BorealParams::default();
+        assert_eq!(p.tuner_on.name(), "Tuner (mute)");
     }
 
     /// The identifiers, in full: they are final.
