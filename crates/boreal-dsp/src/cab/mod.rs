@@ -13,7 +13,7 @@ use crate::util::{Smoother, db_to_gain};
 
 /// The default cabinet IR, embedded in the binary.
 const DEFAULT_IR_WAV: &[u8] =
-    include_bytes!("../../../../assets/ir/4x12-v30/4x12-v30-dyn57-even.wav");
+    include_bytes!("../../../../assets/ir/4x12-v30/4x12-v30-dyn-even.wav");
 
 /// LEVEL range, in dB.
 pub const LEVEL_MIN_DB: f32 = -24.0;

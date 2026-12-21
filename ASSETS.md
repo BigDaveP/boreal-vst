@@ -2,14 +2,14 @@
 
 Every file under `assets/` is listed here, with its source, author, licence,
 required attribution, the date the licence was checked on the author's own
-page, and every transformation applied. Only CC0, CC BY or CC BY-SA files
-(or files we made) go into this repository. No cabinet IR here is synthetic.
+page, and every transformation applied. Only CC0 or CC BY files (or files
+we made) go into this repository. No cabinet IR here is synthetic.
 
 ## Cabinet IRs (`assets/ir/`)
 
 | File | Source (title as published) | Author | Licence | Attribution required | Checked | Transformations |
 |---|---|---|---|---|---|---|
-| `assets/ir/4x12-v30/4x12-v30-dyn57-even.wav` | <https://freesound.org/people/jesterdyne/sounds/616702/>, "Cabinet IR BG412S Even V30 SM57" | jesterdyne | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | None (CC0). Credited as a courtesy: "Cabinet IR by jesterdyne (Freesound), CC0 1.0". | 2026-12-21 | None. The original file was downloaded by the project's author from Freesound (login required) and committed unmodified: 48 kHz, 24-bit PCM, mono, 57 420 frames, 172 304 bytes, sha256 `6b05c813831d967c983be2632021ddeca38209625b4083c4709c3636c627008e`. Renamed only. At run time `Ir::prepared` cuts it to 170 ms and normalises it; the file itself is not changed. |
+| `assets/ir/4x12-v30/4x12-v30-dyn-even.wav` | <https://freesound.org/people/jesterdyne/sounds/616702/>, "Cabinet IR BG412S Even V30 SM57" | jesterdyne | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | None (CC0). Credited as a courtesy: "Cabinet IR by jesterdyne (Freesound), CC0 1.0". | 2026-12-21 | None. The original file was downloaded by the project's author from Freesound (login required) and committed unmodified: 48 kHz, 24-bit PCM, mono, 57 420 frames, 172 304 bytes, sha256 `6b05c813831d967c983be2632021ddeca38209625b4083c4709c3636c627008e`. Renamed only. At run time `Ir::prepared` cuts it to 170 ms and normalises it; the file itself is not changed. |
 
 What the author's page says about the source: a real closed 4x12 cabinet
 fitted with two V30 speakers, captured with a dynamic mic. This IR is
