@@ -81,6 +81,27 @@ fn clamp_no_chatter() {
     }
 }
 
+fn max_step(x: &[f32], from: usize, to: usize) -> f32 {
+    (from..to)
+        .map(|n| (x[n] - x[n - 1]).abs())
+        .fold(0.0, f32::max)
+}
+
+/// True if no step of `y` over `from..to` exceeds 1.1x the largest step of
+/// the ungated reference `x` over the same window.
+fn click_free(y: &[f32], x: &[f32], from: usize, to: usize) -> bool {
+    max_step(y, from, to) <= 1.1 * max_step(x, from, to)
+}
+
+fn drop_signal(sr: f32, cut: usize) -> Vec<f32> {
+    (0..(0.8 * sr) as usize)
+        .map(|n| {
+            let db = if n < cut { -20.0 } else { -50.0 };
+            10f32.powf(db / 20.0) * (2.0 * std::f32::consts::PI * 110.0 * n as f32 / sr).sin()
+        })
+        .collect()
+}
+
 #[test]
 fn clamp_no_click() {
     for sr in RATES {
@@ -91,18 +112,45 @@ fn clamp_no_click() {
         // -20 dBFS sine drops (off a zero crossing) to -50 dBFS, below the
         // threshold: signal keeps flowing while the gate closes.
         let cut = (0.3 * sr) as usize + (sr / 110.0 / 8.0) as usize;
-        let x: Vec<f32> = (0..(0.8 * sr) as usize)
-            .map(|n| {
-                let db = if n < cut { -20.0 } else { -50.0 };
-                10f32.powf(db / 20.0) * (2.0 * std::f32::consts::PI * 110.0 * n as f32 / sr).sin()
-            })
-            .collect();
-        let mut c = make(sr, s);
+        let x = drop_signal(sr, cut);
         assert!(x[cut].abs() > 0.001 && x[cut - 1].abs() > 0.001);
-        let y = process_in_blocks(&mut c, &x, 64);
-        assert!(!c.is_open(), "sr {sr}: gate did not close");
-        // The input's own level step sits at `cut`; the window starts just after it.
-        assert_no_click(&y, cut + 1, sr);
+        let mut c = make(sr, s);
+        let mut y = x.clone();
+        let mut closed_at = None;
+        for n in 0..y.len() {
+            c.process(&mut y[n..=n]);
+            if n >= cut && closed_at.is_none() && !c.is_open() {
+                closed_at = Some(n);
+            }
+        }
+        // Window: from just after the input's own level step (at `cut`) to
+        // 120 ms later, covering the closure and the 60 ms release ramp.
+        let from = cut + 1;
+        let to = cut + (0.120 * sr) as usize;
+        let closed_at = closed_at.expect("gate did not close");
+        assert!(
+            (from..to - (0.060 * sr) as usize).contains(&closed_at),
+            "sr {sr}: closure at {closed_at}, window {from}..{to}"
+        );
+        assert!(click_free(&y, &x, from, to), "sr {sr}: click while closing");
+    }
+}
+
+#[test]
+fn clamp_click_check_negative_control() {
+    // The same -50 dBFS signal muted by a hard 1 -> 0 gain step must be caught.
+    for sr in RATES {
+        let cut = (0.3 * sr) as usize + (sr / 110.0 / 8.0) as usize;
+        let x = drop_signal(sr, cut);
+        let mut at = cut + (0.025 * sr) as usize;
+        while x[at].abs() < 0.002 {
+            at += 1;
+        }
+        let mut y = x.clone();
+        y[at..].iter_mut().for_each(|v| *v = 0.0);
+        let to = cut + (0.120 * sr) as usize;
+        assert!(!click_free(&y, &x, cut + 1, to), "sr {sr}: mute not caught");
+        assert!(click_free(&x, &x, cut + 1, to));
     }
 }
 
