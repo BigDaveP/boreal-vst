@@ -1,0 +1,8 @@
+# Files that must keep LF line endings on every checkout (Git for Windows
+# defaults to core.autocrlf=true): bash rejects CRLF scripts.
+*.sh   text eol=lf
+*.yml  text eol=lf
+*.toml text eol=lf
+
+# Audio assets: never convert.
+*.wav  binary
