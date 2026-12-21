@@ -1,35 +1,34 @@
-//! Boréal plugin shell (CLAP + VST3).
+//! Boréal plugin shell (CLAP + VST3): relays the parameters and the user
+//! settings to the DSP [`Chain`].
 
+pub mod params;
+pub mod settings;
+
+use boreal_dsp::chain::Chain;
 use nice_plug::prelude::*;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-/// Plugin parameters. Identifiers are final: never rename an `#[id]`.
-#[derive(Params)]
-pub struct BorealParams {
-    #[id = "out_volume"]
-    pub out_volume: FloatParam,
-}
+pub use params::BorealParams;
+pub use settings::UserSettings;
 
 pub struct Boreal {
     params: Arc<BorealParams>,
+    /// Global settings (calibration), read once off the audio thread;
+    /// never part of the preset state.
+    user: UserSettings,
+    chain: Chain,
+    /// Copy of the guitar (input channel 0), which the chain writes over.
+    input: Vec<f32>,
 }
 
 impl Default for Boreal {
     fn default() -> Self {
         Self {
-            params: Arc::new(BorealParams {
-                out_volume: FloatParam::new(
-                    "Output Volume",
-                    0.0,
-                    FloatRange::Linear {
-                        min: -60.0,
-                        max: 12.0,
-                    },
-                )
-                .with_unit(" dB")
-                .with_smoother(SmoothingStyle::Linear(20.0)),
-            }),
+            params: Arc::new(BorealParams::default()),
+            user: UserSettings::load(),
+            chain: Chain::new(),
+            input: Vec::new(),
         }
     }
 }
@@ -62,19 +61,51 @@ impl Plugin for Boreal {
         self.params.clone()
     }
 
+    fn activate(
+        &mut self,
+        _audio_io_layout: &AudioIOLayout,
+        buffer_config: &BufferConfig,
+        context: &mut impl ActivateContext<Self>,
+    ) -> bool {
+        let max_block = (buffer_config.max_buffer_size as usize).max(1);
+        // Settings first: `prepare` then starts from them without a ramp.
+        self.chain
+            .set(&self.params.chain_settings(self.user.cal_dbfs));
+        self.chain.prepare(buffer_config.sample_rate, max_block);
+        self.input = vec![0.0; max_block];
+        context.set_latency_samples(self.chain.latency() as u32);
+        true
+    }
+
+    fn reset(&mut self) {
+        self.chain.reset();
+    }
+
     fn process(
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        for mut frame in buffer.iter_samples() {
-            let gain = util::db_to_gain_fast(self.params.out_volume.smoothed.next());
-            // The guitar is read from input channel 0 and copied to every output channel.
-            let guitar = *frame.get_mut(0).unwrap() * gain;
-            for sample in frame {
-                *sample = guitar;
-            }
+        self.chain
+            .set(&self.params.chain_settings(self.user.cal_dbfs));
+        let n = buffer.samples();
+        let channels = buffer.as_slice();
+        let Some((left, rest)) = channels.split_first_mut() else {
+            return ProcessStatus::Normal;
+        };
+        let Some(right) = rest.first_mut() else {
+            return ProcessStatus::Normal; // every layout has two outputs
+        };
+        // The guitar is read from input channel 0; the same signal goes to L and R.
+        let mut start = 0;
+        while start < n && !self.input.is_empty() {
+            let end = (start + self.input.len()).min(n);
+            let input = &mut self.input[..end - start];
+            input.copy_from_slice(&left[start..end]);
+            self.chain
+                .process(input, &mut left[start..end], &mut right[start..end]);
+            start = end;
         }
         ProcessStatus::Normal
     }

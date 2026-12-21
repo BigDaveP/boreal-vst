@@ -3,6 +3,7 @@
 pub mod amp;
 pub mod cab;
 pub mod calibration;
+pub mod chain;
 pub mod clamp;
 pub mod ember;
 pub mod oversample;
