@@ -355,6 +355,12 @@ impl TunerPanel {
         self.meter = MeterState::default();
     }
 
+    /// Forgets everything, the button timers included: they count on the
+    /// window's clock, which starts again at 0 in each new window.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
     /// A MODE click at `now`: the mode's LED shows alone for a second.
     pub fn show_mode(&mut self, now: f64) {
         self.mode_until = Some(now + MODE_SHOWN_S);

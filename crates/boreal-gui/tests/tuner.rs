@@ -8,6 +8,7 @@ use boreal_gui::settings::UserSettings;
 use boreal_gui::tuner_logic::{
     Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerReading, read,
 };
+use boreal_gui::views::tuner::SHADE;
 use boreal_gui::{BorealApp, BorealUi, Shared};
 use egui::{Key, Pos2, Shape, pos2, vec2};
 use egui_kittest::Harness;
@@ -310,17 +311,23 @@ fn rig_with(name: &str, settings: UserSettings) -> Rig {
     let path = settings_file(name);
     let boreal = BorealUi::new(Box::new(bridge.clone()), shared.clone(), settings)
         .with_settings_path(path.clone());
-    let mut h = Harness::builder()
-        .with_size(vec2(1200.0, 870.0))
-        .with_step_dt(DT)
-        .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
-    h.run_steps(2);
+    let h = window(boreal);
     Rig {
         h,
         bridge,
         shared,
         path,
     }
+}
+
+/// A window on `boreal`, two frames in. Each window's clock starts at 0.
+fn window(boreal: BorealUi) -> Harness<'static, BorealUi> {
+    let mut h = Harness::builder()
+        .with_size(vec2(1200.0, 870.0))
+        .with_step_dt(DT)
+        .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
+    h.run_steps(2);
+    h
 }
 
 impl Drop for Rig {
@@ -372,6 +379,23 @@ impl Rig {
         self.frames(1);
     }
 
+    /// The host closes the window and opens a new one on the same
+    /// interface; `notify` is whether it says so (`editor_closed`).
+    fn reopen(&mut self, notify: bool) {
+        if notify {
+            self.h.state_mut().editor_closed();
+        } else {
+            self.h.state_mut().release_textures();
+        }
+        let spare = BorealUi::new(
+            Box::new(FakeBridge::default()),
+            Arc::new(Shared::default()),
+            UserSettings::default(),
+        );
+        let old = std::mem::replace(&mut self.h, window(spare));
+        self.h = window(old.into_state());
+    }
+
     fn open(&self) -> bool {
         self.shared.tuner_open.load(Ordering::Relaxed)
     }
@@ -390,6 +414,42 @@ impl Rig {
             }
             _ => false,
         })
+    }
+
+    /// Whether the shade over the scene covers `at`.
+    fn shaded(&self, at: Pos2) -> bool {
+        self.h.output().shapes.iter().any(|s| match &s.shape {
+            Shape::Rect(r) if r.fill == SHADE => r.rect.contains(at),
+            Shape::Mesh(m) if m.vertices.iter().all(|v| v.color == SHADE) => {
+                m.indices.chunks(3).any(|t| {
+                    let [a, b, c] = [0, 1, 2].map(|k| m.vertices[t[k] as usize].pos);
+                    let side = |p: Pos2, q: Pos2| (q - p).x * (at - p).y - (q - p).y * (at - p).x;
+                    let (d1, d2, d3) = (side(a, b), side(b, c), side(c, a));
+                    let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+                    let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+                    !(neg && pos)
+                })
+            }
+            _ => false,
+        })
+    }
+
+    /// Centres of the lit dots of the top bar's display painted this frame.
+    fn vfd_dot_centres(&self) -> Vec<Pos2> {
+        let color = Manifest::embedded().objects["topbar"]
+            .vfd
+            .as_ref()
+            .unwrap()
+            .color;
+        self.h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) if r.fill == color => Some(r.rect.center()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Lit dots of the top bar's display painted this frame.
@@ -476,6 +536,14 @@ fn pitch_buttons() {
     );
     assert_eq!(r.h.state().tuner_lights().glyph, Some('1'));
     assert!(!r.h.state().tuner_lights().sharp);
+    // The display is not under the shade (rule R40), the scene is.
+    let dots = r.vfd_dot_centres();
+    assert_eq!(dots.len(), boreal_gui::vfd::lit_dots("A4 441HZ"));
+    for dot in dots {
+        assert!(!r.shaded(dot), "{dot:?} is shaded");
+    }
+    assert!(r.shaded(hit_at("clamp", "treadle")));
+    assert!(r.shaded(hit_at("topbar", "fork")));
     // 1.5 s after the click (two frames ago), the display's own text.
     r.frames(84);
     assert_eq!(r.h.state().vfd_text(), "A4 441HZ");
@@ -607,6 +675,103 @@ fn tuner_opens_and_mutes() {
     shared.tuner_open.store(true, Ordering::Relaxed);
     app.editor_closed();
     assert!(!shared.tuner_open.load(Ordering::Relaxed));
+}
+
+/// A new window's clock starts again at 0: a PITCH or MODE display that
+/// was running when the window closed does not come back in the next one.
+#[test]
+fn tuner_forgets_its_timers_when_the_window_closes() {
+    for notify in [true, false] {
+        let mut r = rig(if notify { "reopen" } else { "reopen-silent" });
+        // Five seconds in, the tuner open on a note; MODE then PITCH ▼.
+        r.frames(300);
+        r.shared.tuner_open.store(true, Ordering::Relaxed);
+        r.shared.tuner_hz.store(82.41);
+        r.frames(2);
+        r.click(hit_at("tn1_big", "mode"));
+        r.click(hit_at("tn1_big", "pitch_down"));
+        assert_eq!(r.h.state().vfd_text(), "A4 439HZ");
+        assert_eq!(r.h.state().tuner_lights().glyph, Some('9'));
+        assert_eq!(r.h.state().tuner_lights().leds, [mode_led(0)]);
+
+        // Closed and opened again within the second.
+        r.reopen(notify);
+        assert_eq!(r.h.state().vfd_text(), "INIT", "notify: {notify}");
+        assert_eq!(r.open(), !notify, "editor_closed closes the tuner");
+        r.shared.tuner_open.store(true, Ordering::Relaxed);
+        r.frames(2);
+        // The note in the new mode (bass ♭3), not the A4 digit, and the
+        // meter, not the mode's LED.
+        let want = read(82.41, 439.0, TunerMode::ALL[0]).unwrap();
+        let lights = r.h.state().tuner_lights();
+        assert_eq!(lights.glyph, Some(want.glyph), "notify: {notify}");
+        assert_ne!(lights.glyph, Some('9'));
+        assert!(!lights.leds.is_empty());
+        assert_ne!(lights.leds, [mode_led(0)], "notify: {notify}");
+        assert_eq!(r.h.state().settings().a4_hz, 439.0);
+    }
+}
+
+/// Escape is the tuner's only while it is open; `T` is not taken from a
+/// text field.
+#[test]
+fn keys_are_taken_only_when_they_act() {
+    struct Window {
+        boreal: BorealUi,
+        text: String,
+        focus: bool,
+        escape_left: bool,
+    }
+    let shared = Arc::new(Shared::default());
+    let boreal = BorealUi::new(
+        Box::new(FakeBridge::default()),
+        shared.clone(),
+        UserSettings::default(),
+    )
+    .with_settings_path(PathBuf::from("unused.toml"));
+    let state = Window {
+        boreal,
+        text: String::new(),
+        focus: false,
+        escape_left: false,
+    };
+    let mut h = Harness::builder()
+        .with_size(vec2(1200.0, 870.0))
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, w: &mut Window| {
+                w.boreal.ui(ui);
+                w.escape_left |= ui.input(|i| i.key_pressed(Key::Escape));
+                let field = egui::Rect::from_min_size(pos2(600.0, 700.0), vec2(200.0, 20.0));
+                let r = ui.put(field, egui::TextEdit::singleline(&mut w.text));
+                if std::mem::take(&mut w.focus) {
+                    r.request_focus();
+                }
+            },
+            state,
+        );
+    h.run_steps(2);
+    let open = || shared.tuner_open.load(Ordering::Relaxed);
+
+    // Closed: Escape is left for others.
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().escape_left);
+    // Open: Escape closes it and is taken.
+    h.state_mut().escape_left = false;
+    shared.tuner_open.store(true, Ordering::Relaxed);
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!open());
+    assert!(!h.state().escape_left);
+
+    // A text field has the focus: `T` is typing, not the tuner.
+    h.state_mut().focus = true;
+    h.run_steps(2);
+    h.key_press(Key::T);
+    h.run_steps(2);
+    assert!(!open());
 }
 
 /// Reduced motion: the cent display, the deviation at once.

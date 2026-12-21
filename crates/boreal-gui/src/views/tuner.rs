@@ -1,10 +1,12 @@
 //! The TN-1 open in full (rule R34): the big pedal over the scene darkened
 //! to 60 %, its lights from [`Lights`], and its buttons. The window's
 //! position comes from the manifest (`tn1_big`, centred in the window).
+//! The top bar's display is left out of the shade: it shows the new A4
+//! while the tuner is open (rule R40).
 
 use super::Scene;
 use crate::tuner_logic::Lights;
-use egui::{Color32, Id, Rect, Sense};
+use egui::{Color32, Id, Mesh, Painter, Rect, Sense, Shape, pos2};
 
 /// The big view's object in the manifest.
 pub const OBJECT: &str = "tn1_big";
@@ -118,11 +120,47 @@ pub fn show(scene: &Scene, lights: &Lights) -> Option<Click> {
         }
     }
 
-    scene.painter.rect_filled(window, 0.0, SHADE);
+    let bar = scene.object("topbar");
+    let display = bar.object.vfd.as_ref().map(|vfd| {
+        let [x, y, w, h] = vfd.rect;
+        Rect::from_min_size(bar.at + egui::vec2(x, y), egui::vec2(w, h))
+    });
+    shade(scene.painter, window, display);
     big.body();
     let segs = lights.glyph.map_or(0, segments);
     big.lamps(|name| lit(name, lights, segs));
     click
+}
+
+/// [`SHADE`] over `window`, except over `hole`: four quads around it, in
+/// one mesh with no anti-aliased edges, so no seam shows where they meet.
+fn shade(painter: &Painter, window: Rect, hole: Option<Rect>) {
+    let mut mesh = Mesh::default();
+    let mut quad = |r: Rect| {
+        if r.is_positive() {
+            mesh.add_colored_rect(r, SHADE);
+        }
+    };
+    match hole
+        .map(|h| h.intersect(window))
+        .filter(|h| h.is_positive())
+    {
+        None => quad(window),
+        Some(h) => {
+            let (l, r, t, b) = (window.left(), window.right(), window.top(), window.bottom());
+            quad(Rect::from_min_max(pos2(l, t), pos2(r, h.top())));
+            quad(Rect::from_min_max(pos2(l, h.bottom()), pos2(r, b)));
+            quad(Rect::from_min_max(
+                pos2(l, h.top()),
+                pos2(h.left(), h.bottom()),
+            ));
+            quad(Rect::from_min_max(
+                pos2(h.right(), h.top()),
+                pos2(r, h.bottom()),
+            ));
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 #[cfg(test)]

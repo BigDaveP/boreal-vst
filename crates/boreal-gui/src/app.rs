@@ -67,6 +67,8 @@ pub struct BorealUi {
     tuner: TunerPanel,
     /// The tuner was open at the end of the last frame.
     tuner_was_open: bool,
+    /// The window's clock (egui time) at the last frame.
+    last_time: f64,
     /// What the top bar's display showed in the last frame.
     vfd: Cow<'static, str>,
 }
@@ -88,6 +90,7 @@ impl BorealUi {
             reduce_motion: (false, None),
             tuner: TunerPanel::default(),
             tuner_was_open: false,
+            last_time: 0.0,
             vfd: Cow::Borrowed(VFD_INIT),
         }
     }
@@ -150,15 +153,18 @@ impl BorealUi {
         let _ = self.settings.save_to(path);
     }
 
-    /// `T` opens or closes the tuner, Escape closes it.
+    /// `T` opens or closes the tuner, unless a text field has the focus;
+    /// Escape closes it. A key is taken from the input only when it acts.
     fn tuner_keys(&self, ctx: &egui::Context) {
+        let open = &self.shared.tuner_open;
+        let is_open = open.load(Ordering::Relaxed);
+        let typing = ctx.text_edit_focused();
         let (toggle, close) = ctx.input_mut(|i| {
             (
-                i.consume_key(Modifiers::NONE, Key::T),
-                i.consume_key(Modifiers::NONE, Key::Escape),
+                !typing && i.consume_key(Modifiers::NONE, Key::T),
+                is_open && i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
-        let open = &self.shared.tuner_open;
         if toggle {
             open.fetch_xor(true, Ordering::Relaxed);
         }
@@ -226,6 +232,17 @@ impl BorealUi {
         self.bridge.end_open();
     }
 
+    /// The window closed: the tuner closes (it mutes the output), the
+    /// gestures in flight end, the textures go, and the tuner forgets its
+    /// timers, which the next window's clock would misread.
+    pub fn editor_closed(&mut self) {
+        self.shared.tuner_open.store(false, Ordering::Relaxed);
+        self.end_gestures();
+        self.release_textures();
+        self.tuner.reset();
+        self.tuner_was_open = false;
+    }
+
     /// Loads the scene's textures into `ctx`, at the scale of its display
     /// ([`texture_scale_for`]), and its font.
     pub fn load_textures(&mut self, ctx: &egui::Context) {
@@ -253,6 +270,11 @@ impl BorealUi {
         }
         // A long pause (hidden window) must not fling the needles.
         let (now, dt) = ctx.input(|i| (i.time, i.unstable_dt.min(0.1)));
+        // A new window's clock starts again at 0.
+        if now < self.last_time {
+            self.tuner.reset();
+        }
+        self.last_time = now;
         self.step_meters(dt);
         self.tuner_keys(&ctx);
         self.vfd = if self.tuner.pitch_shown(now) {
@@ -382,8 +404,7 @@ impl NiceEguiApp for BorealApp {
         // The tuner mutes the output: never without a window to close it.
         self.shared.tuner_open.store(false, Ordering::Relaxed);
         if let Some(boreal) = &mut self.ui {
-            boreal.end_gestures();
-            boreal.release_textures();
+            boreal.editor_closed();
         }
     }
 }
