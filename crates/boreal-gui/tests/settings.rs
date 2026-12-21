@@ -2,6 +2,7 @@
 
 use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
 use boreal_gui::settings::{UiScale, UserSettings};
+use boreal_gui::tuner_logic::Meter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,6 +171,8 @@ fn settings_roundtrip() {
             vu_ref_dbfs: -14.0,
             ui_scale: UiScale::P125,
             language: Some(Lang::Fr),
+            tuner_mode: 2,
+            tuner_meter: Meter::Stream,
         },
         UserSettings {
             cal_dbfs: -3.123_457,
@@ -177,6 +180,8 @@ fn settings_roundtrip() {
             vu_ref_dbfs: -24.0,
             ui_scale: UiScale::P75,
             language: Some(Lang::En),
+            tuner_mode: 10,
+            tuner_meter: Meter::Cent,
         },
         UserSettings {
             cal_dbfs: -40.0,
@@ -184,6 +189,8 @@ fn settings_roundtrip() {
             vu_ref_dbfs: -6.0,
             ui_scale: UiScale::P150,
             language: None,
+            tuner_mode: 0,
+            tuner_meter: Meter::Stream,
         },
     ];
     for s in cases {
@@ -203,6 +210,8 @@ fn settings_save_is_atomic() {
         vu_ref_dbfs: -14.0,
         ui_scale: UiScale::P125,
         language: Some(Lang::Fr),
+        tuner_mode: 4,
+        tuner_meter: Meter::Stream,
     };
     let b = UserSettings {
         cal_dbfs: -9.0,
@@ -210,6 +219,8 @@ fn settings_save_is_atomic() {
         vu_ref_dbfs: -20.0,
         ui_scale: UiScale::P150,
         language: Some(Lang::En),
+        tuner_mode: 13,
+        tuner_meter: Meter::Cent,
     };
     a.save_to(&path).unwrap();
 
@@ -330,4 +341,45 @@ fn i18n_complete() {
     for (i, a) in Text::ALL.iter().enumerate() {
         assert!(!Text::ALL[i + 1..].contains(a), "{a:?} twice in Text::ALL");
     }
+}
+
+/// The TN-1's mode and display (rule R41): saved by name and index; an
+/// unknown value gives the default and keeps the rest of the file.
+#[test]
+fn settings_tuner_fields() {
+    let dir = temp_dir("tuner-fields");
+    let path = dir.join("settings.toml");
+
+    let d = UserSettings::default();
+    assert_eq!((d.tuner_mode, d.tuner_meter), (13, Meter::Cent));
+    d.save_to(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("tuner_mode = 13\n"), "{text}");
+    assert!(text.contains("tuner_meter = \"cent\"\n"), "{text}");
+
+    for (mode, meter) in [(0, Meter::Stream), (4, Meter::Cent), (13, Meter::Stream)] {
+        let s = UserSettings {
+            tuner_mode: mode,
+            tuner_meter: meter,
+            ..UserSettings::default()
+        };
+        s.save_to(&path).unwrap();
+        assert_eq!(UserSettings::load_from(&path), s);
+    }
+    let stream = load_text(&dir, "tuner_meter = \"stream\"\n");
+    assert_eq!(stream.tuner_meter, Meter::Stream);
+
+    for text in [
+        "tuner_mode = 99\ncal_dbfs = -20\n",
+        "tuner_mode = 14\ncal_dbfs = -20\n",
+        "tuner_mode = -1\ncal_dbfs = -20\n",
+        "tuner_meter = \"x\"\ncal_dbfs = -20\n",
+        "tuner_meter = \"CENT \"\ncal_dbfs = -20\n",
+    ] {
+        let s = load_text(&dir, text);
+        assert_eq!((s.tuner_mode, s.tuner_meter), (13, Meter::Cent), "{text}");
+        assert_eq!(s.cal_dbfs, -20.0, "the rest is kept: {text}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

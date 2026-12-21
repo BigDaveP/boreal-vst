@@ -1,0 +1,181 @@
+//! The TN-1 open in full (rule R34): the big pedal over the scene darkened
+//! to 60 %, its lights from [`Lights`], and its buttons. The window's
+//! position comes from the manifest (`tn1_big`, centred in the window).
+
+use super::Scene;
+use crate::tuner_logic::Lights;
+use egui::{Color32, Id, Rect, Sense};
+
+/// The big view's object in the manifest.
+pub const OBJECT: &str = "tn1_big";
+
+/// The scene under the open tuner: 60 % black over it.
+pub const SHADE: Color32 = Color32::from_black_alpha(153);
+
+/// What a click on the open tuner asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Mode,
+    /// STREAM / CENT.
+    Meter,
+    PitchDown,
+    PitchUp,
+    /// Its pedal, or anywhere outside it.
+    Close,
+}
+
+/// The buttons, by zone.
+const ZONES: [(&str, Click); 5] = [
+    ("stream_cent", Click::Meter),
+    ("mode", Click::Mode),
+    ("pitch_down", Click::PitchDown),
+    ("pitch_up", Click::PitchUp),
+    ("pedal", Click::Close),
+];
+
+/// The 7-segment display's segments for `glyph`: bit 0 is segment `a`
+/// (top), then `b` (top right), `c`, `d` (bottom), `e`, `f` (top left) and
+/// bit 6 `g` (middle). The letters A to G (B and D as lower case `b` and
+/// `d`) and the digits; anything else is dark.
+pub fn segments(glyph: char) -> u8 {
+    const A: u8 = 1;
+    const B: u8 = 1 << 1;
+    const C: u8 = 1 << 2;
+    const D: u8 = 1 << 3;
+    const E: u8 = 1 << 4;
+    const F: u8 = 1 << 5;
+    const G: u8 = 1 << 6;
+    match glyph {
+        'A' => A | B | C | E | F | G,
+        'B' => C | D | E | F | G,
+        'C' => A | D | E | F,
+        'D' => B | C | D | E | G,
+        'E' => A | D | E | F | G,
+        'F' => A | E | F | G,
+        'G' => A | C | D | E | F,
+        '0' => A | B | C | D | E | F,
+        '1' => B | C,
+        '2' => A | B | D | E | G,
+        '3' => A | B | C | D | G,
+        '4' => B | C | F | G,
+        '5' => A | C | D | F | G,
+        '6' => A | C | D | E | F | G,
+        '7' => A | B | C,
+        '8' => A | B | C | D | E | F | G,
+        '9' => A | B | C | D | F | G,
+        _ => 0,
+    }
+}
+
+/// Whether the big pedal's lamp `name` is lit. CHECK is, while it is open.
+fn lit(name: &str, lights: &Lights, segs: u8) -> bool {
+    match name {
+        "check" => true,
+        "flat_arrow" => lights.flat_arrow,
+        "sharp_arrow" => lights.sharp_arrow,
+        "sharp" => lights.sharp,
+        _ => {
+            if let Some(led) = name.strip_prefix("led_") {
+                led.parse::<i8>().is_ok_and(|i| lights.leds.contains(&i))
+            } else if let Some(seg) = name.strip_prefix("seg_") {
+                match seg.as_bytes() {
+                    [s @ b'a'..=b'g'] => segs >> (s - b'a') & 1 == 1,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// The open tuner, painted over the scene with `scene.ui` on a layer above
+/// it, so that nothing below takes a click. Returns the click of this
+/// frame, if any.
+pub fn show(scene: &Scene, lights: &Lights) -> Option<Click> {
+    let window = scene.painter.clip_rect();
+    let big = scene.object(OBJECT);
+    let body = scene
+        .assets
+        .image(&big.object.image)
+        .map_or(Rect::NOTHING, |image| {
+            Rect::from_min_size(big.at, image.size)
+        });
+
+    // Back to front: a click outside the body closes, one on the body away
+    // from its buttons does nothing.
+    let ui = scene.ui;
+    let outside = ui.interact(
+        window,
+        Id::unique("tn1_big_outside"),
+        Sense::click_and_drag(),
+    );
+    ui.interact(body, Id::unique("tn1_big_body"), Sense::click_and_drag());
+    let mut click = outside.clicked().then_some(Click::Close);
+    for (zone, what) in ZONES {
+        if big.clicked(zone) {
+            click = Some(what);
+        }
+    }
+
+    scene.painter.rect_filled(window, 0.0, SHADE);
+    big.body();
+    let segs = lights.glyph.map_or(0, segments);
+    big.lamps(|name| lit(name, lights, segs));
+    click
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::Manifest;
+
+    #[test]
+    fn seven_segments() {
+        assert_eq!(segments('8'), 0x7f);
+        assert_eq!(segments('1'), 0b000_0110);
+        assert_eq!(segments('E'), 0b111_1001);
+        assert_eq!(segments('#'), 0);
+        // Every glyph the tuner shows lights something, and each its own.
+        let glyphs: Vec<char> = ('A'..='G').chain('0'..='9').collect();
+        for (i, &a) in glyphs.iter().enumerate() {
+            assert_ne!(segments(a), 0, "{a}");
+            for &b in &glyphs[i + 1..] {
+                assert_ne!(segments(a), segments(b), "{a} and {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_lamp_answers() {
+        let lights = Lights {
+            leds: vec![-10, 0, 10],
+            flat_arrow: true,
+            sharp_arrow: false,
+            glyph: Some('1'),
+            sharp: true,
+        };
+        let segs = segments('1');
+        let lamps = &Manifest::embedded().objects[OBJECT].lamps;
+        let on: Vec<&str> = lamps
+            .iter()
+            .map(|l| l.name.as_str())
+            .filter(|n| lit(n, &lights, segs))
+            .collect();
+        assert_eq!(
+            on,
+            [
+                "check",
+                "flat_arrow",
+                "led_-10",
+                "led_0",
+                "led_10",
+                "seg_b",
+                "seg_c",
+                "sharp"
+            ]
+        );
+        assert!(!lit("led_x", &lights, segs));
+        assert!(!lit("seg_h", &lights, segs));
+    }
+}

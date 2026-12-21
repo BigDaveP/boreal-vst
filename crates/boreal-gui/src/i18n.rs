@@ -50,6 +50,13 @@ impl Text {
 /// languages.
 pub const VFD_INIT: &str = "INIT";
 
+/// What the display shows for 1.5 s after a PITCH click on the tuner (rule
+/// R40): the reference A in whole hertz, `A4 441HZ`, the same in both
+/// languages.
+pub fn vfd_a4(hz: u32) -> String {
+    format!("A4 {hz}HZ")
+}
+
 /// The text for `t` in `lang`. An exhaustive `match`: a key without both
 /// translations does not compile.
 pub fn tr(t: Text, lang: Lang) -> &'static str {

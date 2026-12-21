@@ -4,6 +4,7 @@
 //! preset never overwrites them (spec §5.1).
 
 use crate::i18n::Lang;
+use crate::tuner_logic::{Meter, TunerMode};
 use boreal_dsp::calibration::{CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS};
 use boreal_dsp::tuner::A4_RANGE_HZ;
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,10 @@ pub struct UserSettings {
     /// The language chosen in the plugin; `None` defers to the installer's
     /// choice, then to the system (see [`crate::i18n::resolve_lang`]).
     pub language: Option<Lang>,
+    /// The TN-1's mode, an index in [`TunerMode::ALL`] (0..=13; rule R41).
+    pub tuner_mode: u8,
+    /// The TN-1's LED display.
+    pub tuner_meter: Meter,
 }
 
 impl Default for UserSettings {
@@ -80,12 +85,15 @@ impl Default for UserSettings {
             vu_ref_dbfs: VU_REF_DEFAULT_DBFS,
             ui_scale: UiScale::P100,
             language: None,
+            tuner_mode: TunerMode::DEFAULT_INDEX,
+            tuner_meter: Meter::Cent,
         }
     }
 }
 
 /// The file's layout. A value of the wrong type rejects the whole file; an
-/// unknown language or scale only resets that entry.
+/// unknown language, scale, tuner mode or tuner display only resets that
+/// entry.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct File {
@@ -95,6 +103,8 @@ struct File {
     ui_scale: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    tuner_mode: i64,
+    tuner_meter: String,
 }
 
 impl Default for File {
@@ -111,6 +121,8 @@ impl From<&UserSettings> for File {
             vu_ref_dbfs: s.vu_ref_dbfs,
             ui_scale: i64::from(s.ui_scale.percent()),
             language: s.language.map(|l| l.code().to_owned()),
+            tuner_mode: i64::from(s.tuner_mode),
+            tuner_meter: s.tuner_meter.code().to_owned(),
         }
     }
 }
@@ -133,6 +145,11 @@ impl From<File> for UserSettings {
             vu_ref_dbfs: bounded(f.vu_ref_dbfs, VU_REF_RANGE_DBFS, VU_REF_DEFAULT_DBFS),
             ui_scale: UiScale::from_percent(f.ui_scale).unwrap_or_default(),
             language: f.language.as_deref().and_then(Lang::from_code),
+            tuner_mode: u8::try_from(f.tuner_mode)
+                .ok()
+                .filter(|&i| TunerMode::from_index(i).is_some())
+                .unwrap_or(TunerMode::DEFAULT_INDEX),
+            tuner_meter: Meter::from_code(&f.tuner_meter).unwrap_or_default(),
         }
     }
 }

@@ -1,11 +1,16 @@
 //! The top bar: plate, display, fork, IN/OUT meters, volume and cog.
 
 use super::{Meters, Scene};
-use crate::i18n::VFD_INIT;
 use crate::vfd;
+use std::sync::atomic::Ordering;
 
-pub fn paint(scene: &Scene, meters: Meters) {
+/// The bar with `vfd_text` on its display. A click on the fork opens or
+/// closes the tuner.
+pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) {
     let bar = scene.object("topbar");
+    if bar.clicked("fork") {
+        scene.shared.tuner_open.fetch_xor(true, Ordering::Relaxed);
+    }
     bar.body();
     bar.knobs(1);
     if let Some(layout) = &bar.object.vfd {
@@ -14,7 +19,7 @@ pub fn paint(scene: &Scene, meters: Meters) {
             bar.at,
             layout,
             scene.assets.vfd_glow(),
-            VFD_INIT,
+            vfd_text,
         );
     }
     bar.overlays();

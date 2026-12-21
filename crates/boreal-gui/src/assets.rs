@@ -79,6 +79,9 @@ pub struct Object {
     pub vfd: Option<Vfd>,
     #[serde(default)]
     pub overlays: Vec<Overlay>,
+    /// The tuner's modes printed on its scale, in order (`tn1_big`).
+    #[serde(default)]
+    pub modes: Vec<TunerModeLabel>,
 }
 
 impl Object {
@@ -175,6 +178,13 @@ pub struct Vfd {
     pub glow_blur: f32,
 }
 
+/// A mode printed on the tuner's scale, and the LED above it (−10 … +10).
+#[derive(Debug, Clone, Deserialize)]
+pub struct TunerModeLabel {
+    pub label: String,
+    pub led: i8,
+}
+
 /// An image laid over the live content.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Overlay {
@@ -224,7 +234,8 @@ impl Manifest {
     }
 }
 
-/// The PNGs compiled into the plugin, 1x and 2x: those of the scene.
+/// The PNGs compiled into the plugin, 1x and 2x: those of the scene and of
+/// the views drawn over it (`views::all_objects`).
 macro_rules! embedded {
     ($($name:literal),* $(,)?) => {
         &[$((
@@ -264,6 +275,40 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "rack",
     "slider_cap",
     "stage",
+    "tn1_big",
+    "tn1_big_check_on",
+    "tn1_big_flat_arrow_on",
+    "tn1_big_led_-10_on",
+    "tn1_big_led_-1_on",
+    "tn1_big_led_-2_on",
+    "tn1_big_led_-3_on",
+    "tn1_big_led_-4_on",
+    "tn1_big_led_-5_on",
+    "tn1_big_led_-6_on",
+    "tn1_big_led_-7_on",
+    "tn1_big_led_-8_on",
+    "tn1_big_led_-9_on",
+    "tn1_big_led_0_on",
+    "tn1_big_led_10_on",
+    "tn1_big_led_1_on",
+    "tn1_big_led_2_on",
+    "tn1_big_led_3_on",
+    "tn1_big_led_4_on",
+    "tn1_big_led_5_on",
+    "tn1_big_led_6_on",
+    "tn1_big_led_7_on",
+    "tn1_big_led_8_on",
+    "tn1_big_led_9_on",
+    "tn1_big_seg_a_on",
+    "tn1_big_seg_b_on",
+    "tn1_big_seg_c_on",
+    "tn1_big_seg_d_on",
+    "tn1_big_seg_e_on",
+    "tn1_big_seg_f_on",
+    "tn1_big_seg_g_on",
+    "tn1_big_shadow",
+    "tn1_big_sharp_arrow_on",
+    "tn1_big_sharp_on",
     "tn1_body",
     "tn1_check_on",
     "tn1_shadow",
@@ -341,8 +386,8 @@ pub struct Assets {
 }
 
 impl Assets {
-    /// Decodes the images of the scene's objects (`views::OBJECTS`) at
-    /// `scale` (1 or 2) and hands them to `ctx`.
+    /// Decodes the images of the scene's objects and views
+    /// (`views::all_objects`) at `scale` (1 or 2) and hands them to `ctx`.
     pub fn load(scale: u8, ctx: &egui::Context) -> Assets {
         let scale = scale.clamp(1, 2);
         let manifest = Manifest::embedded();
@@ -353,7 +398,7 @@ impl Assets {
             filmstrips: HashMap::new(),
             vfd_glow: None,
         };
-        for &object in crate::views::OBJECTS {
+        for object in crate::views::all_objects() {
             let object = assets.object(object);
             for name in manifest.images_of(object) {
                 assets.load_image(ctx, name);
@@ -504,21 +549,38 @@ mod tests {
     #[test]
     fn every_scene_image_is_compiled_in() {
         let manifest = Manifest::embedded();
-        for &name in crate::views::OBJECTS {
+        for name in crate::views::all_objects() {
             let object = &manifest.objects[name];
             for image in manifest.images_of(object) {
                 assert!(embedded_png(image, 1).is_some(), "{image} ({name})");
+                assert!(embedded_png(image, 2).is_some(), "{image} ({name})");
             }
         }
-        // Nothing compiled in that the scene does not draw.
+        // Nothing compiled in that the window does not draw.
         for (name, ..) in EMBEDDED {
-            let used = crate::views::OBJECTS.iter().any(|o| {
-                manifest
-                    .images_of(&manifest.objects[*o])
-                    .any(|i| i == *name)
-            });
+            let used = crate::views::all_objects()
+                .any(|o| manifest.images_of(&manifest.objects[o]).any(|i| i == *name));
             assert!(used, "{name} is compiled in but not drawn");
         }
+        // The big TN-1 included: body, shadow and its 32 lit sprites.
+        let big = &manifest.objects[crate::views::tuner::OBJECT];
+        assert_eq!(big.lamps.len(), 32);
+        assert_eq!(manifest.images_of(big).count(), 34);
+    }
+
+    /// The modes printed on the TN-1's scale, one per mode, each under its
+    /// own LED.
+    #[test]
+    fn tuner_modes_are_read() {
+        let manifest = Manifest::embedded();
+        let modes = &manifest.objects[crate::views::tuner::OBJECT].modes;
+        assert_eq!(modes.len(), crate::tuner_logic::TunerMode::ALL.len());
+        assert!(modes.windows(2).all(|w| w[0].led < w[1].led));
+        assert!(modes.iter().all(|m| (-10..=10).contains(&m.led)));
+        let labels: Vec<&str> = modes.iter().map(|m| m.label.as_str()).collect();
+        assert_eq!(labels[3], "BASS");
+        assert_eq!(labels[10], "GUITAR");
+        assert_eq!(labels[13], "CHROMATIC");
     }
 
     #[test]

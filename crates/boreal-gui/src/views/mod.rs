@@ -6,14 +6,16 @@ pub mod floor;
 pub mod rack;
 pub mod stage;
 pub mod topbar;
+pub mod tuner;
 
 use crate::assets::{Assets, Object};
 use crate::bridge::Bridge;
+use crate::shared::Shared;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
-use egui::{Id, Painter, Pos2, Rect, Stroke, Ui, vec2};
+use egui::{CursorIcon, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
 /// Every object of the scene, in painting order. The TN-1 is on the floor,
-/// at the head of the board; its big view (`tn1_big`) is not part of the
+/// at the head of the board; its big view ([`VIEWS`]) is not part of the
 /// scene.
 pub const OBJECTS: &[&str] = &[
     "floor",
@@ -30,6 +32,14 @@ pub const OBJECTS: &[&str] = &[
     "vu_out",
 ];
 
+/// Objects drawn over the scene when they are open: the TN-1 in full.
+pub const VIEWS: &[&str] = &[tuner::OBJECT];
+
+/// Every object the window draws: [`OBJECTS`], then [`VIEWS`].
+pub fn all_objects() -> impl Iterator<Item = &'static str> {
+    OBJECTS.iter().chain(VIEWS).copied()
+}
+
 /// What a frame of the scene is painted with.
 pub struct Scene<'a> {
     /// Where the controls take their input.
@@ -37,6 +47,8 @@ pub struct Scene<'a> {
     pub painter: &'a Painter,
     pub assets: &'a Assets,
     pub bridge: &'a dyn Bridge,
+    /// The tuner's open flag lives here (`tuner_open`).
+    pub shared: &'a Shared,
     /// The window's top left corner on screen.
     pub origin: Pos2,
 }
@@ -48,13 +60,14 @@ pub struct Meters {
     pub vu_out: f32,
 }
 
-/// The whole window, back to front.
-pub fn paint(scene: &Scene, meters: Meters) {
+/// The whole window, back to front, with `vfd_text` on the top bar's
+/// display.
+pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) {
     floor::paint_pedals(scene);
     stage::paint(scene);
     floor::paint_cables(scene);
     rack::paint(scene);
-    topbar::paint(scene, meters);
+    topbar::paint(scene, meters, vfd_text);
 }
 
 /// The parameter behind a control: a knob or slider by its label, a lamp
@@ -146,6 +159,17 @@ impl Placed<'_> {
 
     fn id(&self, kind: &str, name: &str) -> Id {
         Id::unique((self.name, kind, name))
+    }
+
+    /// A click (primary button) in the click zone `name` this frame.
+    pub fn clicked(&self, name: &str) -> bool {
+        self.hit(name).is_some_and(|rect| {
+            self.scene
+                .ui
+                .interact(rect, self.id("zone", name), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .clicked()
+        })
     }
 
     /// The pedal's footswitch or treadle: a click flips its on/off
@@ -386,9 +410,11 @@ mod tests {
     #[test]
     fn objects_exist() {
         let manifest = Manifest::embedded();
-        for name in OBJECTS {
-            assert!(manifest.objects.contains_key(*name), "{name}");
+        for name in all_objects() {
+            assert!(manifest.objects.contains_key(name), "{name}");
         }
         assert!(!OBJECTS.contains(&"tuner"));
+        assert!(!OBJECTS.contains(&tuner::OBJECT), "drawn only when open");
+        assert_eq!(all_objects().count(), OBJECTS.len() + 1);
     }
 }

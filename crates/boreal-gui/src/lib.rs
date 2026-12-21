@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod motion;
 pub mod settings;
 pub mod shared;
+pub mod tuner_logic;
 pub mod vfd;
 pub mod views;
 pub mod widgets;

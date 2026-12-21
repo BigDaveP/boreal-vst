@@ -1,20 +1,25 @@
 //! The window: [`BorealUi`] draws it and runs without a host; [`BorealApp`]
 //! connects it to nice-plug-egui.
 
-use crate::assets::{Assets, texture_scale_for};
+use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
+use crate::i18n::{VFD_INIT, vfd_a4};
 use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::UserSettings;
 use crate::shared::Shared;
+use crate::tuner_logic::{Lights, TunerPanel, a4_whole_hz, next_mode, step_a4};
+use crate::views::tuner::Click;
 use crate::views::{self, Meters, Scene};
-use egui::Color32;
+use egui::{Area, Color32, Id, Key, Modifiers, Order};
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::params::Params;
 use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// `bg-000` (design system, Stage theme): the window background.
@@ -58,6 +63,12 @@ pub struct BorealUi {
     vu_out: Needle,
     /// The system's reduced-motion setting, read at most once a second.
     reduce_motion: (bool, Option<Instant>),
+    /// The TN-1 open in full: its hold, meter and button feedback.
+    tuner: TunerPanel,
+    /// The tuner was open at the end of the last frame.
+    tuner_was_open: bool,
+    /// What the top bar's display showed in the last frame.
+    vfd: Cow<'static, str>,
 }
 
 /// How often the system's reduced-motion setting is read.
@@ -75,6 +86,9 @@ impl BorealUi {
             vu_in: resting_vu(),
             vu_out: resting_vu(),
             reduce_motion: (false, None),
+            tuner: TunerPanel::default(),
+            tuner_was_open: false,
+            vfd: Cow::Borrowed(VFD_INIT),
         }
     }
 
@@ -111,6 +125,85 @@ impl BorealUi {
 
     pub fn settings_path(&self) -> Option<&Path> {
         self.settings_path.as_deref()
+    }
+
+    /// What the big TN-1 lit in the last frame it was open.
+    pub fn tuner_lights(&self) -> &Lights {
+        self.tuner.lights()
+    }
+
+    /// What the top bar's display showed in the last frame.
+    pub fn vfd_text(&self) -> &str {
+        &self.vfd
+    }
+
+    /// Writes the settings to their file, from the interface thread. A
+    /// failed save leaves the change in force for this session.
+    fn save_settings(&self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        // The folder does not exist before the first save.
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = self.settings.save_to(path);
+    }
+
+    /// `T` opens or closes the tuner, Escape closes it.
+    fn tuner_keys(&self, ctx: &egui::Context) {
+        let (toggle, close) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::T),
+                i.consume_key(Modifiers::NONE, Key::Escape),
+            )
+        });
+        let open = &self.shared.tuner_open;
+        if toggle {
+            open.fetch_xor(true, Ordering::Relaxed);
+        }
+        if close {
+            open.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// One frame of the open tuner: its lights from the published pitch.
+    fn step_tuner(&mut self, now: f64, dt: f32) -> &Lights {
+        if !self.tuner_was_open {
+            self.tuner.clear_reading();
+        }
+        let reduce = self.reduce_motion(Instant::now());
+        let mode_led = Manifest::embedded().objects[views::tuner::OBJECT]
+            .modes
+            .get(usize::from(self.settings.tuner_mode))
+            .map_or(0, |m| m.led);
+        let hz = self.shared.tuner_hz.load();
+        self.tuner
+            .frame(hz, &self.settings, mode_led, now, dt, reduce)
+    }
+
+    /// What a click on the open tuner does.
+    fn tuner_click(&mut self, click: Click, now: f64) {
+        match click {
+            Click::Close => self.shared.tuner_open.store(false, Ordering::Relaxed),
+            Click::Mode => {
+                self.settings.tuner_mode = next_mode(self.settings.tuner_mode);
+                self.tuner.show_mode(now);
+                self.save_settings();
+            }
+            Click::Meter => {
+                self.settings.tuner_meter = self.settings.tuner_meter.toggled();
+                self.save_settings();
+            }
+            Click::PitchDown | Click::PitchUp => {
+                let a4 = step_a4(self.settings.a4_hz, click == Click::PitchUp);
+                self.tuner.show_pitch(now);
+                if a4 != self.settings.a4_hz {
+                    self.settings.a4_hz = a4;
+                    self.save_settings();
+                }
+            }
+        }
     }
 
     pub fn shared(&self) -> &Arc<Shared> {
@@ -159,7 +252,14 @@ impl BorealUi {
             self.load_textures(&ctx);
         }
         // A long pause (hidden window) must not fling the needles.
-        self.step_meters(ctx.input(|i| i.unstable_dt).min(0.1));
+        let (now, dt) = ctx.input(|i| (i.time, i.unstable_dt.min(0.1)));
+        self.step_meters(dt);
+        self.tuner_keys(&ctx);
+        self.vfd = if self.tuner.pitch_shown(now) {
+            Cow::Owned(vfd_a4(a4_whole_hz(self.settings.a4_hz)))
+        } else {
+            Cow::Borrowed(VFD_INIT)
+        };
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
@@ -169,14 +269,48 @@ impl BorealUi {
                 painter: &painter,
                 assets,
                 bridge: &self.bridge,
+                shared: &self.shared,
                 origin: window.min,
             };
             let meters = Meters {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            views::paint(&scene, meters);
+            views::paint(&scene, meters, &self.vfd);
         }
+
+        // The tuner, open in full over the scene, on a layer of its own so
+        // that the scene below takes no click.
+        let open = self.shared.tuner_open.load(Ordering::Relaxed);
+        if open {
+            let lights = self.step_tuner(now, dt).clone();
+            let click = self.assets.as_ref().and_then(|assets| {
+                Area::new(Id::unique(views::tuner::OBJECT))
+                    .order(Order::Foreground)
+                    .fixed_pos(window.min)
+                    .constrain(false)
+                    .show(&ctx, |ui| {
+                        // The layer covers the window, so the wheel too
+                        // stops there.
+                        ui.expand_to_include_rect(window);
+                        let painter = ui.painter().with_clip_rect(window);
+                        let scene = Scene {
+                            ui,
+                            painter: &painter,
+                            assets,
+                            bridge: &self.bridge,
+                            shared: &self.shared,
+                            origin: window.min,
+                        };
+                        views::tuner::show(&scene, &lights)
+                    })
+                    .inner
+            });
+            if let Some(click) = click {
+                self.tuner_click(click, now);
+            }
+        }
+        self.tuner_was_open = open;
         ctx.request_repaint_after(REPAINT_EVERY);
     }
 }
@@ -245,6 +379,8 @@ impl NiceEguiApp for BorealApp {
     }
 
     fn editor_closed(&mut self) {
+        // The tuner mutes the output: never without a window to close it.
+        self.shared.tuner_open.store(false, Ordering::Relaxed);
         if let Some(boreal) = &mut self.ui {
             boreal.end_gestures();
             boreal.release_textures();
