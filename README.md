@@ -113,8 +113,7 @@ rendus dans l'artefact `boreal-renders`, prêts à écouter.
 
 ## Licence
 
-GPL-3.0-or-later (voir [LICENSE](LICENSE)), en attendant le choix final de
-l'auteur.
+GPL-3.0-or-later (voir [LICENSE](LICENSE)).
 
 Les réponses impulsionnelles et les enregistrements de guitare DI viennent
 de sources libres (IR de jesterdyne, notes de FreePats) ; leurs sources et
