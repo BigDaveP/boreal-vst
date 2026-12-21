@@ -157,18 +157,24 @@ fn fast_tanh(x: f64) -> f64 {
 
 /// Solves `w = tanh(a - b w)` for `w` (b >= 0). `g(w) = w - tanh(a - b w)` is
 /// increasing with `g(-1) <= 0 <= g(1)`, so the root is unique and lies in
-/// [-1, 1]. Newton's method from `guess`, falling back to bisection whenever
-/// a step leaves the bracket; it returns once a step is below
-/// [`NEWTON_TOL`], after taking that step (residual of order step^2).
+/// [-1, 1]. Safeguarded Newton from `guess` (as in "rtsafe"): it keeps the
+/// root bracketed and bisects whenever a Newton step would leave the bracket
+/// or fails to at least halve the step before it, so it cannot cycle (plain
+/// Newton does, between the bracket's ends, once `b` exceeds about 2.5). It
+/// returns once a Newton step is below [`NEWTON_TOL`], after taking that
+/// step (residual of order step^2). Also tells whether it converged within
+/// [`NEWTON_MAX`] iterations.
 #[inline]
-fn solve_loop(a: f64, b: f64, guess: f64) -> f64 {
+fn solve_loop(a: f64, b: f64, guess: f64) -> (f64, bool) {
     let (mut lo, mut hi) = (-1.0f64, 1.0f64);
     let mut w = guess.clamp(lo, hi);
+    // The step before the last one; Newton must beat half of it.
+    let mut prev_step = hi - lo;
     for _ in 0..NEWTON_MAX {
         let th = fast_tanh(a - b * w);
         let g = w - th;
         if g.abs() < 1e-12 {
-            return w;
+            return (w, true);
         }
         if g < 0.0 {
             lo = w;
@@ -178,19 +184,19 @@ fn solve_loop(a: f64, b: f64, guess: f64) -> f64 {
         let dg = 1.0 + b * (1.0 - th * th);
         let step = g / dg;
         let next = w - step;
-        if step.abs() < NEWTON_TOL {
-            // Converged: this last Newton step leaves an error of order
-            // step^2, with no further tanh. (The root may sit on the
-            // bracket's edge when tanh rounds to +-1.)
-            return next.clamp(-1.0, 1.0);
-        }
-        w = if next > lo && next < hi {
-            next
+        if next > lo && next < hi && step.abs() <= 0.5 * prev_step {
+            if step.abs() < NEWTON_TOL {
+                return (next, true);
+            }
+            prev_step = step.abs();
+            w = next;
         } else {
-            0.5 * (lo + hi)
-        };
+            let mid = 0.5 * (lo + hi);
+            prev_step = (w - mid).abs();
+            w = mid;
+        }
     }
-    w
+    (w, false)
 }
 
 #[derive(Clone, Debug)]
@@ -211,6 +217,8 @@ pub struct PowerAmp {
     /// starting point.
     w1: f64,
     w2: f64,
+    /// Samples whose loop solve did not converge (diagnostic; never reset).
+    solver_failures: u64,
 }
 
 impl PowerAmp {
@@ -230,6 +238,7 @@ impl PowerAmp {
             release: 0.0,
             w1: 0.0,
             w2: 0.0,
+            solver_failures: 0,
         };
         p.prepare(48_000.0);
         p
@@ -259,6 +268,12 @@ impl PowerAmp {
         self.env = 0.0;
         self.w1 = 0.0;
         self.w2 = 0.0;
+    }
+
+    /// Number of samples, since construction, whose feedback-loop solve
+    /// did not converge (a diagnostic for tests; should stay 0).
+    pub fn solver_failures(&self) -> u64 {
+        self.solver_failures
     }
 
     /// Knobs 0..10; ramps over 20 ms.
@@ -313,7 +328,10 @@ impl PowerAmp {
         // y = vsat * w,  w = tanh(a - b w).
         let a = FORWARD_GAIN * (u - beta * s) / vsat;
         let b = FORWARD_GAIN * beta * c0;
-        let w = solve_loop(a, b, 2.0 * self.w1 - self.w2);
+        let (w, converged) = solve_loop(a, b, 2.0 * self.w1 - self.w2);
+        if !converged {
+            self.solver_failures = self.solver_failures.saturating_add(1);
+        }
         self.w2 = self.w1;
         self.w1 = w;
         let y = vsat * w;
@@ -358,14 +376,48 @@ mod tests {
         for a in [-50.0, -3.0, -0.2, 0.0, 0.01, 1.0, 7.0, 300.0] {
             for b in [0.0, 0.5, 4.0, 40.0] {
                 for guess in [-1.0, 0.0, 0.9] {
-                    let w = solve_loop(a, b, guess);
+                    let (w, converged) = solve_loop(a, b, guess);
                     let r = w - (a - b * w).tanh();
+                    assert!(converged, "a {a} b {b} guess {guess}: no convergence");
                     assert!(r.abs() < 1e-9, "a {a} b {b} guess {guess}: residual {r}");
                 }
             }
         }
     }
 
+    #[test]
+    fn loop_solution_is_exact_random_sweep() {
+        // b = LOOP_GAIN * c0 reaches 4.0 (PRESENCE and RESONANCE at 0,
+        // flat feedback); the sweep goes to twice that. Guesses include
+        // the bracket's ends and the extrapolations the amp can produce.
+        let mut s = 0x2545_F491_4F6C_DD1Du64;
+        let mut rnd = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut fails = 0;
+        let n = 1_000_000;
+        for i in 0..n {
+            let a = (rnd() - 0.5) * if i % 4 == 0 { 200.0 } else { 20.0 };
+            let b = rnd() * 2.0 * LOOP_GAIN;
+            let guess = match i % 5 {
+                0 => -1.0,
+                1 => 1.0,
+                _ => (rnd() - 0.5) * 6.0,
+            };
+            let (w, converged) = solve_loop(a, b, guess);
+            let r = w - (a - b * w).tanh();
+            if !converged || r.abs() >= 1e-9 {
+                if fails < 5 {
+                    eprintln!("a {a} b {b} guess {guess}: w {w}, residual {r}");
+                }
+                fails += 1;
+            }
+        }
+        assert_eq!(fails, 0, "{fails} of {n} solves did not converge");
+    }
     #[test]
     fn master_taper() {
         assert_eq!(master_gain(0.0), 0.0);

@@ -146,17 +146,71 @@ fn forge_geq_v() {
     }
 }
 
-#[test]
-fn forge_aliasing() {
-    let sr = 48_000.0;
+fn aliasing(sr: f32, s: ForgeSettings) -> (f32, f32) {
     let hz = aliasing_probe_hz(sr, 3000.0, 1.0);
-    let mut s = on_channel(3);
-    s.ch[2].gain = 10.0;
     let mut f = make(sr, s);
     let y = process_in_blocks(&mut f, &sine(sr, hz, REF_DBFS, 2.0), 64);
     // Analyse a whole second so the probe stays on a bin.
-    let a = aliasing_db(&y[sr as usize..], sr, hz);
+    (aliasing_db(&y[sr as usize..], sr, hz), hz)
+}
+
+#[test]
+fn forge_aliasing() {
+    // The brief's case: channel 3, gain 10, defaults otherwise, 48 kHz.
+    let mut s = on_channel(3);
+    s.ch[2].gain = 10.0;
+    let (a, hz) = aliasing(48_000.0, s);
     assert!(a < -60.0, "aliasing {a} dB at {hz} Hz");
+}
+
+#[test]
+fn forge_aliasing_everything_at_maximum() {
+    // Ruling R14: "gain maximum" includes MASTER. Every channel at gain 10
+    // and master 10, presence at both ends.
+    for sr in [48_000.0, 44_100.0] {
+        for c in 1..=3 {
+            for presence in [0.0, 10.0] {
+                let mut s = on_channel(c);
+                let k = &mut s.ch[c as usize - 1];
+                k.gain = 10.0;
+                k.master = 10.0;
+                k.presence = presence;
+                let (a, hz) = aliasing(sr, s);
+                assert!(
+                    a < -60.0,
+                    "sr {sr} ch {c} presence {presence}: aliasing {a} dB at {hz} Hz"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn forge_power_solver_converges() {
+    // PRESENCE and RESONANCE at 0 leave the feedback flat: the loop is the
+    // stiffest there. Every per-sample solve must converge.
+    for sr in RATES {
+        let n = (0.5 * sr) as usize;
+        for c in 1..=3 {
+            for (master, level) in [(10.0, -12.0), (10.0, 12.0), (5.0, 12.0)] {
+                for presence in [0.0, 10.0] {
+                    let mut s = on_channel(c);
+                    let k = &mut s.ch[c as usize - 1];
+                    k.presence = presence;
+                    k.master = master;
+                    s.resonance = 0.0;
+                    let mut f = make(sr, s);
+                    let y = process_in_blocks(&mut f, &noise(13, level, n), 64);
+                    assert_clean(&y);
+                    assert_eq!(
+                        f.power_solver_failures(),
+                        0,
+                        "sr {sr} ch {c} master {master} presence {presence} input {level} dBFS"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Plays a 220 Hz sine on channel `from`, switches to `to` mid-way.
@@ -210,6 +264,18 @@ fn forge_hot_input_stays_bounded() {
         let signals = [sine(sr, 110.0, 12.0, 0.5), noise(11, 12.0, n)];
         for c in 1..=3 {
             for x in &signals {
+                // Presence and resonance at 0 (stiffest feedback loop).
+                let mut flat = all_knobs(c, 10.0, 12.0);
+                for ch in &mut flat.ch {
+                    ch.presence = 0.0;
+                }
+                flat.resonance = 0.0;
+                let mut f = make(sr, flat);
+                let y = process_in_blocks(&mut f, x, 64);
+                assert_clean(&y);
+                assert!(peak_db(&y) <= 12.0, "sr {sr} ch {c}: flat feedback");
+                assert_eq!(f.power_solver_failures(), 0, "sr {sr} ch {c}");
+
                 let mut f = make(sr, all_knobs(c, 10.0, 12.0));
                 let y = process_in_blocks(&mut f, x, 64);
                 assert_clean(&y);
@@ -241,10 +307,16 @@ fn forge_clean() {
             sine(sr, 1000.0, 0.0, 0.3),
         ];
         for c in 1..=3 {
-            for s in [on_channel(c), all_knobs(c, 10.0, 12.0)] {
+            let mut flat = all_knobs(c, 10.0, 12.0);
+            for ch in &mut flat.ch {
+                ch.presence = 0.0;
+            }
+            flat.resonance = 0.0;
+            for s in [on_channel(c), all_knobs(c, 10.0, 12.0), flat] {
                 for x in &signals {
                     let mut f = make(sr, s);
                     assert_clean(&process_in_blocks(&mut f, x, 64));
+                    assert_eq!(f.power_solver_failures(), 0, "sr {sr} ch {c}");
                 }
             }
         }

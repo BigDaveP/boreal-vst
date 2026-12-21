@@ -1,11 +1,11 @@
 //! FORGE: three-channel American high-gain amp.
 //!
 //! ```text
-//!       +------------------------------ 4x oversampled ------------------------------+
-//! x --> | preamp ch 1 \                                                              | --> y
-//!       | preamp ch 2  > 10 ms crossfade --> tone stack --> 5-band EQ --> power amp  |
-//!       | preamp ch 3 /  on channel change                                           |
-//!       +----------------------------------------------------------------------------+
+//!       +-------------------------------- 4x oversampled --------------------------------+
+//! x --> | preamp ch 1 \                                                   +---- 8x ---+  | --> y
+//!       | preamp ch 2  > 10 ms crossfade --> tone stack --> 5-band EQ --> | power amp |  |
+//!       | preamp ch 3 /  on channel change                                +-----------+  |
+//!       +--------------------------------------------------------------------------------+
 //! ```
 //!
 //! Each channel has its own preamp (tube stages with the filters between
@@ -16,7 +16,11 @@
 //!
 //! Channel voices:
 //! - 1, clean: two stages, a bright cap across the gain pot (treble lift
-//!   that fades as the gain goes up).
+//!   that fades as the gain goes up). Its second stage saturates at a
+//!   lower level than the other channels' last stage, so that even at full
+//!   gain it drives the power amp about as hard as they do (with no treble
+//!   roll-off between its stages, a hotter drive makes the power amp clip
+//!   bright, square edges that alias).
 //! - 2, crunch: three stages.
 //! - 3, lead: four stages, a tight high-pass (-3 dB at 120 Hz, 12 dB/oct)
 //!   before the second stage, treble roll-offs between the later stages.
@@ -35,10 +39,13 @@
 //! (which the half-band transition lets through) back below it, where the
 //! clipping power amp would mix it down into the audio band. With a single
 //! decimation after the last nonlinearity, such folds stay above 20 kHz.
+//! The power amp alone runs at 8x, inside an extra 2x oversampler: driven
+//! hard (MASTER and PRESENCE up), its clipping is close to a hard clip,
+//! whose slowly decaying harmonics still fold at 4x.
 //! The phase inverter (before the power amp) and the output transformer
 //! (after it) each roll off with two real poles (16 and 20 kHz).
-//! `latency()` is the group delay at 1 kHz of these fixed parts: the
-//! oversampler and those two roll-offs.
+//! `latency()` is the group delay at 1 kHz of these fixed parts: the two
+//! oversamplers and those two roll-offs (7 samples at 44.1 and 48 kHz).
 
 use crate::Mono;
 use crate::amp::power::Biquad64;
@@ -52,6 +59,8 @@ pub const FORGE_GEQ_HZ: [f32; 5] = [80.0, 240.0, 750.0, 2200.0, 6600.0];
 pub const FORGE_GEQ_RANGE_DB: f32 = 12.0;
 const GEQ_Q: f32 = 1.4;
 const OVERSAMPLING: usize = 4;
+/// Extra oversampling around the power amp alone (8x in all).
+const POWER_OS: usize = 2;
 const FADE_MS: f32 = 10.0;
 const SMOOTH_MS: f32 = 20.0;
 /// Gain from the EQ into the power amp (phase inverter / driver).
@@ -67,9 +76,9 @@ const XFMR_HZ: f32 = 20_000.0;
 /// Phase inverter / driver bandwidth, before the power amp: two real poles
 /// at this frequency. Keeps the preamp's ultrasonic content (harmonics and
 /// their folds, up to the oversampled Nyquist) out of the power stage, whose
-/// clipping would otherwise mix it down into the audio band (measured: a
-/// 3 kHz probe on channel 2 at full gain and master 10 goes from -61 dB of
-/// aliasing to -77 dB).
+/// clipping would otherwise mix it down into the audio band (measured with
+/// the power amp at 4x: a 3 kHz probe on channel 2 at full gain and master
+/// 10 went from -61 dB of aliasing to -77 dB).
 const PI_HZ: f32 = 16_000.0;
 /// Fed to the one-pole filters so their states settle at a normal float
 /// instead of decaying into denormals on silence.
@@ -164,12 +173,12 @@ const fn st(bias: f32, drive_db: f32, lp_hz: f32, out_db: f32) -> StageVoice {
 const VOICES: [Voice; 3] = [
     // 1: clean, bright.
     Voice {
-        stages: &[st(0.5, -6.0, 0.0, 0.0), st(0.5, 24.0, 12_000.0, 0.0)],
+        stages: &[st(0.5, -6.0, 0.0, 0.0), st(0.5, 34.0, 12_000.0, 0.0)],
         gain_range_db: 30.0,
         bright_db: 6.0,
         bright_hz: 1_500.0,
         tight_hz: 0.0,
-        out_db: 24.0,
+        out_db: 8.0,
     },
     // 2: crunch.
     Voice {
@@ -534,6 +543,8 @@ pub struct Forge {
     tone: ToneStack,
     geq: Geq,
     power: PowerAmp,
+    /// Extra oversampling around the power amp alone.
+    power_os: Oversampler,
     /// Phase inverter and output transformer roll-offs.
     pi_lp: [OnePole; 2],
     xfmr: [OnePole; 2],
@@ -573,6 +584,7 @@ impl Forge {
             tone: ToneStack::new(ToneStackValues::AMERICAN),
             geq: Geq::new(),
             power: PowerAmp::new(),
+            power_os: Oversampler::new(POWER_OS),
             xfmr: [OnePole::default(); 2],
             pi_lp: [OnePole::default(); 2],
             latency: 0,
@@ -596,6 +608,12 @@ impl Forge {
         self.fade.want = want;
         self.fade.update(&mut self.pre);
     }
+
+    /// Samples whose power-amp feedback solve did not converge, since
+    /// construction (a diagnostic for tests; should stay 0).
+    pub fn power_solver_failures(&self) -> u64 {
+        self.power.solver_failures()
+    }
 }
 
 impl Default for Forge {
@@ -615,20 +633,22 @@ impl Mono for Forge {
         self.os.prepare(sample_rate, max_block);
         self.tone.prepare(rate);
         self.geq.prepare(rate);
-        self.power.prepare(rate);
+        self.power.prepare(rate * POWER_OS as f32);
+        self.power_os.prepare(rate, max_block * OVERSAMPLING);
         for lp in &mut self.xfmr {
             lp.set(XFMR_HZ, rate);
         }
         for lp in &mut self.pi_lp {
             lp.set(PI_HZ, rate);
         }
-        // Fixed delay at 1 kHz: the oversampler's, the phase inverter's and
-        // the transformer's (two poles each).
+        // Fixed delay at 1 kHz: the two oversamplers', the phase inverter's
+        // and the transformer's (two poles each).
         let filters = 2.0
             * (one_pole_group_delay(PI_HZ, 1_000.0, rate)
                 + one_pole_group_delay(XFMR_HZ, 1_000.0, rate))
             / OVERSAMPLING as f64;
-        self.latency = (self.os.group_delay() + filters).round() as usize;
+        let inner = self.power_os.group_delay() / OVERSAMPLING as f64;
+        self.latency = (self.os.group_delay() + inner + filters).round() as usize;
         self.reset();
     }
 
@@ -642,6 +662,7 @@ impl Mono for Forge {
         self.tone.reset();
         self.geq.reset();
         self.power.reset();
+        self.power_os.reset();
         for lp in self.pi_lp.iter_mut().chain(&mut self.xfmr) {
             lp.reset();
         }
@@ -657,6 +678,7 @@ impl Mono for Forge {
             tone,
             geq,
             power,
+            power_os,
             xfmr,
             pi_lp,
             ..
@@ -670,9 +692,11 @@ impl Mono for Forge {
                 let t = geq.tick(tone.tick(*v));
                 *v = pi1.lowpass(pi0.lowpass(t + ANTI_DENORMAL)) * drive;
             }
-            for v in hi.iter_mut() {
-                *v = power.tick(*v);
-            }
+            power_os.process(hi, |hh| {
+                for v in hh.iter_mut() {
+                    *v = power.tick(*v);
+                }
+            });
             let [lp0, lp1] = xfmr;
             for v in hi.iter_mut() {
                 *v = lp1.lowpass(lp0.lowpass(*v + ANTI_DENORMAL));
