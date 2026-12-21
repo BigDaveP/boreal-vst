@@ -1,4 +1,4 @@
-//! CLAMP: noise gate. Peak detector with hysteresis, 0.2 ms attack, 10 ms hold,
+//! CLAMP: noise gate. RMS detector with hysteresis, 0.2 ms attack, 10 ms hold,
 //! then a release of `decay_ms` (time to fall 60 dB). No lookahead: zero latency.
 
 use crate::Mono;
@@ -6,10 +6,9 @@ use crate::util::{Smoother, db_to_gain};
 
 const ATTACK_MS: f32 = 0.2;
 const HOLD_MS: f32 = 10.0;
-/// Detector: the peak is held this long, then falls with `DETECTOR_TAU_MS`.
-/// The hold bridges the half-cycles of a low note so the envelope does not ripple.
-const DETECTOR_HOLD_MS: f32 = 8.0;
-const DETECTOR_TAU_MS: f32 = 2.0;
+/// Detector: running RMS (one-pole on the square). Unlike a peak detector it
+/// ignores the 3-sigma crests of hiss, so -70 dB RMS hiss reads -70 dB.
+const DETECTOR_TAU_MS: f32 = 5.0;
 /// The gate closes this far below the opening threshold.
 const HYSTERESIS_DB: f32 = 6.0;
 const SMOOTH_MS: f32 = 20.0;
@@ -38,11 +37,10 @@ pub struct Clamp {
     thresh: Smoother,
     release: Smoother,
     attack_coef: f32,
-    detector_decay: f32,
+    detector_coef: f32,
     hold_samples: u32,
-    detector_hold_samples: u32,
     env: f32,
-    detector_hold: u32,
+    ms: f32,
     hold: u32,
     open: bool,
     gain: f32,
@@ -56,11 +54,10 @@ impl Clamp {
             thresh: Smoother::new(SMOOTH_MS),
             release: Smoother::new(SMOOTH_MS),
             attack_coef: 0.0,
-            detector_decay: 0.0,
+            detector_coef: 0.0,
             hold_samples: 0,
-            detector_hold_samples: 0,
             env: 0.0,
-            detector_hold: 0,
+            ms: 0.0,
             hold: 0,
             open: false,
             gain: 0.0,
@@ -100,9 +97,8 @@ impl Mono for Clamp {
     fn prepare(&mut self, sample_rate: f32, _max_block: usize) {
         self.sr = sample_rate;
         self.attack_coef = 1.0 - (-1.0 / (ATTACK_MS * 0.001 * sample_rate)).exp();
-        self.detector_decay = (-1.0 / (DETECTOR_TAU_MS * 0.001 * sample_rate)).exp();
+        self.detector_coef = 1.0 - (-1.0 / (DETECTOR_TAU_MS * 0.001 * sample_rate)).exp();
         self.hold_samples = self.samples(HOLD_MS);
-        self.detector_hold_samples = self.samples(DETECTOR_HOLD_MS);
         self.thresh.prepare(sample_rate);
         self.release.prepare(sample_rate);
         let s = self.settings;
@@ -113,7 +109,7 @@ impl Mono for Clamp {
 
     fn reset(&mut self) {
         self.env = 0.0;
-        self.detector_hold = 0;
+        self.ms = 0.0;
         self.hold = 0;
         self.open = false;
         self.gain = 0.0;
@@ -124,20 +120,13 @@ impl Mono for Clamp {
         for x in buf.iter_mut() {
             let thr_open = self.thresh.next();
             let release = self.release.next();
-            let a = x.abs();
 
-            // Peak detector with hold.
-            if a >= self.env {
-                self.env = a;
-                self.detector_hold = self.detector_hold_samples;
-            } else if self.detector_hold > 0 {
-                self.detector_hold -= 1;
-            } else {
-                self.env *= self.detector_decay;
-                if self.env < 1e-12 {
-                    self.env = 0.0;
-                }
+            // RMS detector.
+            self.ms += (*x * *x - self.ms) * self.detector_coef;
+            if self.ms < 1e-24 {
+                self.ms = 0.0;
             }
+            self.env = self.ms.sqrt();
 
             // Gate state with hysteresis and hold.
             if self.env > thr_open {
