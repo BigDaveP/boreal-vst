@@ -17,7 +17,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
 $root = Split-Path -Parent $PSScriptRoot
 foreach ($required in 'LICENSE', 'target\bundled\Boreal.vst3', 'target\bundled\Boreal.clap', 'installer\assets\boreal.ico') {
     if (-not (Test-Path (Join-Path $root $required))) {
-        throw "Missing $required: the installer cannot be built without it."
+        throw "Missing ${required}: the installer cannot be built without it."
     }
 }
 

@@ -14,6 +14,7 @@ Inno Setup 6, assistant en **français et en anglais** (la langue se choisit au 
 | `boreal.iss` | le script Inno Setup (UTF-8 avec BOM : le nom a un accent) |
 | `assets/` | images de l'assistant (`wizard-*.bmp`, 100 % à 200 %) et `boreal.ico` (16 à 256), **générées** par `cargo xtask art` (ne pas modifier à la main ; `cargo xtask art --check` les vérifie sur la CI Linux) |
 | `build.ps1` | construit `target\installer\Boreal-Setup-<version>.exe` (cherche Inno Setup 6, l'installe avec Chocolatey sinon) |
+| `check-syntax.ps1` | analyse la syntaxe de tous les `installer/*.ps1` sans les exécuter (`pwsh -NoProfile -File installer/check-syntax.ps1`) ; la CI Linux le lance, à lancer aussi avant de pousser |
 | `test-install.ps1` | tests d'installation silencieuse, lancés par la CI Windows : `/LANG=french` et `/LANG=english`, désinstallation, installation par-dessus, `/COMPONENTS=vst3` |
 
 ## Construire à la main (Windows)

@@ -42,6 +42,18 @@ jobs:
       - name: Check the generated images
         run: cargo xtask art --check
 
+  # The installer's PowerShell scripts are only run on Windows, late in the build job: parse them here,
+  # cheaply, so a syntax error shows up at once (pwsh is preinstalled on ubuntu-latest).
+  installer-scripts:
+    name: installer scripts (syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse installer/*.ps1
+        shell: pwsh
+        run: ./installer/check-syntax.ps1
+
   # Snapshot tests of the window (egui_kittest, rendered with wgpu on Mesa's
   # software Vulkan driver). References in crates/boreal-gui/tests/snapshots/;
   # to update them, run with UPDATE_SNAPSHOTS=1 and commit the images.

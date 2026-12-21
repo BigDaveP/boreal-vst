@@ -97,7 +97,7 @@ function Assert-Plugins {
 }
 
 function Test-Language([string]$Lang, [string]$Code) {
-    Write-Host "== /LANG=$Lang: install, then uninstall"
+    Write-Host "== /LANG=${Lang}: install, then uninstall"
     Install $setup @("/LANG=$Lang")
     Assert-Plugins
     Assert-Language $Code
