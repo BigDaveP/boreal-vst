@@ -11,7 +11,7 @@
 //! The clean path is delayed by the oversampler's latency so both paths stay
 //! time-aligned. Only the clipper runs at the oversampled rate; the filters
 //! and gains run at the base rate. DRIVE sets the gain `G` of the clipped
-//! path (4x at 0, 63x at 10); with DRIVE 0 the stage is a gentle mid hump.
+//! path (4x at 0, 400x = +40 dB at 10); with DRIVE 0 the stage is a gentle mid hump.
 
 use crate::Mono;
 use crate::oversample::Oversampler;
@@ -23,11 +23,15 @@ const OVERSAMPLING: usize = 4;
 /// Gain of the clipped path at DRIVE 0 (linear).
 const BASE_GAIN: f32 = 4.0;
 /// Extra gain at DRIVE 10, in dB.
-const DRIVE_RANGE_DB: f32 = 24.0;
+const DRIVE_RANGE_DB: f32 = 40.0;
 /// Output compensation so that DRIVE 0 / LEVEL 5 is unity at 1 kHz.
 const UNITY_COMP_DB: f32 = -10.95;
 /// Output gain change per LEVEL knob unit, in dB.
 const LEVEL_DB_PER_UNIT: f32 = 3.0;
+/// Feedback network of the clipping stage: fixed resistor, drive pot, cap.
+const R_FIXED: f32 = 51_000.0;
+const R_DRIVE_MAX: f32 = 500_000.0;
+const C_FB: f32 = 51e-12;
 /// Fed to the recursive filters so their states never decay into denormals.
 const ANTI_DENORMAL: f32 = 1e-20;
 
@@ -59,6 +63,8 @@ pub struct Ember {
     tone: Smoother,
     level: Smoother,
     hp: Biquad,
+    pre_lp: f32,
+    adaa_x1: f32,
     lp: Biquad,
     last_tone: f32,
     os: Oversampler,
@@ -67,6 +73,25 @@ pub struct Ember {
     /// Delay line for the clean path (`latency` long, empty when no delay).
     delay: Vec<f32>,
     delay_pos: usize,
+}
+
+/// ln(cosh(x)), the antiderivative of tanh, without overflow.
+fn ln_cosh(x: f32) -> f32 {
+    let a = x.abs();
+    a + (-2.0 * a).exp().ln_1p() - std::f32::consts::LN_2
+}
+
+/// First-order antiderivative anti-aliased tanh: the average of tanh over
+/// the segment `x1..x`. Adds half an oversampled sample of delay (0.125
+/// base-rate samples at 4x) to the clipped path.
+#[inline]
+fn tanh_adaa(x: f32, x1: f32) -> f32 {
+    let dx = x - x1;
+    if dx.abs() < 1e-4 {
+        (0.5 * (x + x1)).tanh()
+    } else {
+        (ln_cosh(x) - ln_cosh(x1)) / dx
+    }
 }
 
 fn tone_hz(tone: f32) -> f32 {
@@ -82,6 +107,8 @@ impl Ember {
             tone: Smoother::new(SMOOTH_MS),
             level: Smoother::new(SMOOTH_MS),
             hp: Biquad::default(),
+            pre_lp: 0.0,
+            adaa_x1: 0.0,
             lp: Biquad::default(),
             last_tone: f32::NAN,
             os: Oversampler::new(OVERSAMPLING),
@@ -137,6 +164,8 @@ impl Mono for Ember {
 
     fn reset(&mut self) {
         self.hp.reset();
+        self.pre_lp = 0.0;
+        self.adaa_x1 = 0.0;
         self.lp.reset();
         self.os.reset();
         self.delay.fill(0.0);
@@ -154,12 +183,22 @@ impl Mono for Ember {
             for (x, w) in chunk.iter().zip(self.wet[..n].iter_mut()) {
                 let drive = self.drive.next();
                 let g = BASE_GAIN * db_to_gain(drive * DRIVE_RANGE_DB / 10.0);
-                *w = self.hp.tick(*x + ANTI_DENORMAL) * g;
+                // Gain rolls off above fc = 1/(2 pi (R_fixed + R_drive) C): ~60 kHz
+                // at DRIVE 0 down to ~5.7 kHz at DRIVE 10. One-pole, per sample.
+                let r = R_FIXED + R_DRIVE_MAX * drive / 10.0;
+                let wc = 1.0 / (r * C_FB);
+                let a = wc / (wc + self.sr * 2.0);
+                let v = self.hp.tick(*x + ANTI_DENORMAL) * g;
+                self.pre_lp += a * (v - self.pre_lp);
+                *w = self.pre_lp;
             }
             // The clipper alone runs oversampled.
+            let x1 = &mut self.adaa_x1;
             self.os.process(&mut self.wet[..n], |hi| {
                 for v in hi.iter_mut() {
-                    *v = v.tanh();
+                    let x = *v;
+                    *v = tanh_adaa(x, *x1);
+                    *x1 = x;
                 }
             });
             // Mix with the latency-matched clean path, tone, level.

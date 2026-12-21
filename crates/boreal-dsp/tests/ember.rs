@@ -18,6 +18,13 @@ fn knobs(drive: f32, tone: f32, level: f32) -> EmberSettings {
     EmberSettings { drive, tone, level }
 }
 
+fn gain_at_secs(sr: f32, e: &mut Ember, hz: f32, dbfs: f32, secs: f32, skip: f32) -> f32 {
+    let x = sine(sr, hz, dbfs, secs);
+    let y = process_in_blocks(e, &x, 64);
+    let from = (skip * sr) as usize;
+    magnitude_db_at(&y[from..], sr, hz) - magnitude_db_at(&x[from..], sr, hz)
+}
+
 /// Steady-state response of `e` to a sine, skipping the first 0.25 s.
 fn gain_at(sr: f32, e: &mut Ember, hz: f32, dbfs: f32) -> f32 {
     let x = sine(sr, hz, dbfs, 1.0);
@@ -123,21 +130,29 @@ fn ember_block_invariance() {
 }
 
 #[test]
-fn ember_latency_aligns_clean_path() {
-    // At DRIVE 0 the output is nearly linear: the impulse response peaks near
-    // `latency` (the wet path's filters shift it by a few samples; a coarse sanity check only).
-    for sr in RATES {
+fn ember_no_comb() {
+    // DRIVE 0, small signal: the response must be smooth. A clean path that is
+    // not delayed by the oversampler latency makes a notch (comb) in the mix.
+    for sr in [48_000.0, 96_000.0] {
         let mut e = make(sr, knobs(0.0, 10.0, 5.0));
-        let y = process_in_blocks(&mut e, &impulse(512), 64);
-        assert!(e.latency() > 0);
-        let peak = (0..y.len())
-            .max_by(|&i, &j| y[i].abs().total_cmp(&y[j].abs()))
-            .unwrap();
-        assert!(
-            peak.abs_diff(e.latency()) <= 6,
-            "sr {sr}: peak at {peak}, latency {}",
-            e.latency()
-        );
+        let mut resp = Vec::new();
+        let mut hz = 100.0f32;
+        while hz <= 15_000.0 {
+            e.reset();
+            resp.push((hz, gain_at_secs(sr, &mut e, hz, -40.0, 0.5, 0.2)));
+            hz *= 2f32.powf(1.0 / 12.0);
+        }
+        for w in resp.windows(3) {
+            let mean = 0.5 * (w[0].1 + w[2].1);
+            assert!(
+                w[1].1 >= mean - 1.0,
+                "sr {sr}: notch at {} Hz: {} dB vs neighbours {} / {}",
+                w[1].0,
+                w[1].1,
+                w[0].1,
+                w[2].1
+            );
+        }
     }
 }
 
