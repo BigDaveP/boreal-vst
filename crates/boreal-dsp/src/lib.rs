@@ -1,5 +1,6 @@
 //! Boréal DSP: framework-independent audio processing.
 
+pub mod calibration;
 pub mod util;
 
 #[cfg(feature = "testkit")]
