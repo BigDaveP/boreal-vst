@@ -63,7 +63,7 @@ pub struct Ember {
     tone: Smoother,
     level: Smoother,
     hp: Biquad,
-    pre_lp: f32,
+    pre_lp: OnePole,
     adaa_x1: f32,
     lp: Biquad,
     last_tone: f32,
@@ -94,6 +94,32 @@ fn tanh_adaa(x: f32, x1: f32) -> f32 {
     }
 }
 
+/// Cutoff of the clipping stage's gain roll-off: 1 / (2 pi (R_fixed + R_drive) C),
+/// about 61 kHz at DRIVE 0 down to 5.7 kHz at DRIVE 10.
+fn preclip_fc(drive: f32) -> f32 {
+    let r = R_FIXED + R_DRIVE_MAX * drive / 10.0;
+    1.0 / (2.0 * std::f32::consts::PI * r * C_FB)
+}
+
+/// Zero-delay-feedback (TPT) one-pole low-pass with a per-sample cutoff.
+/// `fc` is prewarped with `tan` and capped at 0.45 of the rate it runs at.
+#[derive(Clone, Copy, Debug, Default)]
+struct OnePole {
+    s: f32,
+}
+
+impl OnePole {
+    #[inline]
+    fn tick(&mut self, x: f32, fc: f32, rate: f32) -> f32 {
+        let g = (std::f32::consts::PI * fc.min(0.45 * rate) / rate).tan();
+        let k = g / (1.0 + g);
+        let v = (x - self.s) * k;
+        let y = v + self.s;
+        self.s = y + v;
+        y
+    }
+}
+
 fn tone_hz(tone: f32) -> f32 {
     1000.0 * 6.0f32.powf(tone.clamp(0.0, 10.0) / 10.0)
 }
@@ -107,7 +133,7 @@ impl Ember {
             tone: Smoother::new(SMOOTH_MS),
             level: Smoother::new(SMOOTH_MS),
             hp: Biquad::default(),
-            pre_lp: 0.0,
+            pre_lp: OnePole::default(),
             adaa_x1: 0.0,
             lp: Biquad::default(),
             last_tone: f32::NAN,
@@ -164,7 +190,7 @@ impl Mono for Ember {
 
     fn reset(&mut self) {
         self.hp.reset();
-        self.pre_lp = 0.0;
+        self.pre_lp = OnePole::default();
         self.adaa_x1 = 0.0;
         self.lp.reset();
         self.os.reset();
@@ -183,14 +209,9 @@ impl Mono for Ember {
             for (x, w) in chunk.iter().zip(self.wet[..n].iter_mut()) {
                 let drive = self.drive.next();
                 let g = BASE_GAIN * db_to_gain(drive * DRIVE_RANGE_DB / 10.0);
-                // Gain rolls off above fc = 1/(2 pi (R_fixed + R_drive) C): ~60 kHz
-                // at DRIVE 0 down to ~5.7 kHz at DRIVE 10. One-pole, per sample.
-                let r = R_FIXED + R_DRIVE_MAX * drive / 10.0;
-                let wc = 1.0 / (r * C_FB);
-                let a = wc / (wc + self.sr * 2.0);
+                // The pre-clip low-pass runs at the base rate.
                 let v = self.hp.tick(*x + ANTI_DENORMAL) * g;
-                self.pre_lp += a * (v - self.pre_lp);
-                *w = self.pre_lp;
+                *w = self.pre_lp.tick(v, preclip_fc(drive), self.sr);
             }
             // The clipper alone runs oversampled.
             let x1 = &mut self.adaa_x1;
@@ -227,5 +248,52 @@ impl Mono for Ember {
 
     fn latency(&self) -> usize {
         self.os.latency()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Steady-state amplitude ratio of the one-pole for a sine at `hz`.
+    fn gain(rate: f32, fc: f32, hz: f32) -> f32 {
+        let mut f = OnePole::default();
+        let n = (rate * 0.2) as usize;
+        let mut peak = 0.0f32;
+        for i in 0..n {
+            let x = (2.0 * std::f32::consts::PI * hz * i as f32 / rate).sin();
+            let y = f.tick(x, fc, rate);
+            if i > n / 2 {
+                peak = peak.max(y.abs());
+            }
+        }
+        peak
+    }
+
+    #[test]
+    fn preclip_lowpass_minus_3db_at_formula_fc() {
+        let half_power = std::f32::consts::FRAC_1_SQRT_2;
+        for rate in [44_100.0f32, 48_000.0, 96_000.0, 192_000.0] {
+            for drive in [0.0f32, 5.0, 10.0] {
+                let fc = preclip_fc(drive);
+                if fc >= 0.45 * rate {
+                    continue;
+                }
+                // -3 dB point within +-3 %: above the half-power level
+                // 3 % below fc, below it 3 % above.
+                let lo = gain(rate, fc, fc * 0.97);
+                let hi = gain(rate, fc, fc * 1.03);
+                assert!(
+                    lo > half_power && hi < half_power,
+                    "rate {rate} drive {drive} fc {fc}: {lo} / {hi}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn preclip_fc_range() {
+        assert!((preclip_fc(10.0) - 5_660.0).abs() < 100.0);
+        assert!((preclip_fc(0.0) - 61_200.0).abs() < 1_000.0);
     }
 }

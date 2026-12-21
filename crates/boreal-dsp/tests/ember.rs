@@ -131,8 +131,8 @@ fn ember_block_invariance() {
 
 #[test]
 fn ember_no_comb() {
-    // DRIVE 0, small signal: the response must be smooth. A clean path that is
-    // not delayed by the oversampler latency makes a notch (comb) in the mix.
+    // DRIVE 0, small signal: guards against response irregularities (notches).
+    // It does not prove clean-path alignment (checked in review).
     for sr in [48_000.0, 96_000.0] {
         let mut e = make(sr, knobs(0.0, 10.0, 5.0));
         let mut resp = Vec::new();
