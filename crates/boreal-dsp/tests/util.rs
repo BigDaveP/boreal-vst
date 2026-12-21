@@ -200,3 +200,79 @@ fn run_no_alloc_catches_allocation() {
         std::hint::black_box(&v);
     });
 }
+
+#[test]
+fn aliasing_clean_off_bin_sines() {
+    for (f0, secs) in [
+        (1000.5f32, 1.0f32),
+        (82.41, 1.0),
+        (329.63, 1.0),
+        (1000.0, 65536.0 / 48000.0),
+    ] {
+        let x = sine(48_000.0, f0, -6.0, secs);
+        let al = aliasing_db(&x, 48_000.0, f0);
+        assert!(al < -80.0, "f0 {f0}: {al}");
+    }
+}
+
+#[test]
+fn aliasing_ignores_dc() {
+    let x: Vec<f32> = sine(48_000.0, 1000.0, -6.0, 1.0)
+        .iter()
+        .map(|v| v + 0.1)
+        .collect();
+    assert!(aliasing_db(&x, 48_000.0, 1000.0) < -80.0);
+}
+
+#[test]
+fn aliasing_probe_makes_folds_visible() {
+    let sr = 48_000.0;
+    let f = aliasing_probe_hz(sr, 3000.0, 1.0);
+    assert!((f - 3000.0).abs() <= 50.0, "probe {f}");
+    let clip: Vec<f32> = sine(sr, f, 0.0, 1.0)
+        .iter()
+        .map(|v| v.clamp(-0.3, 0.3))
+        .collect();
+    let al = aliasing_db(&clip, sr, f);
+    assert!(al > -60.0, "aliasing {al}");
+    // 3 kHz itself hides the folds.
+    let clip3: Vec<f32> = sine(sr, 3000.0, 0.0, 1.0)
+        .iter()
+        .map(|v| v.clamp(-0.3, 0.3))
+        .collect();
+    assert!(aliasing_db(&clip3, sr, 3000.0) < -60.0);
+}
+
+#[test]
+fn smoother_repeated_same_target_does_not_restart() {
+    let mut s = Smoother::new(20.0);
+    s.prepare(48_000.0);
+    s.snap(0.0);
+    let mut out = Vec::new();
+    for _ in 0..70 {
+        s.set_target(1.0);
+        for _ in 0..16 {
+            out.push(s.next());
+        }
+    }
+    assert!(out[959] < 1.0);
+    assert_eq!(out[960], 1.0);
+}
+
+#[test]
+fn smoother_retarget_ramps_from_current() {
+    let mut s = Smoother::new(20.0);
+    s.prepare(48_000.0);
+    s.snap(0.0);
+    s.set_target(1.0);
+    for _ in 0..480 {
+        s.next();
+    }
+    let mid = s.next();
+    assert!((mid - 0.5).abs() < 0.01);
+    s.set_target(0.0);
+    let out: Vec<f32> = (0..1000).map(|_| s.next()).collect();
+    assert!((out[0] - (mid + 1.0 / 960.0)).abs() < 1e-3);
+    assert!(out[958] > 0.0);
+    assert_eq!(out[960], 0.0);
+}

@@ -44,7 +44,7 @@ impl Smoother {
     }
 
     pub fn set_target(&mut self, v: f32) {
-        if v == self.target && self.remaining == 0 {
+        if v == self.target {
             return;
         }
         self.target = v;

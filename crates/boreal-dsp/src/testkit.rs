@@ -99,8 +99,10 @@ pub fn magnitude_db_at(x: &[f32], sr: f32, hz: f32) -> f32 {
     (20.0 * amp.max(1e-15).log10()) as f32
 }
 
-/// Strongest spectral component below 20 kHz that is not within ±3 bins of a
-/// multiple of `f0`, relative to the fundamental, in dB.
+/// Strongest spectral component below 20 kHz that is not within ±6 bins of a
+/// multiple of `f0` (DC, the 0th multiple, included), relative to the
+/// fundamental, in dB. ±6 bins covers the Blackman-Harris main lobe (±4 bins)
+/// plus its first sidelobes, so an off-bin sine reads below -80 dB.
 pub fn aliasing_db(x: &[f32], sr: f32, f0: f32) -> f32 {
     let n = x.len();
     let w = blackman_harris(n);
@@ -109,21 +111,65 @@ pub fn aliasing_db(x: &[f32], sr: f32, f0: f32) -> f32 {
     let mut spec = fft.make_output_vec();
     fft.process(&mut buf, &mut spec).expect("fft");
     let mag: Vec<f32> = spec.iter().map(|c| c.norm()).collect();
-    let bin_hz = sr / n as f32;
-    let f0_bin = (f0 / bin_hz).round() as usize;
-    let fund = mag[f0_bin.saturating_sub(3)..=(f0_bin + 3).min(mag.len() - 1)]
+    let bin_hz = sr as f64 / n as f64;
+    let f0_bins = f0 as f64 / bin_hz;
+    let f0_bin = f0_bins.round() as usize;
+    let fund = mag[f0_bin.saturating_sub(6)..=(f0_bin + 6).min(mag.len() - 1)]
         .iter()
         .fold(0.0f32, |m, &v| m.max(v));
     let top = ((20_000.0 / bin_hz) as usize).min(mag.len() - 1);
     let mut worst = 0.0f32;
     for (k, &m) in mag.iter().enumerate().take(top + 1) {
-        let h = (k as f32 * bin_hz / f0).round().max(1.0);
-        let dist = (k as f32 * bin_hz - h * f0).abs() / bin_hz;
-        if dist > 3.0 {
+        let h = (k as f64 / f0_bins).round();
+        if (k as f64 - h * f0_bins).abs() > 6.0 {
             worst = worst.max(m);
         }
     }
     20.0 * (worst.max(1e-15) / fund.max(1e-15)).log10()
+}
+
+/// The frequency to use in aliasing tests: near `near_hz`, exactly on an FFT
+/// bin for `secs` seconds at `sr` (as `aliasing_db` analyses it), and chosen
+/// so that the folded images of k·f0 (k <= 200, k·f0 above Nyquist) land at
+/// least 12 bins from every in-band harmonic and from DC. Picking e.g. 3 kHz
+/// at 48 kHz would hide folds, because they fall exactly on harmonics.
+/// Searches within ±50 Hz; if no frequency reaches 12 bins, returns the best one.
+pub fn aliasing_probe_hz(sr: f32, near_hz: f32, secs: f32) -> f32 {
+    let n = (sr * secs).round() as i64;
+    let bin_hz = sr as f64 / n as f64;
+    let centre = (near_hz as f64 / bin_hz).round() as i64;
+    let span = (50.0 / bin_hz).floor() as i64;
+    let score = |m: i64| -> i64 {
+        let mut worst = i64::MAX;
+        for k in 1..=200i64 {
+            if 2 * k * m <= n {
+                continue; // in band
+            }
+            let mut r = (k * m) % n;
+            if r > n / 2 {
+                r = n - r;
+            }
+            let rem = r % m;
+            worst = worst.min(rem.min(m - rem));
+        }
+        worst
+    };
+    let (mut best, mut best_score) = (centre, -1);
+    for d in 0..=span {
+        for m in [centre + d, centre - d] {
+            if m < 1 {
+                continue;
+            }
+            let sc = score(m);
+            if sc >= 12 {
+                return (m as f64 * bin_hz) as f32;
+            }
+            if sc > best_score {
+                (best, best_score) = (m, sc);
+            }
+        }
+    }
+    (best as f64 * bin_hz) as f32
 }
 
 /// Fails if the largest sample-to-sample step in the 20 ms after `change_at`
