@@ -6,7 +6,7 @@
 
 **Architecture :** les scripts Python de `tools/art/` exportent des calques SVG et un `manifest.json` (positions des contrôles) ; `cargo xtask art` les rastérise avec `resvg` en PNG 1x et 2x et en *filmstrips* de 128 images, dans `crates/boreal-gui/assets/gen/` (fichiers versionnés). La crate `boreal-gui` (egui via `nice-plug-egui`) pose ces images, dessine en direct ce qui bouge (aiguilles, points du VFD, bulles) et parle aux paramètres à travers un trait `Bridge` qu'on remplace par un faux dans les tests. Le fil audio publie les niveaux et la hauteur de l'accordeur dans des atomiques ; rien ne verrouille.
 
-**Tech Stack :** Rust 1.100.1 (épinglé), `nice-plug` 0.4.2, `nice-plug-egui` 0.6.0 (egui 0.37, OpenGL), `resvg` 0.51 (dans `xtask` seulement), `png` (décodage dans `boreal-gui`), `serde_json`, `egui_kittest` (version alignée sur egui 0.37, feature `wgpu` + `snapshot`, tests seulement), `windows-sys` (Windows seulement), Python 3 + `fontTools` épinglé, police Archivo (OFL).
+**Tech Stack :** Rust 1.100.1 (épinglé), `nice-plug` 0.4.2, `nice-plug-egui` 0.6.0 (egui 0.37, OpenGL), `resvg` 0.51 (dans `xtask` seulement), `png` (décodage dans `boreal-gui`), `serde_json`, `egui_kittest` (version alignée sur egui 0.37, feature `wgpu` + `snapshot`, tests seulement), `windows-sys` (Windows seulement), `sys-locale`, Inno Setup 6 (installeur Windows, en CI), Python 3 + `fontTools` épinglé, police Archivo (OFL).
 
 **Spec :** `docs/superpowers/specs/2026-12-20-boreal-design.md` (sections 4.3, 5.1, 5.8, 6.1, 6.2, 6.4, 9 étape 3). Design system : `design/project/` (README et `components/*/README.md`). Décisions et points reportés : `docs/superpowers/notes/2026-12-21-fondations-decisions.md`.
 
@@ -20,7 +20,7 @@
 - Knob : rotation **300°** (7 h à 5 h), **128 images** par filmstrip, glisser vertical (**250 px** = course complète), **Maj** = 10 fois plus fin, **double-clic** = valeur par défaut, molette = **1 %** par cran, bulle de valeur (`ember-300` sur `bg-000`) seulement pendant le survol ou le geste, qui s'efface **1 s** après. Clic droit : rien à cette étape (MIDI learn à l'étape 7).
 - VU : ressort amorti **ωn = 16,7 rad/s, ζ = 0,8** ; aiguille de l'accordeur **ωn = 8 rad/s, ζ = 1,0** ; intégration **exacte** (solution analytique sur chaque pas), donc indépendante du nombre d'images par seconde. Échelle −20 à +3 VU, **0 VU = −18 dBFS** par défaut (réglable). « Réduire les animations » du système : les aiguilles sautent à leur valeur.
 - Le VU suit le **RMS** (constante de temps **300 ms**), jamais la crête.
-- Aucun texte que le vrai matériel n'aurait pas ; pas de valeur au repos (design system, principes 1 et 2). Le texte des menus et du panneau de réglages est en **français**, en Archivo (règle R31).
+- Aucun texte que le vrai matériel n'aurait pas ; pas de valeur au repos (design system, principes 1 et 2). Le texte des menus et du panneau de réglages existe en **français et en anglais**, en Archivo (règle R31) ; aucune chaîne affichée n'est écrite en dur hors de `i18n.rs`.
 - Tout texte des images est **converti en tracés** à l'export ; aucun `<text>` ni `var(` ne reste dans un SVG exporté.
 - Images et polices : licences libres seulement, consignées dans `ASSETS.md` avec leur sha256.
 - Chaque nouveau dessin passe par l'auteur avant d'entrer dans l'interface (spec §6.4) : les changements de façade de cette étape (bouton RES et interrupteur EQ de FORGE) sont montrés à l'auteur avec le plan.
@@ -31,12 +31,13 @@
 | # | Règle | Pourquoi | Si c'est faux |
 |---|---|---|---|
 | R30 | `tuner_on` n'est plus un paramètre : l'accordeur s'ouvre par l'interface (icône diapason ou touche `T`), son état vit dans un atomique non sauvegardé. | Point reporté : un projet enregistré pendant l'accordage rouvrait muet. Un accordeur n'a rien à faire dans l'automation. | Un projet de l'étape 2 qui automatisait `tuner_on` perd cette piste (l'hôte l'ignore). |
-| R31 | Interface en français (menus, réglages). | L'auteur est francophone, le README est en français. | Traduire une vingtaine de chaînes. |
+| R31 | Interface bilingue français/anglais. La langue se choisit dans l'assistant d'installation Windows (qui l'écrit dans `C:\ProgramData\Boreal\install.toml`) et se change dans les réglages du plugin (`UserSettings::language`, prioritaire). Sans l'un ni l'autre (macOS, installation à la main) : la langue du système si c'est le français, sinon l'anglais. Les noms de paramètres vus par l'hôte restent en anglais. | Demande de l'auteur ; le projet est public. | Rien : les deux langues existent. |
 | R32 | Barre du haut de l'étape 3 : icône, plaque, VFD (« INIT »), diapason, VU IN/OUT, volume, réglages. A/B, ‹ › et looper n'apparaissent qu'avec leur fonction. | Pas de bouton mort. | Rien à défaire. |
 | R33 | FORGE gagne un petit knob chromé **RES** (Resonance) et un mini-interrupteur **EQ** (EQ graphique on/off) sur son panneau ; les six grands knobs montrent le canal choisi. | Ces deux paramètres existent sans place sur la façade. | Redessiner deux éléments. |
 | R34 | Accordeur de l'étape 3 : note, octave, lampes bémol/dièse, aiguille ±50 ¢, écart imprimé. Le choix d'accordage et les points des cordes arrivent à l'étape 4. | Garder l'étape centrée sur la fenêtre et les contrôles. | Ajouter une liste d'accordages. |
 | R35 | Les PNG générés sont versionnés ; la CI Linux les régénère et échoue s'ils diffèrent. | Ni Python ni police à installer pour compiler le plugin. | Le dépôt grossit d'environ 15 Mo. |
-| R36 | Les réglages globaux (`UserSettings`) passent dans `boreal-gui` (le plugin les réexporte) et gagnent `a4_hz`, `vu_ref_dbfs`, `ui_scale`. | L'interface les lit et les écrit ; `boreal-gui` ne peut pas dépendre de `boreal-plugin`. | Déplacer un fichier. |
+| R37 | Installeur Windows **Inno Setup 6** (assistant en français et en anglais, langue choisie au premier écran), construit en CI à chaque push : installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP`, écrit la langue, avec désinstalleur. Non signé (avertissement SmartScreen expliqué dans le README). | Demande de l'auteur ; Inno Setup est libre et sait faire un assistant bilingue. | Changer d'outil d'installation. |
+| R36 | Les réglages globaux (`UserSettings`) passent dans `boreal-gui` (le plugin les réexporte) et gagnent `a4_hz`, `vu_ref_dbfs`, `ui_scale`, `language`. | L'interface les lit et les écrit ; `boreal-gui` ne peut pas dépendre de `boreal-plugin`. | Déplacer un fichier. |
 
 ## Review Focus
 
@@ -71,10 +72,12 @@ crates/boreal-gui/
   src/vfd.rs                    police 5×7 et dessin des points
   src/widgets/{knob,switch,slider,channel}.rs
   src/views/{topbar,floor,stage,rack,tuner,settings}.rs
+  src/i18n.rs                   Lang { Fr, En }, Text (clés), tr(), langue par défaut
   src/app.rs                    BorealUi (testable sans hôte) et NiceEguiApp
   src/motion.rs                 « réduire les animations » (Windows ; ailleurs : non)
   tests/                        tests de widgets et captures (egui_kittest)
 crates/boreal-dsp/src/meter.rs  RmsMeter
+installer/boreal.iss             script Inno Setup (assistant FR/EN)
 ```
 
 ## Interfaces communes
@@ -218,11 +221,13 @@ pub struct Shared {
 
 **Interfaces :**
 - Consumes : `Chain::levels`, `Chain::tuner`, `CalibrationMeter` (tâche 3).
-- Produces : `Shared` et `Bridge` (voir « Interfaces communes ») ; `UserSettings { cal_dbfs, a4_hz, vu_ref_dbfs, ui_scale }` avec `load_from`, `save_to`, `default_path`, `load` ; `pub enum UiScale { P75, P100, P125, P150 }` avec `factor() -> f32` ; `pub fn create_editor(params: Arc<dyn Params>, shared: Arc<Shared>, settings: UserSettings) -> Option<Box<dyn Editor>>` ; `NiceBridge` construit sur `params.param_map()` et le `GuiContext`.
+- Produces : `Shared` et `Bridge` (voir « Interfaces communes ») ; `UserSettings { cal_dbfs, a4_hz, vu_ref_dbfs, ui_scale, language: Option<Lang> }` avec `load_from`, `save_to`, `default_path`, `load` ; `pub enum UiScale { P75, P100, P125, P150 }` avec `factor() -> f32` ; `pub fn create_editor(params: Arc<dyn Params>, shared: Arc<Shared>, settings: UserSettings) -> Option<Box<dyn Editor>>` ; `NiceBridge` construit sur `params.param_map()` et le `GuiContext`.
 
 - [ ] **Step 1 : Tests qui échouent** (`crates/boreal-gui/tests/settings.rs`) :
   - `settings_clamp_a4` : fichier avec `a4_hz = 500` → 446 ; `a4_hz = "abc"` → fichier rejeté, valeurs par défaut (440).
-  - `settings_defaults` : fichier absent → `cal_dbfs = -12`, `a4_hz = 440`, `vu_ref_dbfs = -18`, `ui_scale = P100`. Bornes : `vu_ref_dbfs` dans −24..−6.
+  - `settings_defaults` : fichier absent → `cal_dbfs = -12`, `a4_hz = 440`, `vu_ref_dbfs = -18`, `ui_scale = P100`, `language = None`. Bornes : `vu_ref_dbfs` dans −24..−6.
+  - `language_resolution` : `pub fn resolve_lang(user: Option<Lang>, install_file: &Path, system_locale: Option<&str>) -> Lang`. Réglage de l'utilisateur d'abord ; sinon `install.toml` (`language = "fr"` ou `"en"`, autre valeur ignorée) ; sinon locale commençant par `fr` → `Fr` ; sinon `En`. Cas : (`Some(En)`, fichier `fr`, `fr-CA`) → `En` ; (`None`, fichier `fr`, `en-US`) → `Fr` ; (`None`, fichier absent, `fr-CA`) → `Fr` ; (`None`, fichier `"de"`, `None`) → `En`.
+  - `i18n_complete` : `tr(t, Lang::Fr)` et `tr(t, Lang::En)` sont non vides pour chaque valeur de `Text::ALL` (la table est un `match` exhaustif, le compilateur refuse une clé oubliée).
   - `settings_roundtrip` : écrire puis relire donne les mêmes valeurs.
   - `settings_save_is_atomic` : `save_to` écrit `settings.toml.tmp` puis renomme ; une lecture concurrente ne voit jamais un fichier à moitié écrit (vérifier qu'aucun `.tmp` ne reste et que le contenu est complet).
   - `settings_save_failure_leaves_no_temp` : dossier en lecture seule → `Err`, aucun fichier `.tmp`.
@@ -375,6 +380,9 @@ pub struct Shared {
   2. **La de référence** : 432 à 446 Hz, pas de 1.
   3. **0 VU** : −24 à −6 dBFS, pas de 1.
   4. **Taille de la fenêtre** : segmenté 75 % / 100 % / 125 % / 150 %.
+  5. **Langue** : segmenté Français / English ; le changement s'applique à l'image suivante.
+
+  Les libellés ci-dessous sont les versions françaises ; chaque chaîne passe par `tr()` avec sa version anglaise (« Measure 5 s », « Play hard for 5 seconds », « Apply », « Cancel », « No clear signal », « Could not save: … », « Reference A », « Window size », « Language »).
 
   Chaque changement s'applique tout de suite (atomique ou état de l'interface) et s'enregistre par `save_to` ; une erreur d'écriture s'affiche sous la ligne (« Impossible d'enregistrer : … ») sans annuler le changement pour la session.
 
@@ -383,7 +391,8 @@ pub struct Shared {
   - `calibration_no_signal` : `cal_suggest = NaN` → « Aucun signal clair », pas de bouton « Appliquer ».
   - `settings_write_error_is_shown` : chemin de réglages dans un dossier en lecture seule → message d'erreur affiché, `cal_dbfs` appliqué quand même.
   - `scale_step_resizes` : choisir 125 % → l'interface demande la taille 1500 × 1088 (arrondie) et le facteur 1,25 à l'adaptateur (voir `request_resize` dans `nice-plug-egui-0.6.0/src/editor.rs`).
-  - `snapshot_settings_open` (feature `snapshots`).
+  - `language_switch` : choisir English → le bouton de mesure affiche « Measure 5 s » et `language = Some(En)` est enregistré.
+  - `snapshot_settings_open` et `snapshot_settings_open_en` (feature `snapshots`).
 
 - [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
 
@@ -393,7 +402,39 @@ pub struct Shared {
 
 - [ ] **Step 5 : Commit** `git commit -m "GUI: settings panel with calibration wizard, A4, VU reference and window scale"`
 
-### Task 10 : Vérification dans un vrai hôte, documentation
+### Task 10 : Installeur Windows bilingue
+
+**Files :**
+- Create : `installer/boreal.iss`, `installer/README.md`
+- Modify : `tools/art/export.py`, `xtask/src/art.rs` (images de l'assistant en BMP, icône `.ico` multi-tailles 16 à 256)
+- Modify : `.github/workflows/ci.yml`
+
+**Interfaces :**
+- Consumes : `target/bundled/Boreal.vst3`, `target/bundled/Boreal.clap` (empaquetage existant) ; le format de `install.toml` lu par `resolve_lang` (tâche 4).
+- Produces : l'artefact CI `Boreal-Setup-<version>.exe`.
+
+- [ ] **Step 1 : Écrire `installer/boreal.iss`** (Inno Setup 6) :
+  - `[Languages]` : `english` (`Default.isl`) et `french` (`Languages\French.isl`) ; `ShowLanguageDialog=yes`, donc le premier écran demande la langue ;
+  - `AppName=Boréal`, `AppPublisher=BigDaveP`, version passée par `/DAppVersion=…`, `PrivilegesRequired=admin`, `ArchitecturesAllowed=x64compatible`, `ArchitecturesInstallIn64BitMode=x64compatible`, icône tirée de l'icône du logo (générée par `cargo xtask art` en `.ico`) ;
+  - **Finition « produit »** : `AppId` fixe (GUID écrit une fois dans le script, pour que les mises à jour remplacent l'ancienne version sans la désinstaller) ; `WizardStyle=modern` ; image latérale et petite image de l'assistant tirées du design system (la plaque émaillée et l'épinette sur la nuit, générées par `cargo xtask art` en BMP aux tailles 100 % à 200 % qu'Inno Setup choisit selon l'écran) ; icône de l'installeur et de la désinstallation = icône du logo ; informations de version du `.exe` remplies (`VersionInfoVersion`, `VersionInfoCompany`, `VersionInfoDescription`) ; page de licence (GPL) ; page **Composants** avec « VST3 (Ableton Live) » et « CLAP (SoundCraft) », cochés tous les deux ; aucun raccourci ni menu Démarrer inutile ;
+  - `[Files]` : le dossier `Boreal.vst3` entier vers `{commoncf64}\VST3\Boreal.vst3`, `Boreal.clap` vers `{commoncf64}\CLAP`, `LICENSE` ;
+  - `[INI]` ou `[Code]` : écrire `{commonappdata}\Boreal\install.toml` avec `language = "fr"` ou `"en"` selon `ActiveLanguage()` ;
+  - dernière page : rappel en une phrase de rescanner les plugins dans Ableton (et dans SoundCraft pour le CLAP), traduit dans les deux langues (`[CustomMessages]`) ;
+  - le désinstalleur retire les deux plugins et `install.toml`, mais jamais `%APPDATA%\Boreal\settings.toml` (la calibration de l'utilisateur).
+
+- [ ] **Step 2 : CI Windows.** Après l'empaquetage : `iscc /DAppVersion=<version> installer\boreal.iss` (Inno Setup 6 est préinstallé sur `windows-latest` ; sinon `choco install innosetup`), puis le test d'installation :
+  1. `Boreal-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=french` → les deux plugins sont aux bons endroits et `install.toml` contient `language = "fr"` ;
+  2. désinstallation silencieuse → plugins et `install.toml` absents ;
+  3. même chose avec `/LANG=english` → `language = "en"`.
+  4. installation par-dessus une installation existante (version plus récente) : réussit sans désinstaller, une seule entrée dans « Programmes et fonctionnalités » ;
+  5. `/COMPONENTS=vst3` → seul le VST3 est installé.
+  Publier l'installeur comme artefact.
+
+- [ ] **Step 3 : Lancer la CI** (push) et vérifier le job Windows. Expected : installeur produit, les deux installations silencieuses passent.
+
+- [ ] **Step 4 : Commit** `git commit -m "Bilingual Windows installer (Inno Setup) built and tested in CI"`
+
+### Task 11 : Vérification dans un vrai hôte, documentation
 
 **Files :**
 - Modify : `README.md`, `docs/superpowers/notes/2026-12-21-fondations-decisions.md`, `ASSETS.md`
@@ -401,8 +442,8 @@ pub struct Shared {
 - [ ] **Step 1 : Contrôle dans un hôte Linux.** Lancer `clap-validator` et le validateur VST3 sur les paquets ; ouvrir l'interface une fois avec un hôte CLAP minimal sous Xvfb si disponible (sinon, le noter dans le rapport). Expected : validateurs sans échec.
 
 - [ ] **Step 2 : Documentation.**
-  - `README.md` : section « Interface » (ce qu'on voit, raccourci `T`, Maj pour le réglage fin, double-clic, réglages et calibration), et note : les images sont générées par `cargo xtask art`.
-  - Document des décisions : règles R30 à R36 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
+  - `README.md` : section « Installation » (télécharger l'installeur depuis les artefacts ou la version publiée, avertissement SmartScreen de Windows pour un installeur non signé : « Informations complémentaires » puis « Exécuter quand même »), section « Interface » (ce qu'on voit, raccourci `T`, Maj pour le réglage fin, double-clic, réglages et calibration), et note : les images sont générées par `cargo xtask art`.
+  - Document des décisions : règles R30 à R37 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
   - `ASSETS.md` : Archivo (OFL), sources et sha256.
 
 - [ ] **Step 3 : Vérifier la CI** sur les trois systèmes après le push : tests, validateurs, job `art --check`, captures Linux. Expected : vert partout.
