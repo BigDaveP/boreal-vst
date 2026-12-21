@@ -4,6 +4,7 @@
 
 pub mod floor;
 pub mod rack;
+pub mod settings;
 pub mod stage;
 pub mod topbar;
 pub mod tuner;
@@ -61,13 +62,13 @@ pub struct Meters {
 }
 
 /// The whole window, back to front, with `vfd_text` on the top bar's
-/// display.
-pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) {
+/// display; `true` when the top bar's cog was clicked.
+pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> bool {
     floor::paint_pedals(scene);
     stage::paint(scene);
     floor::paint_cables(scene);
     rack::paint(scene);
-    topbar::paint(scene, meters, vfd_text);
+    topbar::paint(scene, meters, vfd_text)
 }
 
 /// The parameter behind a control: a knob or slider by its label, a lamp

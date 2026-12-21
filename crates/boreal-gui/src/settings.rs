@@ -18,6 +18,18 @@ pub const A4_DEFAULT_HZ: f32 = 440.0;
 pub const VU_REF_DEFAULT_DBFS: f32 = -18.0;
 pub const VU_REF_RANGE_DBFS: (f32, f32) = (-24.0, -6.0);
 
+/// The 0 VU level one step (1 dB) down or up from `v`: rounded to a whole
+/// dB, kept in range; the default if `v` is not a number.
+pub fn step_vu_ref(v: f32, up: bool) -> f32 {
+    let v = if v.is_finite() {
+        v.round()
+    } else {
+        VU_REF_DEFAULT_DBFS
+    };
+    let step = if up { 1.0 } else { -1.0 };
+    (v + step).clamp(VU_REF_RANGE_DBFS.0, VU_REF_RANGE_DBFS.1)
+}
+
 /// Window size steps (spec §6.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum UiScale {

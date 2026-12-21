@@ -1,9 +1,10 @@
 //! State shared by `Arc` between the plugin, the audio thread and the
 //! interface. Atomics only: the audio thread never waits on the interface
 //! (spec §6.2). Values are `Relaxed`: each is a value in its own right. The
-//! one exception is [`Shared::cal_state`]: the audio thread stores it with
-//! `Release` after the progress and the suggestion, so an `Acquire` load on
-//! the interface side sees the values that go with the state.
+//! exceptions are the calibration's handshake: the audio thread stores
+//! [`Shared::cal_state`] with `Release` after the progress and the
+//! suggestion, so an `Acquire` load on the interface side sees the values
+//! that go with the state; and [`Shared::cal_request`] (see there).
 
 use boreal_dsp::calibration::{CalibrationMeter, REFERENCE_PEAK_DBFS};
 use boreal_dsp::tuner::Reading;
@@ -45,6 +46,9 @@ pub struct Shared {
     /// Input calibration, dBFS, read every block by the audio thread.
     pub cal_dbfs: AtomicF32,
     /// Interface → audio: start a 5 s measure. The audio thread clears it.
+    /// The interface stores it with `Release` after moving `cal_state` to
+    /// idle, and the audio thread takes it with `Acquire`, so its
+    /// « measuring » always comes after that « idle ».
     pub cal_request: AtomicBool,
     /// [`CAL_IDLE`], [`CAL_MEASURING`] or [`CAL_DONE`]. The audio thread
     /// moves it to measuring and done; the interface back to idle once it
@@ -78,7 +82,7 @@ impl Shared {
     /// publishes its progress, and at the end the suggestion (NaN when no
     /// clear signal) and [`CAL_DONE`]. Does not allocate.
     pub fn run_calibration(&self, meter: &mut CalibrationMeter, input: &[f32]) {
-        if self.cal_request.swap(false, Ordering::Relaxed) {
+        if self.cal_request.swap(false, Ordering::Acquire) {
             meter.reset();
             self.cal_progress.store(0.0);
             self.cal_suggest.store(f32::NAN);

@@ -1,17 +1,19 @@
 //! The window: [`BorealUi`] draws it and runs without a host; [`BorealApp`]
 //! connects it to nice-plug-egui.
 
+use crate::WINDOW_SIZE;
 use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
-use crate::i18n::{VFD_INIT, vfd_a4};
+use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::motion::{drive_vu, reduce_motion};
-use crate::settings::UserSettings;
-use crate::shared::Shared;
+use crate::settings::{UiScale, UserSettings, step_vu_ref};
+use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, TunerPanel, a4_whole_hz, next_mode, step_a4};
+use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::Click;
 use crate::views::{self, Meters, Scene};
-use egui::{Area, Color32, Id, Key, Modifiers, Order};
+use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::params::Params;
 use nice_plug_egui::baseview::HandlerError;
@@ -49,6 +51,37 @@ pub fn install_fonts(ctx: &egui::Context) {
 /// The window repaints this often while open (60 images per second).
 pub const REPAINT_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
+/// A window scale the settings panel asked for: the window's new size in
+/// logical pixels (1200 × 870 zoomed, rounded) and egui's zoom factor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScaleRequest {
+    pub size: (u32, u32),
+    pub factor: f32,
+}
+
+impl ScaleRequest {
+    pub fn new(scale: UiScale) -> Self {
+        let factor = scale.factor();
+        let side = |v: f64| (v * f64::from(factor)).round() as u32;
+        ScaleRequest {
+            size: (side(WINDOW_SIZE.0), side(WINDOW_SIZE.1)),
+            factor,
+        }
+    }
+}
+
+/// What the editor does with the scale the panel asked for, after the
+/// frame: egui zooms by its factor. egui-baseview then resizes the window
+/// to the request's size (1200 × 870 points at the new zoom), and baseview
+/// asks the host for it through nice-plug-egui's adapter (`request_resize`
+/// in its `editor.rs`). The next frame loads the textures for the new
+/// pixels per point.
+pub fn apply_pending_scale(ctx: &egui::Context, boreal: &mut BorealUi) {
+    if let Some(request) = boreal.pending_scale.take() {
+        ctx.set_zoom_factor(request.factor);
+    }
+}
+
 /// The whole interface, independent of the host.
 pub struct BorealUi {
     bridge: Tracked,
@@ -71,6 +104,16 @@ pub struct BorealUi {
     last_time: f64,
     /// What the top bar's display showed in the last frame.
     vfd: Cow<'static, str>,
+    /// The language without a choice in the settings (installer, system).
+    default_lang: Lang,
+    /// The settings panel is open. Never with the tuner.
+    panel_open: bool,
+    /// The last save failed: why, and under which row of the panel.
+    save_error: Option<SaveError>,
+    /// A window scale for the editor to apply ([`apply_pending_scale`]).
+    pending_scale: Option<ScaleRequest>,
+    /// This window's size was checked (once, at its first frame).
+    size_checked: bool,
 }
 
 /// How often the system's reduced-motion setting is read.
@@ -92,6 +135,11 @@ impl BorealUi {
             tuner_was_open: false,
             last_time: 0.0,
             vfd: Cow::Borrowed(VFD_INIT),
+            default_lang: i18n::default_lang(),
+            panel_open: false,
+            save_error: None,
+            pending_scale: None,
+            size_checked: false,
         }
     }
 
@@ -140,37 +188,131 @@ impl BorealUi {
         &self.vfd
     }
 
-    /// Writes the settings to their file, from the interface thread. A
-    /// failed save leaves the change in force for this session.
-    fn save_settings(&self) {
+    /// The interface language: the settings' choice, otherwise the
+    /// installer's or the system's (rule R31).
+    pub fn lang(&self) -> Lang {
+        self.settings.language.unwrap_or(self.default_lang)
+    }
+
+    /// The settings panel is open.
+    pub fn settings_open(&self) -> bool {
+        self.panel_open
+    }
+
+    /// Opens the settings panel, and closes the tuner.
+    pub fn open_settings(&mut self) {
+        self.shared.tuner_open.store(false, Ordering::Relaxed);
+        self.panel_open = true;
+    }
+
+    /// The window scale the panel asked for and the editor has not yet
+    /// applied.
+    pub fn pending_scale(&self) -> Option<ScaleRequest> {
+        self.pending_scale
+    }
+
+    /// Writes the settings to their file, from the interface thread; every
+    /// save goes through here. A failed save leaves the change in force for
+    /// this session and is kept, to be shown under `row` in the panel; a
+    /// save that succeeds writes every change, so it clears it.
+    fn save_settings(&mut self, row: Option<Row>) {
         let Some(path) = &self.settings_path else {
             return;
         };
         // The folder does not exist before the first save.
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = self.settings.save_to(path);
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let result = std::fs::create_dir_all(dir).and_then(|()| self.settings.save_to(path));
+        self.save_error = result.err().map(|e| SaveError {
+            row,
+            message: e.to_string(),
+        });
     }
 
     /// `T` opens or closes the tuner, unless a text field has the focus;
-    /// Escape closes it. A key is taken from the input only when it acts.
-    fn tuner_keys(&self, ctx: &egui::Context) {
+    /// Escape closes the tuner, or else the settings panel. A key is taken
+    /// from the input only when it acts.
+    fn keys(&mut self, ctx: &egui::Context) {
         let open = &self.shared.tuner_open;
-        let is_open = open.load(Ordering::Relaxed);
+        let closes = open.load(Ordering::Relaxed) || self.panel_open;
         let typing = ctx.text_edit_focused();
         let (toggle, close) = ctx.input_mut(|i| {
             (
                 !typing && i.consume_key(Modifiers::NONE, Key::T),
-                is_open && i.consume_key(Modifiers::NONE, Key::Escape),
+                closes && i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
         if toggle {
             open.fetch_xor(true, Ordering::Relaxed);
         }
         if close {
-            open.store(false, Ordering::Relaxed);
+            if open.load(Ordering::Relaxed) {
+                open.store(false, Ordering::Relaxed);
+            } else {
+                self.panel_open = false;
+            }
         }
+    }
+
+    /// What a click on the settings panel does. Each change applies at
+    /// once, then is saved.
+    fn settings_action(&mut self, action: Action) {
+        let s = self.settings;
+        let row = match action {
+            Action::Close => {
+                self.panel_open = false;
+                return;
+            }
+            Action::Measure => {
+                // Idle first: the audio thread's « measuring » then comes
+                // after it (it takes the request with `Acquire`).
+                self.shared.cal_state.store(CAL_IDLE, Ordering::Relaxed);
+                self.shared.cal_request.store(true, Ordering::Release);
+                return;
+            }
+            Action::Cancel => {
+                self.end_measure();
+                return;
+            }
+            Action::Apply(cal) => {
+                self.settings.cal_dbfs = cal;
+                self.shared.cal_dbfs.store(cal);
+                self.end_measure();
+                Row::Calibration
+            }
+            Action::StepA4 { up } => {
+                self.settings.a4_hz = step_a4(s.a4_hz, up);
+                Row::ReferenceA
+            }
+            Action::StepVuRef { up } => {
+                self.settings.vu_ref_dbfs = step_vu_ref(s.vu_ref_dbfs, up);
+                Row::VuReference
+            }
+            Action::Scale(scale) => {
+                self.settings.ui_scale = scale;
+                if scale != s.ui_scale {
+                    self.pending_scale = Some(ScaleRequest::new(scale));
+                }
+                Row::WindowSize
+            }
+            Action::Language(lang) => {
+                self.settings.language = Some(lang);
+                Row::Language
+            }
+        };
+        // A step at its bound, or a choice already made, writes nothing.
+        if self.settings != s || action == Action::Apply(s.cal_dbfs) {
+            self.save_settings(Some(row));
+        }
+    }
+
+    /// The result of a measure was shown: back to idle.
+    fn end_measure(&self) {
+        let _ = self.shared.cal_state.compare_exchange(
+            CAL_DONE,
+            CAL_IDLE,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
     }
 
     /// One frame of the open tuner: its lights from the published pitch.
@@ -195,18 +337,19 @@ impl BorealUi {
             Click::Mode => {
                 self.settings.tuner_mode = next_mode(self.settings.tuner_mode);
                 self.tuner.show_mode(now);
-                self.save_settings();
+                self.save_settings(None);
             }
             Click::Meter => {
                 self.settings.tuner_meter = self.settings.tuner_meter.toggled();
-                self.save_settings();
+                self.save_settings(None);
             }
             Click::PitchDown | Click::PitchUp => {
                 let a4 = step_a4(self.settings.a4_hz, click == Click::PitchUp);
                 self.tuner.show_pitch(now);
                 if a4 != self.settings.a4_hz {
                     self.settings.a4_hz = a4;
-                    self.save_settings();
+                    // The same value as the panel's reference A (rule R40).
+                    self.save_settings(Some(Row::ReferenceA));
                 }
             }
         }
@@ -232,11 +375,13 @@ impl BorealUi {
         self.bridge.end_open();
     }
 
-    /// The window closed: the tuner closes (it mutes the output), the
-    /// gestures in flight end, the textures go, and the tuner forgets its
-    /// timers, which the next window's clock would misread.
+    /// The window closed: the tuner closes (it mutes the output), so does
+    /// the settings panel, the gestures in flight end, the textures go, and
+    /// the tuner forgets its timers, which the next window's clock would
+    /// misread.
     pub fn editor_closed(&mut self) {
         self.shared.tuner_open.store(false, Ordering::Relaxed);
+        self.panel_open = false;
         self.end_gestures();
         self.release_textures();
         self.tuner.reset();
@@ -247,13 +392,31 @@ impl BorealUi {
     /// ([`texture_scale_for`]), and its font.
     pub fn load_textures(&mut self, ctx: &egui::Context) {
         install_fonts(ctx);
+        // Only the panel's four steps zoom the window.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let scale = texture_scale_for(ctx.pixels_per_point());
         self.assets = Some(Assets::load(scale, ctx));
     }
 
     /// Drops the textures (the window closed; its context goes with it).
+    /// The next window's size is checked again.
     pub fn release_textures(&mut self) {
         self.assets = None;
+        self.size_checked = false;
+    }
+
+    /// At a window's first frame: a window that is not 1200 × 870 points
+    /// (opened at a size that does not match its zoom) is asked once for
+    /// 1200 × 870 points, which egui-baseview turns into its size at the
+    /// zoom and asks of the host.
+    fn check_size(&mut self, ctx: &egui::Context) {
+        if std::mem::replace(&mut self.size_checked, true) {
+            return;
+        }
+        let want = vec2(WINDOW_SIZE.0 as f32, WINDOW_SIZE.1 as f32);
+        if (ctx.content_rect().size() - want).abs().max_elem() > 0.5 {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
+        }
     }
 
     /// The scale of the loaded textures, `None` when none are.
@@ -275,8 +438,9 @@ impl BorealUi {
             self.tuner.reset();
         }
         self.last_time = now;
+        self.check_size(&ctx);
         self.step_meters(dt);
-        self.tuner_keys(&ctx);
+        self.keys(&ctx);
         self.vfd = if self.tuner.pitch_shown(now) {
             Cow::Owned(vfd_a4(a4_whole_hz(self.settings.a4_hz)))
         } else {
@@ -285,6 +449,7 @@ impl BorealUi {
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
+        let mut cog = false;
         if let Some(assets) = &self.assets {
             let scene = Scene {
                 ui,
@@ -298,7 +463,12 @@ impl BorealUi {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            views::paint(&scene, meters, &self.vfd);
+            cog = views::paint(&scene, meters, &self.vfd);
+        }
+        // With the panel open, the cog lies under the panel's layer, where
+        // a click closes the panel.
+        if cog {
+            self.open_settings();
         }
 
         // The tuner, open in full over the scene, on a layer of its own so
@@ -332,6 +502,22 @@ impl BorealUi {
                 self.tuner_click(click, now);
             }
         }
+        // Opening the panel closes the tuner: a tuner open with the panel
+        // was opened after it, and closes it.
+        if open {
+            self.panel_open = false;
+        }
+        if self.panel_open {
+            let panel = Panel {
+                lang: self.lang(),
+                settings: &self.settings,
+                wizard: Wizard::read(&self.shared),
+                error: self.save_error.as_ref(),
+            };
+            if let Some(action) = views::settings::show(&ctx, window, &panel) {
+                self.settings_action(action);
+            }
+        }
         self.tuner_was_open = open;
         ctx.request_repaint_after(REPAINT_EVERY);
     }
@@ -358,6 +544,9 @@ pub struct BorealApp {
     shared: Arc<Shared>,
     settings: UserSettings,
     ui: Option<BorealUi>,
+    /// The display's scale (native pixels per point) of the last frame;
+    /// NaN before the first. The editor reads it for its size.
+    pub(crate) display_scale: Arc<AtomicF32>,
 }
 
 impl BorealApp {
@@ -367,6 +556,7 @@ impl BorealApp {
             shared,
             settings,
             ui: None,
+            display_scale: Arc::new(AtomicF32::new(f32::NAN)),
         }
     }
 }
@@ -395,8 +585,12 @@ impl NiceEguiApp for BorealApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
+        if let Some(scale) = ui.ctx().native_pixels_per_point() {
+            self.display_scale.store(scale);
+        }
         if let Some(boreal) = &mut self.ui {
             boreal.ui(ui);
+            apply_pending_scale(ui.ctx(), boreal);
         }
     }
 
