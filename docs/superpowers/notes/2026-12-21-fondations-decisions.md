@@ -77,11 +77,17 @@ Décisions à lettre prises pendant les travaux, encore utiles à connaître :
 
 ## Vérification dans un vrai hôte (étape 3)
 
-REAPER 7.86, en VST3 et en CLAP : la version Linux, et la version Windows sous Wine. L'interface s'ouvre à la bonne taille, les boutons tournent, l'accordeur lit la note, la calibration s'applique, et ouvrir puis fermer la fenêtre pendant la lecture ne casse rien. Trois défauts trouvés, **à corriger** :
+REAPER 7.86, en VST3 et en CLAP : la version Linux, et la version Windows sous Wine. L'interface s'ouvre à la bonne taille, les boutons tournent, l'accordeur lit la note, la calibration s'applique, et ouvrir puis fermer la fenêtre pendant la lecture ne casse rien. Trois défauts trouvés, **corrigés** et revérifiés dans REAPER :
 
-- fermer la fenêtre avec la TN-1 ouverte (prise OUTPUT) laisse la sortie coupée : `nice-plug-egui` 0.6.0 déclare `editor_closed` mais ne l'appelle jamais ;
-- sous Linux (et sans doute macOS), changer la taille de la fenêtre agrandit le contenu mais pas la fenêtre, jusqu'à la réouverture : baseview ignore la demande quand la fenêtre est déclarée non redimensionnable. Windows n'est pas touché ;
-- la bulle de valeur d'un bouton se met en colonne dès que le texte s'élargit pendant le geste (« 5.12 » puis « 5.20 »).
+- fermer la fenêtre avec la TN-1 ouverte (prise OUTPUT) laissait la sortie coupée : `nice-plug-egui` 0.6.0 déclare `editor_closed` mais ne l'appelle jamais. L'éditeur rend maintenant sa propre fenêtre (`BorealWindow`), que l'hôte détruit en la fermant : la fenêtre de baseview d'abord, puis le nettoyage. La TN-1 et les réglages se ferment, une mesure en cours s'arrête, un geste en cours est terminé auprès de l'hôte ;
+- sous Linux, changer la taille de la fenêtre agrandissait le contenu mais pas la fenêtre, jusqu'à la réouverture : baseview ignore la demande quand la fenêtre est déclarée non redimensionnable. Elle est maintenant déclarée redimensionnable auprès de baseview, sous Linux et macOS seulement, et toujours pas auprès de l'hôte. macOS a le même code dans baseview, mais n'a pas été essayé. Au passage, 125, puis 75, puis 100 % donnait 871 pixels de haut au lieu de 870 (arrondis en chaîne) : la taille exacte est maintenant demandée à chaque fois ;
+- la bulle de valeur d'un bouton se mettait en colonne dès que le texte s'élargissait pendant le geste : son texte est maintenant mis en page avant d'être placé.
+
+Changer d'entrée guitare abandonne une crête mesurée sur l'ancienne entrée, et relance une mesure en cours.
+
+Un clic n'a pas d'effet s'il arrive avant la première image de la fenêtre (environ 0,1 s ici, en rendu logiciel) : egui ne connaît encore aucun bouton. Laissé tel quel.
+
+Les tests de `crates/boreal-plugin/tests/editor_window.rs` ouvrent la vraie fenêtre sous Linux, avec Xvfb s'il n'y a pas d'écran.
 
 ## Points reportés
 
