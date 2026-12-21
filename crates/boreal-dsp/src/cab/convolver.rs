@@ -228,7 +228,7 @@ impl Convolver {
 #[inline]
 fn dot(a: &[f32; B], b: &[f32]) -> f32 {
     let mut acc = [0.0f32; 8];
-    for (x, y) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
+    for (x, y) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
         for k in 0..8 {
             acc[k] += x[k] * y[k];
         }
@@ -248,9 +248,16 @@ fn cmac(
     x_im: &[f32],
 ) {
     let it = h_re
-        .chunks_exact(BINS)
-        .zip(h_im.chunks_exact(BINS))
-        .zip(x_re.chunks_exact(BINS).zip(x_im.chunks_exact(BINS)));
+        .as_chunks::<BINS>()
+        .0
+        .iter()
+        .zip(h_im.as_chunks::<BINS>().0)
+        .zip(
+            x_re.as_chunks::<BINS>()
+                .0
+                .iter()
+                .zip(x_im.as_chunks::<BINS>().0),
+        );
     for ((hr, hi), (xr, xi)) in it {
         for k in 0..BINS {
             acc_re[k] += hr[k] * xr[k] - hi[k] * xi[k];

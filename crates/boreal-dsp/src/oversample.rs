@@ -213,7 +213,7 @@ impl HalfBand {
     /// `out[2n] = A0(x)[n]`, `out[2n + 1] = A1(x)[n]`.
     #[inline]
     fn upsample(&mut self, input: &[f32], out: &mut [f32]) {
-        for (&x, pair) in input.iter().zip(out.chunks_exact_mut(2)) {
+        for (&x, pair) in input.iter().zip(out.as_chunks_mut::<2>().0) {
             pair[0] = self.a0.tick(x);
             pair[1] = self.a1.tick(x);
         }
@@ -228,7 +228,7 @@ impl HalfBand {
     /// 2x decimation: `out[n] = (h * input)[2n + 1]`.
     #[inline]
     fn downsample(&mut self, input: &[f32], out: &mut [f32]) {
-        for (pair, y) in input.chunks_exact(2).zip(out.iter_mut()) {
+        for (pair, y) in input.as_chunks::<2>().0.iter().zip(out.iter_mut()) {
             *y = self.decimate_pair(pair[0], pair[1]);
         }
     }

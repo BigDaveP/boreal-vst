@@ -40,11 +40,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-xcb-dev libxcursor-dev libgl-dev libasound2-dev libjack-jackd2-dev
 
+      # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          rustup toolchain install
+          rustup show active-toolchain
           rustc --version
+          cargo clippy --version
 
       - name: Add macOS universal targets
         if: runner.os == 'macOS'

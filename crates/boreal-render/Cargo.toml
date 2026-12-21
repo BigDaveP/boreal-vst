@@ -6,4 +6,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-boreal-dsp = { path = "../boreal-dsp" }
+# boreal-dsp is added back by the task that implements the subcommands
+# (cargo 1.100 warns about an unused dependency).

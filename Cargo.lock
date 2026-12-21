@@ -133,9 +133,6 @@ dependencies = [
 [[package]]
 name = "boreal-render"
 version = "0.1.0"
-dependencies = [
- "boreal-dsp",
-]
 
 [[package]]
 name = "camino"
