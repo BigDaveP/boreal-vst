@@ -15,6 +15,9 @@ object is drawn: the functions that draw them are swapped for versions that
 draw only the fixed part (ticks, label, slider track) and record the moving
 part for the manifest. Each moving part is exported once, as a filmstrip or as
 a pair of images.
+
+The pedals of the board (TN-1, CLAMP, EMBER) are kit faces (kit.Face): drawn
+with parts='fixed', they list their knobs, lamps and click zones themselves.
 """
 import json
 import math
@@ -24,7 +27,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gear
 import gear2
-import tuner
+import kit
+import tn1
 import window3
 from gear2 import DEFS
 from textpath import static_font
@@ -93,6 +97,30 @@ class Export:
         self.filmstrips[name] = {'frames': FRAMES, 'cell': [cell, cell]}
         self.write_svg(name, svg_doc(cell, cell * FRAMES, frames))
         return name
+
+    def kit_knob_filmstrip(self, style, r, scale):
+        """A kit knob (kit.knob) of radius r face units, drawn at `scale`: `knob_skirt_<style>_r<px>`."""
+        px = num(r * scale)
+        name = f'knob_skirt_{style}_r{px:g}'.replace('.', '_')
+        if name in self.filmstrips:
+            return name
+        cell = 2 * math.ceil(kit.knob_reach(r) * scale)
+        frames = ''.join(f'<g transform="translate({cell // 2} {k * cell + cell // 2}) scale({scale:.6f})">'
+                         f'{kit.knob(0, 0, r, k / (FRAMES - 1), style)}</g>' for k in range(FRAMES))
+        self.filmstrips[name] = {'frames': FRAMES, 'cell': [cell, cell]}
+        self.write_svg(name, svg_doc(cell, cell * FRAMES, frames))
+        return name
+
+    def sprite(self, name, cx, cy, reach, scale, svg):
+        """`svg` (face units) around (cx, cy), drawn at `scale` in an image centred on the whole pixel
+        nearest to (cx, cy) · scale; the fraction is kept inside the image, so the sprite lands exactly
+        where the face has it. Returns (name, pixel centre x, y)."""
+        px, py = cx * scale, cy * scale
+        rx, ry = round(px), round(py)
+        cell = 2 * math.ceil(reach * scale + 1)
+        self.centred(name, cell, cell, f'<g transform="translate({px - rx:.3f} {py - ry:.3f}) scale({scale:.6f}) '
+                                       f'translate({-cx:.3f} {-cy:.3f})">{svg}</g>')
+        return name, rx, ry
 
     def on_off(self, base, cell, draw):
         """`<base>_on` and `<base>_off`, from draw(on) centred on the origin."""
@@ -277,14 +305,39 @@ def topbar(ex):
 
 # ---------- floor ----------
 
-def pedal(ex, name, draw, rx, hits=()):
-    """A pedal as placed in the window: body at its place, its drop shadow as a layer of its own."""
-    X, Y, W, H = window3.pedal_rects(FLOOR[0])[name]
-    with Capture(ex, origin=(X, Y)) as cap:
-        body = draw(X, Y, W, H)  # at its place: the grain noise is the mockup's
-    ex.region(f'{name}_body', X, Y, W, H, body_without_drop(body))
-    cap.hits.extend(hits)
-    ex.objects[name] = cap.manifest(f'{name}_body', X, Y, shadow=shadow_image(ex, f'{name}_shadow', W, H, rx))
+def kit_object(ex, name, face, x, y, w, h, rx, only=None):
+    """A kit face as an object: its body `<name>_body` (w x h at (x, y) in the window), drop shadow, knobs
+    (kit filmstrips), lamps and click zones (`only`: the names of the lamps and zones to keep)."""
+    k = w / face.w
+    assert abs(face.h * k - h) < 1, name
+    ex.image(f'{name}_body', w, h, f'<g transform="scale({k:.6f})">{face.svg}</g>')
+    obj = {'image': f'{name}_body', 'x': x, 'y': y, 'shadow': shadow_image(ex, f'{name}_shadow', w, h, rx)}
+    kit_controls(ex, name, face, k, obj, only)
+    ex.objects[name] = obj
+
+
+def kit_controls(ex, name, face, k, obj, only=None):
+    """The manifest entries of a face drawn at scale k: knobs, lamps (sprites named after the object) and
+    hits, relative to the face's top left corner. `only`: the names of the lamps and zones to keep."""
+    def kept(entries):
+        return [e for e in entries if only is None or e['name'] in only]
+    knobs = []
+    for kn in face.knobs:
+        strip = ex.kit_knob_filmstrip(kn['style'], kn['r'], k)
+        # whole pixels: one filmstrip serves every knob of that size
+        knobs.append({'label': kn['label'], 'filmstrip': strip, 'cx': round(kn['cx'] * k), 'cy': round(kn['cy'] * k)})
+    lamps = []
+    for lamp in kept(face.lamps):
+        states = (True,) if lamp['body_off'] else (True, False)
+        images = {}
+        for on in states:
+            images[on], cx, cy = ex.sprite(f'{name}_{lamp["name"]}_{"on" if on else "off"}', lamp['cx'], lamp['cy'],
+                                           lamp['reach'], k, lamp['draw'](on))
+        lamps.append({'name': lamp['name'], 'on': images[True], 'off': images.get(False), 'cx': cx, 'cy': cy})
+    hits = [{'name': h['name'], 'rect': [num(v * k) for v in h['rect']]} for h in kept(face.hits)]
+    for key, entries in (('knobs', knobs), ('lamps', lamps), ('hits', hits)):
+        if entries:
+            obj[key] = entries
 
 
 def floor(ex):
@@ -292,21 +345,20 @@ def floor(ex):
     ex.region('floor', 0, y0, WIN_W, y1 - y0, window3.rails(WIN_W, y0, y1))
     ex.objects['floor'] = {'image': 'floor', 'x': 0, 'y': y0}
 
-    W, H = window3.pedal_rects(y0)['clamp'][2:]
-    # gear2.compact(): the hinged plate is the switch, at (x+6, y+top) with top = 74, size (w-12, h-top-6)
-    plate = [6, 74, W - 12, H - 80]
-    pedal(ex, 'clamp', lambda x, y, w, h: gear2.compact(x, y, w, h, 'var(--gear-steel)', 'CLAMP',
-                                                       [('THRESH', .35), ('DECAY', .4)], 'var(--gear-ink)'),
-          rx=8, hits=[{'name': 'treadle', 'rect': plate}])
-    pedal(ex, 'ember', lambda x, y, w, h: gear2.stomp(x, y, w, h, 'var(--ember-500)', 'EMBER',
-                                                     [('DRIVE', .12), ('LEVEL', .85), ('TONE', .6)],
-                                                     'var(--gear-ink)', knob_style='cream'), rx=10)
+    rects = window3.pedal_rects(y0)
+    # The board shows the TN-1 at rest: unlit (the plugin lights its CHECK LED while the tuner is open).
+    faces = {'tn1': tn1.face(parts='fixed'), 'clamp': gear2.clamp_pedal(parts='fixed'),
+             'ember': gear2.ember_pedal(parts='fixed')}
+    radii = {'tn1': 4, 'clamp': 4, 'ember': 5}  # the faces' corners (16 and 24 units) at 100 px wide
+    only = {'tn1': {'check', 'pedal'}}  # on the board, the TN-1 only lights its CHECK LED
+    for name, face in faces.items():
+        kit_object(ex, name, face, *rects[name], radii[name], only.get(name))
 
     # The cables: one layer over the scene, as the mockup draws its last cable. Where they pass behind a pedal
     # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front.
     behind, front = window3.cables_step3(WIN_W)
     x, y, w, h = 0, y0, 640, 480
-    shapes = ''.join(silhouette(*window3.pedal_rects(y0)[k], rx) for k, rx in (('clamp', 8), ('ember', 10)))
+    shapes = ''.join(silhouette(*rects[k], rx) for k, rx in radii.items())
     mask = (f'<mask id="behindPedals" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">'
             f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff"/>{shapes}</mask>')
     ex.region('floor_cables', x, y, w, h, f'{mask}<g mask="url(#behindPedals)">{behind}</g>{front}')
@@ -353,30 +405,19 @@ def rack(ex):
     ex.objects['rack'] = {'image': 'rack', 'x': 0, 'y': y0}
 
 
-# ---------- tuner ----------
+# ---------- TN-1, open ----------
 
-def tuner_layers(ex):
-    tuner.check_preview_geometry()
-    W, H = tuner.W, tuner.H
-    X, Y = (WIN_W - W) // 2, (WIN_H - H) // 2  # centred on the window
-    ex.image('tuner_face', W, H, tuner.face())
-    lamps = []
-    for side, (cx, cy) in tuner.LAMPS.items():
-        names = []
-        for state in (True, False):
-            body = f'<g transform="translate({-cx} {-cy})">{tuner.lamp(side, state)}</g>'
-            names.append(ex.centred(f'tuner_{side}_{"on" if state else "off"}', 64, 64, body))
-        lamps.append({'name': side, 'on': names[0], 'off': names[1], 'cx': cx, 'cy': cy})
-    gx, gy, gw, gh = tuner.GLARE
-    sx, sy, sw, sh = tuner.STRIP
-    ex.image('tuner_glare', gw, gh, tuner.glare(), view=(gx, gy, gw, gh))
-    ex.image('tuner_strip', sw, sh, tuner.strip(), view=(sx, sy, sw, sh))
-    note = dict(tuner.NOTE, color=resolve(tuner.NOTE['color']), glow=resolve(tuner.NOTE['glow']),
-                octave_color=resolve(tuner.NOTE['octave_color']))
-    ex.objects['tuner'] = {'image': 'tuner_face', 'x': X, 'y': Y, 'shadow': shadow_image(ex, 'tuner_shadow', W, H, 14),
-                           'lamps': lamps, 'needle': tuner.NEEDLE, 'note': note, 'offset': tuner.OFFSET,
-                           'overlays': [{'image': 'tuner_glare', 'x': gx, 'y': gy},
-                                        {'image': 'tuner_strip', 'x': sx, 'y': sy}]}
+def tn1_big(ex):
+    """The TN-1 opened over the window, at 440 x 778: the body unlit, a lit sprite for each light, the
+    buttons' zones, and where each tuning mode is printed on the scale (`modes`: label and the LED it
+    sits under, in printed order)."""
+    face = tn1.face(parts='fixed')
+    X, Y = (WIN_W - face.w) // 2, (WIN_H - face.h) // 2  # centred on the window
+    ex.image('tn1_big', face.w, face.h, face.svg)
+    obj = {'image': 'tn1_big', 'x': X, 'y': Y, 'shadow': shadow_image(ex, 'tn1_big_shadow', face.w, face.h, 16),
+           'modes': [{'label': label, 'led': led} for label, led in tn1.MODES]}
+    kit_controls(ex, 'tn1_big', face, 1, obj)
+    ex.objects['tn1_big'] = obj
 
 
 def fonts(out):
@@ -393,7 +434,7 @@ def main(out):
     floor(ex)
     stage(ex)
     rack(ex)
-    tuner_layers(ex)
+    tn1_big(ex)
     fonts(out)
     manifest = {'scales': SCALES, 'images': ex.images, 'filmstrips': ex.filmstrips, 'objects': ex.objects}
     with open(os.path.join(out, 'manifest.json'), 'w', encoding='utf-8', newline='\n') as fh:

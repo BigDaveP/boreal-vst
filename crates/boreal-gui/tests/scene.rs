@@ -51,6 +51,101 @@ fn manifest_matches_files() {
     }
 }
 
+/// The TN-1: on the floor (at rest, its CHECK LED lit when it is open) and
+/// its big view, with a sprite for every light it shows and its buttons.
+#[test]
+fn tn1_in_the_manifest() {
+    let json = std::fs::read_to_string(gen_dir().join("manifest.json")).unwrap();
+    let manifest = Manifest::parse(&json).unwrap();
+    for name in ["tn1", "tn1_big"] {
+        let o = &manifest.objects[name];
+        for image in manifest.images_of(o) {
+            assert!(manifest.images.contains_key(image), "{name}: {image}");
+            for scale in [1, 2] {
+                let path = gen_dir().join(format!("{image}@{scale}x.png"));
+                assert!(path.is_file(), "missing {}", path.display());
+            }
+        }
+        assert!(o.hits.iter().any(|h| h.name == "pedal"), "{name}");
+        assert!(
+            o.lamps.iter().all(|l| l.off.is_none()),
+            "{name}: lit sprites only"
+        );
+    }
+
+    let floor = &manifest.objects["tn1"];
+    let body = manifest.images[&floor.image];
+    assert_eq!((body.w, body.h), (100, 177));
+    let lamps: Vec<&str> = floor.lamps.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(lamps, ["check"]);
+
+    let big = &manifest.objects["tn1_big"];
+    let body = manifest.images[&big.image];
+    assert_eq!((body.w, body.h), (440, 778));
+    let names: Vec<&str> = big.lamps.iter().map(|l| l.name.as_str()).collect();
+    let leds: Vec<String> = (-10..=10).map(|i| format!("led_{i}")).collect();
+    let in_order: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| n.starts_with("led_"))
+        .collect();
+    assert_eq!(in_order, leds, "the 21 LEDs, left to right");
+    for name in [
+        "check",
+        "flat_arrow",
+        "sharp_arrow",
+        "sharp",
+        "seg_a",
+        "seg_b",
+        "seg_c",
+        "seg_d",
+        "seg_e",
+        "seg_f",
+        "seg_g",
+    ] {
+        assert!(names.contains(&name), "tn1_big: {name}");
+    }
+    let xs: Vec<f32> = big
+        .lamps
+        .iter()
+        .filter(|l| l.name.starts_with("led_"))
+        .map(|l| l.cx)
+        .collect();
+    assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
+    for zone in ["stream_cent", "mode", "pitch_down", "pitch_up", "pedal"] {
+        assert!(big.hits.iter().any(|h| h.name == zone), "tn1_big: {zone}");
+    }
+    // The 14 modes printed on the scale, each under one of the 21 LEDs.
+    let raw: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let modes = raw["objects"]["tn1_big"]["modes"].as_array().unwrap();
+    assert_eq!(modes.len(), 14);
+    let at: Vec<i64> = modes.iter().map(|m| m["led"].as_i64().unwrap()).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+    assert!(at.iter().all(|i| (-10..=10).contains(i)));
+}
+
+/// On the floor, left to right: TN-1, CLAMP, EMBER, apart.
+#[test]
+fn floor_order() {
+    let manifest = Manifest::embedded();
+    let span = |name: &str| {
+        let o = &manifest.objects[name];
+        let i = manifest.images[&o.image];
+        (o.x, o.x + i.w as f32, i.w, i.h)
+    };
+    let pedals = ["tn1", "clamp", "ember"].map(span);
+    for (a, b) in pedals.iter().zip(&pedals[1..]) {
+        assert!(a.1 < b.0, "{pedals:?}");
+    }
+    for p in pedals {
+        assert_eq!((p.2, p.3), (100, 177));
+    }
+    // The tuner pedal is part of the scene, at the head of the board.
+    let order = boreal_gui::views::OBJECTS;
+    let pos = |n: &str| order.iter().position(|o| *o == n).unwrap();
+    assert!(pos("floor") < pos("tn1") && pos("tn1") < pos("clamp"));
+}
+
 #[test]
 fn texture_scale_for_ppp() {
     assert_eq!(texture_scale_for(0.75), 1);

@@ -12,10 +12,12 @@ use crate::bridge::Bridge;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
 use egui::{Id, Painter, Pos2, Rect, Stroke, Ui, vec2};
 
-/// Every object of the scene, in painting order. The tuner is not part of
-/// the scene.
+/// Every object of the scene, in painting order. The TN-1 is on the floor,
+/// at the head of the board; its big view (`tn1_big`) is not part of the
+/// scene.
 pub const OBJECTS: &[&str] = &[
     "floor",
+    "tn1",
     "clamp",
     "ember",
     "stage",
@@ -354,6 +356,31 @@ mod tests {
         assert_eq!(param("forge_a", "GAIN", 3), Some("a_forge_c3_gain"));
         assert_eq!(param("forge_a", "PRES", 2), Some("a_forge_c2_presence"));
         assert_eq!(param("forge_a", "RES", 2), Some("a_forge_resonance"));
+    }
+
+    /// The knobs' grab zones never overlap, so a press always picks one knob.
+    #[test]
+    fn knob_zones_are_apart() {
+        let manifest = Manifest::embedded();
+        for &name in OBJECTS {
+            let o = &manifest.objects[name];
+            let zones: Vec<Rect> = o
+                .knobs
+                .iter()
+                .map(|k| {
+                    let [w, h] = manifest.filmstrips[&k.filmstrip].cell;
+                    Rect::from_center_size(
+                        Pos2::new(k.cx, k.cy),
+                        vec2(w as f32, h as f32) - vec2(KNOB_HIT_INSET, KNOB_HIT_INSET) * 2.0,
+                    )
+                })
+                .collect();
+            for (i, a) in zones.iter().enumerate() {
+                for b in &zones[i + 1..] {
+                    assert!(!a.intersects(*b), "{name}: {a:?} and {b:?}");
+                }
+            }
+        }
     }
 
     #[test]

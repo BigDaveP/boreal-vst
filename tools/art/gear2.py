@@ -2,6 +2,7 @@
 import math
 import gear as _gear
 from textpath import text_path
+import kit
 from gear import f, pt, ang, ticks, silk, seg7, display, toggle, jewel, knob as knob1, DEFS as DEFS1
 
 EXTRA_DEFS = '''
@@ -156,6 +157,54 @@ def splitter(x, y, w, h, fill, ink, a_on=True, b_on=True):
         g.append(led(cx, y+88, on, 2.6)); g.append(silk(cx, y+108, lab, 12, ink, weight=800))
         g.append(footswitch(cx, y+h-30, 10))
     return ''.join(g)
+
+# ---------- board pedals, drawn with the pedal kit (kit.py, rule R39) ----------
+def clamp_pedal(vals=(.35, .4), on=True, parts='all', outside=False):
+    """CLAMP, the noise gate, in the compact enclosure (440 x 778): THRESH and DECAY, the CHECK LED;
+    the hinged treadle is its switch (`treadle`)."""
+    f = kit.Face(kit.W, kit.H, parts)
+    w, h = f.w, f.h
+    s = kit.PAL['steel']['silk']
+    f.add(kit.compact_shell(w, h, 'steel', 'clamp'))
+    if outside:
+        f.add(kit.jacks(w, 290))
+    for (x, label), v in zip(((116, 'THRESH'), (324, 'DECAY')), vals):
+        f.text(label, x, 66, 17, 800, 112, fill=s, spacing=.04)
+        f.knob(label, x, 150, 50, v, 'black')
+    f.lamp('led', 220, 108, kit.led_reach(7), lambda lit: kit.led(220, 108, 7, lit), on)
+    f.text('CHECK', 220, 140, 10.5, 800, 112, fill=s, spacing=.06)
+    f.text('→ INPUT', 26, 316, 19, 800, 112, anchor='start', fill=s)
+    f.text('OUTPUT →', w - 26, 316, 19, 800, 112, anchor='end', fill=s)
+    f.text('CLAMP', 25, 390, 58, 800, 125, anchor='start', fill=s, spacing=.01)
+    f.text('NOISE GATE', 28, 420, 12, 700, 112, anchor='start', fill=s, spacing=.12)
+    f.text('CL-1', w - 26, 420, 22, 700, 100, anchor='end', fill=s)
+    kit.rubber_pad(f, 'steel', 'clamp')
+    f.hit('treadle', *kit.treadle_rect(w, h))
+    if outside:
+        f.add(kit.thumbscrew(w, h))
+    return f.done()
+
+def ember_pedal(vals=(.12, .85, .6), on=True, parts='all', outside=False):
+    """EMBER, the overdrive, in the box with a large switch plate (440 x 778): DRIVE, LEVEL and TONE,
+    the LED; the plate is its switch (`footswitch`)."""
+    f = kit.Face(kit.W, kit.H, parts)
+    w = f.w
+    s = kit.PAL['ember']['silk']
+    plate = kit.plate_box(f, 'ember', 'ember')
+    if outside:
+        f.add(kit.jacks(w, 186))
+    drive, level, tone = vals
+    f.text('DRIVE', 112, 64, 17, 800, 112, fill=s, spacing=.04)
+    f.text('LEVEL', w - 112, 64, 17, 800, 112, fill=s, spacing=.04)
+    f.knob('DRIVE', 112, 142, 50, drive, 'cream')
+    f.knob('LEVEL', w - 112, 142, 50, level, 'cream')
+    f.knob('TONE', w / 2, 222, 36, tone, 'cream')
+    f.text('TONE', w / 2, 286, 14, 800, 112, fill=s, spacing=.04)
+    f.lamp('led', w / 2, 92, kit.led_reach(8), lambda lit: kit.led(w / 2, 92, 8, lit), on)
+    f.text('EMBER', w / 2, 372, 66, 800, 125, fill=s, spacing=.02)
+    f.text('OVERDRIVE', w / 2, 404, 13, 700, 112, fill=s, spacing=.2)
+    f.hit('footswitch', *plate)
+    return f.done()
 
 # ---------- VFD dot-matrix display ----------
 FONT = {
@@ -516,3 +565,5 @@ DEFS = DEFS.replace('</defs>', DEFS5 + '</defs>')
 
 from logo6 import icon6
 from logo5 import logo_a2
+
+DEFS = DEFS.replace('</defs>', kit.DEFS + '</defs>')

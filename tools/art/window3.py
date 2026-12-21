@@ -1,5 +1,7 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gear2 import *
+import kit
+import tn1
 import gear as _gear
 from textpath import text_path
 
@@ -58,14 +60,28 @@ def rails(W, y0, y1):
     return f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="url(#rails)"/>' + f'<rect x="0" y="{y1-8}" width="{W}" height="8" fill="#000" opacity=".55"/>'
 
 def pedal_rects(y0):
-    """x, y, w, h of each pedal on a floor that starts at y0."""
+    """x, y, w, h of each pedal on a floor that starts at y0, 46 px apart. The TN-1 is always first (R34);
+    TN-1, CLAMP and EMBER are the kit's 440 x 778 faces at 100 px wide."""
     t = y0 + 34
-    return {'clamp': (60, t+12, 100, 176), 'ember': (206, t+12, 104, 176), 'anvil': (356, t+12, 160, 176),
-            'warp': (562, t, 128, 214), 'howl': (736, t, 116, 214), 'split': (898, t+12, 112, 176)}
+    return {'tn1': (60, t+12, 100, 177), 'clamp': (206, t+12, 100, 177), 'ember': (352, t+12, 100, 177),
+            'anvil': (498, t+12, 160, 176), 'warp': (704, t, 128, 214), 'howl': (878, t, 116, 214),
+            'split': (1040, t+12, 112, 176)}
+
+# Where the side jacks of the kit's faces are (centre height, in face units): compact boxes 303, EMBER 199.
+KIT_JACKS = {'tn1': 303, 'clamp': 303, 'ember': 199}
 
 def jack_y(P, k):
     """Height of a pedal's side jacks."""
+    if k in KIT_JACKS:
+        return P[k][1] + round(KIT_JACKS[k] * P[k][2] / kit.W)
     return P[k][1] + (72 if k in ('warp', 'howl') else 40)
+
+def kit_pedals(P, rest=False):
+    """TN-1, CLAMP and EMBER drawn with the pedal kit at their place. `rest`: the TN-1 unlit, as on
+    the board when the tuner is closed."""
+    state = None if rest else dict(lit={-3}, digit='E', flat_arrow=True, check=True)
+    faces = {'tn1': tn1.face(state), 'clamp': clamp_pedal(), 'ember': ember_pedal()}
+    return ''.join(kit.place(faces[k], P[k][0], P[k][1], P[k][2]) for k in faces)
 
 def floor(W, y0, y1):
     g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="url(#rails)"/>', f'<rect x="0" y="{y1-8}" width="{W}" height="8" fill="#000" opacity=".55"/>']
@@ -81,13 +97,12 @@ def floor(W, y0, y1):
         if k != 'split':
             s, e = plug(x+w, jy(k), 'r'); parts.append(s); ends[(k, 'r')] = e
     # input cable from off-board
-    ex, ey = ends[('clamp', 'l')]
+    ex, ey = ends[('tn1', 'l')]
     g.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
-    order = ['clamp', 'ember', 'anvil', 'warp', 'howl', 'split']
+    order = ['tn1', 'clamp', 'ember', 'anvil', 'warp', 'howl', 'split']
     for a, b in zip(order, order[1:]):
         g.append(loop(ends[(a, 'r')], ends[(b, 'l')], depth=58))
-    x, y, w, h = P['clamp']; g.append(compact(x, y, w, h, 'var(--gear-steel)', 'CLAMP', [('THRESH', .35), ('DECAY', .4)], 'var(--gear-ink)'))
-    x, y, w, h = P['ember']; g.append(stomp(x, y, w, h, 'var(--ember-500)', 'EMBER', [('DRIVE', .12), ('LEVEL', .85), ('TONE', .6)], 'var(--gear-ink)', knob_style='cream'))
+    g.append(f'<g filter="url(#drop)">{kit_pedals(P)}</g>')
     x, y, w, h = P['anvil']; g.append(stomp(x, y, w, h, 'var(--gear-anvil)', 'ANVIL', [('LEVEL', .55), ('GAIN', .8), ('LOW', .6), ('HIGH', .45)], 'var(--ember-500)', on=False, finish='hammer', toggles=[('TIGHT', True), ('MID+', False)]))
     x, y, w, h = P['warp']; g.append(treadle(x, y, w, h, 'var(--gear-brass)', 'WARP', 'var(--gear-ink)', display_text='+12', knob_v=.7))
     x, y, w, h = P['howl']; g.append(treadle(x, y, w, h, 'var(--gear-anvil)', 'HOWL', 'var(--ink-100)', chrome_strip=True, on=False))
@@ -97,7 +112,6 @@ def floor(W, y0, y1):
     x, y, w, h = P['split']
     sa, ea = plug_down(x+28, y+h); sb, eb = plug_down(x+w-28, y+h)
     g.append(sa + sb)
-    g.append(f'<circle cx="1100" cy="{t+100}" r="22" fill="none" style="stroke:var(--line-control)" stroke-dasharray="4 4"/><path d="M1100 {t+91}v18M1091 {t+100}h18" style="stroke:var(--ink-200)" stroke-width="2" stroke-linecap="round"/>')
     return ''.join(g), (ea, eb)
 
 def amp_rects(W, y0):
@@ -142,18 +156,20 @@ def amp_input(x, y, w, h):
     return (x + w - 28, py + ph/2 + 8)
 
 def cables_step3(W=1200):
-    """The cables of the plugin's step 3: guitar into CLAMP, CLAMP into EMBER, EMBER into FORGE A.
+    """The cables of the plugin's step 3: guitar into the TN-1, then CLAMP, EMBER and FORGE A.
     Returns (behind, front): the cables run behind the pedals, the plugs sit in front of them."""
     P = pedal_rects(56)
     behind, front, ends = [], [], {}
-    for k in ('clamp', 'ember'):
+    chain = ('tn1', 'clamp', 'ember')
+    for k in chain:
         x, y, w, h = P[k]
         behind.append(dc_jack(x + w*0.5, y))
         for side, jx in (('l', x), ('r', x + w)):
             s, e = plug(jx, jack_y(P, k), side); front.append(s); ends[(k, side)] = e
-    ex, ey = ends[('clamp', 'l')]
+    ex, ey = ends[('tn1', 'l')]
     behind.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
-    behind.append(loop(ends[('clamp', 'r')], ends[('ember', 'l')], depth=58))
+    for a, b in zip(chain, chain[1:]):
+        behind.append(loop(ends[(a, 'r')], ends[(b, 'l')], depth=58))
     # EMBER's output drops off the board, crosses to the gap between the heads (as SPLIT's cable does) and
     # comes into FORGE A's input from the right.
     (sx, sy), (jx, jy) = ends[('ember', 'r')], amp_input(*amp_rects(W, 338)['amp_a'])

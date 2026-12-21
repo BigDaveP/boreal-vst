@@ -1,11 +1,12 @@
-//! The floor: the rails, CLAMP and EMBER, and the cables that run over the
-//! stage's edge.
+//! The floor: the rails, the TN-1 tuner pedal, CLAMP and EMBER, and the
+//! cables that run over the stage's edge.
 
 use super::Scene;
 
-/// The floor, then the pedals.
+/// The floor, then the pedals. The TN-1 is at rest: its body only.
 pub fn paint_pedals(scene: &Scene) {
     scene.object("floor").body();
+    scene.object("tn1").body();
     for name in ["clamp", "ember"] {
         let pedal = scene.object(name);
         pedal.pedal_switch();

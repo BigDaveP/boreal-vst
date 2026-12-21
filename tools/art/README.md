@@ -14,12 +14,13 @@ python3 tools/art/cover4.py design
 
 | Fichier | Rôle |
 |---|---|
-| `gear.py`, `gear2.py` | Le kit de matières et de matériel (tolex, chrome, knobs, pédales, VU, câbles…) |
+| `gear.py`, `gear2.py` | Le kit de matières et de matériel (tolex, chrome, knobs, pédales, VU, câbles…) ; `gear2.clamp_pedal()` et `gear2.ember_pedal()` dessinent CLAMP et EMBER avec le kit de pédales |
+| `kit.py` | Le kit de pédales (règle R39) : peinture à grain fin et marbrure (`finish`, une graine par pédale dans `SEEDS`), boîtiers chanfreinés (`compact_shell`, `plate_box`, `stomp_shell`), caoutchouc grenu (`rubber_pad`), boutons à jupe crantée (`knob`), DEL (`led`), interrupteur (`footswitch`), jacks. Chaque pédale est une `Face` (ses unités : 440 × 778 pour un boîtier compact) ; ses textes passent par `Silk`, qui échoue si deux textes sont à moins de 4 unités (`check_text_gaps`). WARP (`warp()`) y attend l'étape 7, sans être exporté |
+| `tn1.py` | L'accordeur TN-1 (règle R34) : façade, DEL du vu-mètre (`LEDS`, de −10 à +10), modes imprimés sur l'échelle (`MODES`), 7 segments |
 | `glyphs.py` | Texte converti en tracés avec fontTools |
 | `logo4.py`, `logo5.py`, `logo6.py` | La plaque émaillée (`logo_a2`) et l'icône (`icon6`) |
 | `spruce.py`, `spruce2.py` | L'épinette (`spruce_real`) |
 | `window3.py` | La fenêtre complète du plugin (la maquette) ; ses positions servent aussi à l'export |
-| `tuner.py` | La façade de l'accordeur, en calques (reprise de `components/Tuner/preview.html`) |
 | `previews3.py`, `logopreview6.py`, `cover4.py` | Les aperçus du design system |
 | `render.js`, `render2.js` | Captures PNG des aperçus avec Playwright (`node tools/art/render.js design <dossier>`) |
 
@@ -36,30 +37,31 @@ Python est cherché sous `$PYTHON`, puis `python3`, puis `python` ; un candidat 
 
 | Fichier | Rôle |
 |---|---|
-| `export.py` | Les calques de l'étape 3, découpés dans la maquette aux mêmes positions. Pendant l'export d'un objet, `knob()`, `led()`, `footswitch()`, `jewel()`, `chan_buttons()`, `eq_sliders()`, `minitoggle()` et `tube_glow()` de `gear2` (et de `window3`, qui les a importés) sont remplacés par des versions qui ne dessinent que la partie fixe (graduations, étiquette, rail) et notent la partie mobile dans le manifest (centres arrondis au pixel) |
+| `export.py` | Les calques de l'étape 3, découpés dans la maquette aux mêmes positions. Les pédales du pédalier (TN-1, CLAMP, EMBER) sont des faces du kit dessinées sans leurs parties mobiles (`parts='fixed'`) : elles donnent elles-mêmes leurs knobs, lampes et zones. Pour les autres objets, pendant l'export d'un objet, `knob()`, `led()`, `footswitch()`, `jewel()`, `chan_buttons()`, `eq_sliders()`, `minitoggle()` et `tube_glow()` de `gear2` (et de `window3`, qui les a importés) sont remplacés par des versions qui ne dessinent que la partie fixe (graduations, étiquette, rail) et notent la partie mobile dans le manifest (centres arrondis au pixel) |
 | `textpath.py` | Texte → tracés Archivo (instance par graisse et largeur, via `fontTools.varLib.instancer`) ; pas de crénage |
 | `tokens.py` | `resolve(svg)` : `var(--x)` → valeur « stage » du jeton |
 | `fonts/Archivo*.ttf` | Archivo variable (OFL), source et sha256 dans `ASSETS.md` |
 
+Tests du kit (Python, `pytest`) : `python -m pytest tools/art/tests`.
+
 `gear.OUTLINE` vaut `False` par défaut : les aperçus du design system gardent leurs `<text>` et sortent identiques. Seul `export.py` le passe à `True`.
 
-Format du manifest : coordonnées logiques à 100 %. `images.<nom>` donne `w`, `h` (1x ; le 2x fait le double). Un *filmstrip* empile 128 images de `cell` pixels (image *k* = valeur *k*/127, centrée dans sa cellule) ; son nom porte le rayon (`knob_chrome_r12_5`). `objects.<nom>` a `image`, `x`, `y` (coin haut gauche dans la fenêtre) ; tout le reste est relatif à ce coin :
+Format du manifest : coordonnées logiques à 100 %. `images.<nom>` donne `w`, `h` (1x ; le 2x fait le double). Un *filmstrip* empile 128 images de `cell` pixels (image *k* = valeur *k*/127, centrée dans sa cellule) ; son nom porte le rayon (`knob_chrome_r12_5` ; les boutons à jupe du kit : `knob_skirt_black_r11_36`, `knob_skirt_cream_r8_18`, rayon en pixels au 1x). `objects.<nom>` a `image`, `x`, `y` (coin haut gauche dans la fenêtre) ; tout le reste est relatif à ce coin :
 
 | Clé | Contenu |
 |---|---|
 | `shadow` | ombre portée : image à part posée en `x + dx`, `y + dy`, **sous** le corps |
 | `knobs` | `label`, `filmstrip`, centre `cx`, `cy` |
-| `lamps` | `name`, images `on` et `off` centrées en `cx`, `cy` ; `off` vaut `null` quand éteint = rien (lueur des lampes de FORGE) |
+| `lamps` | `name`, images `on` et `off` centrées en `cx`, `cy` ; `off` vaut `null` quand éteint = rien (lueur des lampes de FORGE ; lumières de la TN-1, dessinées éteintes dans le corps). Les lampes d'une face du kit portent le nom de l'objet (`clamp_led_on`, `tn1_big_led_-3_on`) : l'image garde la fraction de pixel de sa position |
 | `toggles` | `name`, `label`, images `up` et `down` centrées en `cx`, `cy` |
 | `sliders` | `label`, image `cap` centrée en `cx` et à une hauteur qui va de `bottom` (valeur 0) à `top` (valeur 1) |
-| `hits` | zones cliquables `name`, `rect` [x, y, w, h] (`footswitch`, `treadle`, `chan_1`…`chan_3`, `eq`, `fork`, `cog`) ; les boutons de canal ont aussi `label` (`I`, `II`, `III`) |
-| `needle` | aiguille dessinée en direct : pivot `cx`, `cy`, `length` (px), angles `from_deg` (valeur 0) → `to_deg` (valeur 1) en degrés (0 = vers le haut, sens horaire), `width` (px), `color`, découpée par `clip` [x, y, w, h]. VU : `red_from_deg`, début de l'arc rouge (0 VU). Accordeur : `cents` [−50, 50], les écarts qui correspondent à `from_deg` et `to_deg` (linéaire entre les deux) |
+| `hits` | zones cliquables `name`, `rect` [x, y, w, h] (`footswitch` : le grand pad d'EMBER, `treadle` : la plaque à bascule de CLAMP, `pedal` : celle de la TN-1, `stream_cent`, `mode`, `pitch_down`, `pitch_up` : boutons de la TN-1 ouverte, `chan_1`…`chan_3`, `eq`, `fork`, `cog`) ; les boutons de canal ont aussi `label` (`I`, `II`, `III`) |
+| `needle` | aiguille dessinée en direct : pivot `cx`, `cy`, `length` (px), angles `from_deg` (valeur 0) → `to_deg` (valeur 1) en degrés (0 = vers le haut, sens horaire), `width` (px), `color`, découpée par `clip` [x, y, w, h]. VU : `red_from_deg`, début de l'arc rouge (0 VU) |
 | `vfd` | (barre du haut) fenêtre `rect`, `origin` du premier caractère, `dot`, `gap`, `cell_w`, `color`, `dim` (points éteints), `glow_blur` |
-| `note` | (accordeur) la note dessinée en direct derrière la vitre. `rect` [x, y, w, h] : la vitre. `font` : instance de `fonts/` (`Archivo-ExpandedBlack`). Nom de note (`C`, `C#`…) centré horizontalement sur `cx`, ligne de base `baseline`, corps `size` (px). Couleur `color` ; halo dessous : même texte en `glow`, flou gaussien d'écart type `glow_blur` (px), opacité `glow_opacity` (0..1). Octave : instance `octave_font`, corps `octave_size`, couleur `octave_color`, ligne de base `octave_baseline` ; elle commence `octave_gap` px après la fin de la chasse (*advance*) du nom, soit en `cx + chasse/2 + octave_gap`. Il n'y a plus de position absolue de l'octave (`octave_x` est retiré) : elle suit la largeur du nom |
-| `offset` | (accordeur) l'écart imprimé sous l'aiguille (`+12 ¢`, `−3 ¢`, `0 ¢`), dessiné en direct sur la bande crème : instance `font` (`Archivo-Regular`), centré sur `cx`, ligne de base `baseline`, corps `size` (px), couleur `color` |
-| `overlays` | images posées **après** le contenu dessiné en direct (reflet du VFD, lèvre des VU, reflet de la vitre et bande crème de l'accordeur) |
+| `overlays` | images posées **après** le contenu dessiné en direct (reflet du VFD, lèvre des VU) |
+| `modes` | (`tn1_big`) les 14 modes de l'accordeur dans l'ordre imprimé sur l'échelle : `label` imprimé (`3`, `2`, `♭`, `BASS`, `6`…) et `led`, la DEL sous laquelle il est imprimé (−10…10, décalage depuis la DEL centrale) |
 
-Ordre de pose d'un objet : ombre, image, lampes, knobs, interrupteurs, capuchons, contenu en direct (aiguille, note, points du VFD), `overlays`, puis l'écart imprimé de l'accordeur (sur sa bande). Les calques de la fenêtre se posent dans l'ordre de `window3.py` : `floor`, `clamp`, `ember`, `stage`, `cab_a`, `forge_a`, `floor_cables`, `rack`, `topbar` (avec `vu_in`, `vu_out`) ; `tuner` par-dessus quand il est ouvert.
+Ordre de pose d'un objet : ombre, image, lampes, knobs, interrupteurs, capuchons, contenu en direct (aiguille, points du VFD), puis `overlays`. Les calques de la fenêtre se posent dans l'ordre de `window3.py` : `floor`, `tn1` (au repos : son corps seul), `clamp`, `ember`, `stage`, `cab_a`, `forge_a`, `floor_cables`, `rack`, `topbar` (avec `vu_in`, `vu_out`) ; `tn1_big` (la TN-1 ouverte, 440 × 778, centrée sur la fenêtre) par-dessus quand l'accordeur est ouvert.
 
 Les grains, le martelé et le brossage du métal utilisent `feTurbulence` : `resvg` et Chromium dessinent le même genre de bruit mais pas la même graine, donc les stries du métal brossé ne sont pas identiques pixel à pixel.
 
