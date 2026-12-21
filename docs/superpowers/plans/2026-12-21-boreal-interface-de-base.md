@@ -1,0 +1,410 @@
+# Boréal, étape 3 : interface de base — plan d'implémentation
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal :** quand l'auteur ouvre Boréal dans Ableton, il voit la vraie fenêtre du design system (barre du haut, pédalier avec CLAMP et EMBER, FORGE et son cabinet) et joue avec : les knobs tournent, les pédales s'allument, les VU bougent comme de vraies aiguilles, l'accordeur s'ouvre par-dessus, et un panneau de réglages calibre l'entrée.
+
+**Architecture :** les scripts Python de `tools/art/` exportent des calques SVG et un `manifest.json` (positions des contrôles) ; `cargo xtask art` les rastérise avec `resvg` en PNG 1x et 2x et en *filmstrips* de 128 images, dans `crates/boreal-gui/assets/gen/` (fichiers versionnés). La crate `boreal-gui` (egui via `nice-plug-egui`) pose ces images, dessine en direct ce qui bouge (aiguilles, points du VFD, bulles) et parle aux paramètres à travers un trait `Bridge` qu'on remplace par un faux dans les tests. Le fil audio publie les niveaux et la hauteur de l'accordeur dans des atomiques ; rien ne verrouille.
+
+**Tech Stack :** Rust 1.100.1 (épinglé), `nice-plug` 0.4.2, `nice-plug-egui` 0.6.0 (egui 0.37, OpenGL), `resvg` 0.51 (dans `xtask` seulement), `png` (décodage dans `boreal-gui`), `serde_json`, `egui_kittest` (version alignée sur egui 0.37, feature `wgpu` + `snapshot`, tests seulement), `windows-sys` (Windows seulement), Python 3 + `fontTools` épinglé, police Archivo (OFL).
+
+**Spec :** `docs/superpowers/specs/2026-12-20-boreal-design.md` (sections 4.3, 5.1, 5.8, 6.1, 6.2, 6.4, 9 étape 3). Design system : `design/project/` (README et `components/*/README.md`). Décisions et points reportés : `docs/superpowers/notes/2026-12-21-fondations-decisions.md`.
+
+## Global Constraints
+
+- Aucun nom, logo ou façade de marque dans le code, les images, les noms de paramètres ou les commentaires (spec §2). Le commentaire « SM57-style » de `tools/art/gear.py` est reformulé (tâche 1).
+- Identifiants de paramètres **définitifs** : ne jamais renommer un `#[id]` existant. Seule exception décidée ici : `tuner_on` sort des paramètres (tâche 4, règle R30).
+- Fil audio : pas d'allocation, de verrou bloquant ni d'entrée/sortie ; l'interface ne communique avec lui que par des atomiques (spec §6.2).
+- Fenêtre **1200 × 870** à 100 %, paliers **75 / 100 / 125 / 150 %** (spec §6.4 ; la spec l'emporte sur le README `PluginWindow` qui dit 800).
+- Zones en coordonnées logiques à 100 % (reprises de `tools/art/window3.py`) : barre du haut y 0–56, Floor 56–338, Stage 338–672, Rack 672–870.
+- Knob : rotation **300°** (7 h à 5 h), **128 images** par filmstrip, glisser vertical (**250 px** = course complète), **Maj** = 10 fois plus fin, **double-clic** = valeur par défaut, molette = **1 %** par cran, bulle de valeur (`ember-300` sur `bg-000`) seulement pendant le survol ou le geste, qui s'efface **1 s** après. Clic droit : rien à cette étape (MIDI learn à l'étape 7).
+- VU : ressort amorti **ωn = 16,7 rad/s, ζ = 0,8** ; aiguille de l'accordeur **ωn = 8 rad/s, ζ = 1,0** ; intégration **exacte** (solution analytique sur chaque pas), donc indépendante du nombre d'images par seconde. Échelle −20 à +3 VU, **0 VU = −18 dBFS** par défaut (réglable). « Réduire les animations » du système : les aiguilles sautent à leur valeur.
+- Le VU suit le **RMS** (constante de temps **300 ms**), jamais la crête.
+- Aucun texte que le vrai matériel n'aurait pas ; pas de valeur au repos (design system, principes 1 et 2). Le texte des menus et du panneau de réglages est en **français**, en Archivo (règle R31).
+- Tout texte des images est **converti en tracés** à l'export ; aucun `<text>` ni `var(` ne reste dans un SVG exporté.
+- Images et polices : licences libres seulement, consignées dans `ASSETS.md` avec leur sha256.
+- Chaque nouveau dessin passe par l'auteur avant d'entrer dans l'interface (spec §6.4) : les changements de façade de cette étape (bouton RES et interrupteur EQ de FORGE) sont montrés à l'auteur avec le plan.
+- Messages de commit en anglais, terminés par les lignes d'attribution de la session. Branche : `feat/interface`, partie de `feat/fondations` ; pas de PR sans demande.
+
+## Règles de ce plan (à reporter dans le document des décisions, tâche 10)
+
+| # | Règle | Pourquoi | Si c'est faux |
+|---|---|---|---|
+| R30 | `tuner_on` n'est plus un paramètre : l'accordeur s'ouvre par l'interface (icône diapason ou touche `T`), son état vit dans un atomique non sauvegardé. | Point reporté : un projet enregistré pendant l'accordage rouvrait muet. Un accordeur n'a rien à faire dans l'automation. | Un projet de l'étape 2 qui automatisait `tuner_on` perd cette piste (l'hôte l'ignore). |
+| R31 | Interface en français (menus, réglages). | L'auteur est francophone, le README est en français. | Traduire une vingtaine de chaînes. |
+| R32 | Barre du haut de l'étape 3 : icône, plaque, VFD (« INIT »), diapason, VU IN/OUT, volume, réglages. A/B, ‹ › et looper n'apparaissent qu'avec leur fonction. | Pas de bouton mort. | Rien à défaire. |
+| R33 | FORGE gagne un petit knob chromé **RES** (Resonance) et un mini-interrupteur **EQ** (EQ graphique on/off) sur son panneau ; les six grands knobs montrent le canal choisi. | Ces deux paramètres existent sans place sur la façade. | Redessiner deux éléments. |
+| R34 | Accordeur de l'étape 3 : note, octave, lampes bémol/dièse, aiguille ±50 ¢, écart imprimé. Le choix d'accordage et les points des cordes arrivent à l'étape 4. | Garder l'étape centrée sur la fenêtre et les contrôles. | Ajouter une liste d'accordages. |
+| R35 | Les PNG générés sont versionnés ; la CI Linux les régénère et échoue s'ils diffèrent. | Ni Python ni police à installer pour compiler le plugin. | Le dépôt grossit d'environ 15 Mo. |
+| R36 | Les réglages globaux (`UserSettings`) passent dans `boreal-gui` (le plugin les réexporte) et gagnent `a4_hz`, `vu_ref_dbfs`, `ui_scale`. | L'interface les lit et les écrit ; `boreal-gui` ne peut pas dépendre de `boreal-plugin`. | Déplacer un fichier. |
+
+## Review Focus
+
+1. **Écran à 125 ou 150 % sous Windows** (pixels_per_point 1,25 à 2,25) : l'interface charge les PNG 2x dès que pixels_per_point > 1,0 ; rien n'est flou ni décalé. Test : `texture_scale_for_ppp` (tâche 5).
+2. **Ableton ferme et rouvre la fenêtre** plusieurs fois pendant la lecture : rien ne panique, les textures sont rechargées, l'état (canal, valeurs) est celui des paramètres. Test : `ui_survives_close_and_reopen` (tâche 5).
+3. **L'automation de l'hôte bouge un knob pendant qu'on le glisse** : le knob suit la valeur de l'hôte au repos, et pendant le geste la valeur part de la valeur courante sans saut. Test : `knob_drag_continues_from_host_value` (tâche 6).
+4. **Dossier de réglages en lecture seule** : « Appliquer » la calibration affiche une erreur, la calibration s'applique quand même pour la session, aucun fichier temporaire ne reste. Test : `settings_save_failure_leaves_no_temp` (tâche 4).
+5. **Hauteur absente, nulle, NaN, ou La hors bornes dans le fichier** : l'accordeur n'affiche rien plutôt qu'une note fausse ; un La de 500 Hz dans le fichier est ramené à 446. Tests : `tuner_display_rejects_invalid`, `settings_clamp_a4` (tâches 8 et 4).
+
+---
+
+## Structure des fichiers
+
+```
+tools/art/
+  requirements.txt              fonttools==<version épinglée>
+  fonts/Archivo[wdth,wght].ttf  police variable (OFL), + Archivo-Italic[wdth,wght].ttf, OFL-archivo.txt
+  textpath.py                   texte → tracés (instances d'Archivo par graisse/largeur, cache)
+  tokens.py                     remplace var(--x) par la valeur « stage » de design/project/tokens.json
+  export.py                     écrit les calques SVG et manifest.json pour le plugin
+  tuner.py                      façade de l'accordeur (calques), reprise de components/Tuner/preview.html
+xtask/src/main.rs               sous-commande `art`, sinon nice_plug_xtask::main()
+xtask/src/art.rs                rastérisation resvg 1x/2x, filmstrips, contrôles
+crates/boreal-gui/
+  assets/gen/                   PNG générés + manifest.json + fonts/ (instances statiques d'Archivo)
+  src/lib.rs                    create_editor(), réexports
+  src/settings.rs               UserSettings (déplacé de boreal-plugin), écriture atomique
+  src/shared.rs                 Shared : télémétrie et réglages vivants (atomiques)
+  src/bridge.rs                 trait Bridge, NiceBridge (ParamPtr), FakeBridge (tests)
+  src/assets.rs                 manifest, décodage PNG, choix 1x/2x
+  src/ballistics.rs             Needle : ressort amorti exact
+  src/vfd.rs                    police 5×7 et dessin des points
+  src/widgets/{knob,switch,slider,channel}.rs
+  src/views/{topbar,floor,stage,rack,tuner,settings}.rs
+  src/app.rs                    BorealUi (testable sans hôte) et NiceEguiApp
+  src/motion.rs                 « réduire les animations » (Windows ; ailleurs : non)
+  tests/                        tests de widgets et captures (egui_kittest)
+crates/boreal-dsp/src/meter.rs  RmsMeter
+```
+
+## Interfaces communes
+
+```rust
+// boreal-gui/src/bridge.rs — l'interface ne touche les paramètres que par là.
+pub trait Bridge {
+    fn normalized(&self, id: &str) -> f32;          // 0..1
+    fn default_normalized(&self, id: &str) -> f32;
+    fn begin(&self, id: &str);
+    fn set_normalized(&self, id: &str, v: f32);
+    fn end(&self, id: &str);
+    fn display(&self, id: &str) -> String;          // texte de la bulle
+}
+
+// boreal-gui/src/shared.rs — partagé par Arc entre plugin, fil audio et interface.
+pub struct Shared {
+    pub in_rms: AtomicF32, pub out_rms: AtomicF32,   // linéaire, publié chaque bloc
+    pub tuner_open: AtomicBool,
+    pub tuner_hz: AtomicF32,                         // 0.0 = pas de lecture
+    pub cal_dbfs: AtomicF32,                         // lu chaque bloc par le fil audio
+    pub cal_request: AtomicBool,                     // interface → audio : lancer la mesure
+    pub cal_state: AtomicU8,                         // 0 repos, 1 mesure, 2 fini
+    pub cal_progress: AtomicF32,                     // 0..1
+    pub cal_suggest: AtomicF32,                      // NaN = pas de signal clair
+}
+```
+
+`AtomicF32` est un `AtomicU32` sur les bits du `f32`, `Ordering::Relaxed`. Les identifiants passés au `Bridge` sont les `#[id]` existants (`clamp_thresh`, `ember_drive`, `a_forge_c3_gain`, `out_volume`…).
+
+---
+
+### Task 1 : Pipeline des images (Python → SVG → PNG)
+
+**Files :**
+- Create : `tools/art/requirements.txt`, `tools/art/textpath.py`, `tools/art/tokens.py`, `tools/art/export.py`, `tools/art/fonts/Archivo[wdth,wght].ttf`, `tools/art/fonts/Archivo-Italic[wdth,wght].ttf`, `tools/art/fonts/OFL-archivo.txt`, `xtask/src/art.rs`
+- Modify : `xtask/src/main.rs`, `xtask/Cargo.toml`, `tools/art/gear.py`, `tools/art/README.md`, `ASSETS.md`, `.github/workflows/ci.yml`
+
+**Interfaces :**
+- Produces : `cargo xtask art` (régénère tout) et `cargo xtask art --check` (régénère dans un dossier temporaire et compare octet à octet avec `crates/boreal-gui/assets/gen/`, code de sortie 1 si différent). Le format de `manifest.json` ci-dessous, consommé par la tâche 5.
+
+- [ ] **Step 1 : Créer la branche** `git switch -c feat/interface feat/fondations`.
+
+- [ ] **Step 2 : Récupérer Archivo.** Depuis `github.com/google/fonts`, dossier `ofl/archivo/`, à un commit fixe : les deux polices variables et `OFL.txt`. Noter le commit et les sha256 dans `ASSETS.md` (section « Polices »).
+
+- [ ] **Step 3 : Écrire `tokens.py` et `textpath.py`.**
+  - `resolve(svg: str) -> str` remplace chaque `var(--nom)` par la valeur `value.stage` du token (en suivant les renvois `{autre-token}`) ; un token inconnu lève une erreur.
+  - `text_path(text, x, y, size, weight, width, italic=False, anchor='middle', spacing=0.0) -> str` rend un `<path>` : instance d'Archivo à (`wght`, `wdth`) par `fontTools.varLib.instancer`, mise en cache par couple.
+  - `gear.silk()`, le badge FORGE et toute autre balise `<text>` passent par `text_path` quand `gear.OUTLINE = True` (positionné par `export.py`) ; les aperçus du design system restent inchangés quand `OUTLINE` vaut `False`.
+  - Reformuler le commentaire « SM57-style » de `gear.py` (point reporté).
+
+- [ ] **Step 4 : Écrire `export.py`** : `python3 tools/art/export.py <dossier>` écrit les SVG à rastériser et `manifest.json`. Mécanisme de capture : pendant l'export d'un objet, `knob()`, `led()`, `jewel()`, `chan_buttons()` et `eq_sliders()` sont remplacés par des versions qui dessinent seulement la partie fixe (graduations, étiquette, rail du curseur) et **enregistrent** la partie mobile (centre, rayon, style, étiquette) dans le manifest. Chaque partie mobile est exportée à part (filmstrip ou image on/off). À cette tâche, un seul objet suffit pour prouver la chaîne : la pédale EMBER (corps, trois knobs crème, LED on/off, zone du footswitch).
+
+  Format du manifest (coordonnées logiques à 100 %, origine en haut à gauche de la fenêtre) :
+  ```json
+  { "scales": [1, 2],
+    "images":     { "ember_body": { "w": 104, "h": 176 } },
+    "filmstrips": { "knob_cream_r11": { "frames": 128, "cell": [32, 32] } },
+    "objects": {
+      "ember": { "image": "ember_body", "x": 206, "y": 102,
+        "knobs":  [ { "label": "DRIVE", "filmstrip": "knob_cream_r11", "cx": 0, "cy": 0 } ],
+        "lamps":  [ { "name": "led", "on": "led_on", "off": "led_off", "cx": 0, "cy": 0 } ],
+        "hits":   [ { "name": "footswitch", "rect": [0, 0, 0, 0] } ] } } }
+  ```
+  Les fichiers s'appellent `<nom>@1x.png` et `<nom>@2x.png` ; un filmstrip empile ses 128 images verticalement, image *k* = valeur *k*/127.
+
+- [ ] **Step 5 : Écrire `xtask/src/art.rs`** (`resvg` 0.51) : lance `python3 tools/art/export.py`, rastérise chaque SVG à l'échelle 1 et 2, écrit les PNG et copie le manifest. Refuse un SVG qui contient `<text` ou `var(`. Écrit aussi `assets/gen/fonts/Archivo-Regular.ttf` (wght 400, wdth 100) et `Archivo-ExpandedBlack.ttf` (wght 900, wdth 125), instanciées par `export.py`, pour egui. `xtask/src/main.rs` : si le premier argument est `art`, appeler `art::run(check)`, sinon `nice_plug_xtask::main()`.
+
+- [ ] **Step 6 : Vérifier la fidélité une fois.** Rastériser `window3.window()` avec `resvg` (texte converti) et avec Chromium (`tools/art/render.js`). Expected : écart moyen absolu par canal < 6/255 sur l'image entière ; noter le chiffre dans le rapport. Si les filtres `feTurbulence`/`feDiffuseLighting` diffèrent visiblement, le dire dans le rapport avec les deux images.
+
+- [ ] **Step 7 : CI.** Job `art` sur `ubuntu-latest` : `pip install -r tools/art/requirements.txt`, puis `cargo xtask art --check`.
+
+- [ ] **Step 8 : Vérifier.** Run : `cargo xtask art && cargo xtask art --check`. Expected : la seconde commande sort avec le code 0 ; `ember_body@2x.png` fait 208 × 352.
+
+- [ ] **Step 9 : Commit** `git commit -m "Art pipeline: outlined SVG layers, manifest and resvg rasterizer"`
+
+### Task 2 : Les images de l'étape 3
+
+**Files :**
+- Create : `tools/art/tuner.py`
+- Modify : `tools/art/export.py`, `tools/art/gear2.py` (FORGE : RES et EQ), `tools/art/window3.py` (calques), `crates/boreal-gui/assets/gen/*`
+
+**Interfaces :**
+- Consumes : le mécanisme de capture et le manifest (tâche 1).
+- Produces : dans le manifest, les objets `topbar`, `vu_in`, `vu_out`, `floor`, `clamp`, `ember`, `floor_cables`, `stage`, `forge_a`, `cab_a`, `rack`, `tuner` et les filmstrips `knob_chrome_*`, `knob_cream_*`, `knob_black_*`. Étiquettes des contrôles : CLAMP `THRESH`, `DECAY` ; EMBER `DRIVE`, `TONE`, `LEVEL` ; FORGE `GAIN`, `BASS`, `MID`, `TREBLE`, `PRES`, `MASTER`, `RES`, curseurs `80`, `240`, `750`, `2.2K`, `6.6K`, interrupteur `EQ`, boutons `I`, `II`, `III` ; barre du haut `VOLUME`, zones `fork` et `cog`.
+
+- [ ] **Step 1 : Découper la fenêtre en calques** à partir de `window3.py`, aux mêmes positions :
+  - `topbar` : fond, icône, plaque, cadre du VFD (232, 11, 290 × 34) **sans texte**, icônes diapason (860, 28) et réglages (1166, 28), sans A/B, ‹ › ni looper (R32) ;
+  - `vu_in` (928, 12, 76 × 34) et `vu_out` (1016, 12, 76 × 34) **sans aiguille** ; le manifest donne le pivot et le rayon de l'aiguille ;
+  - knob de volume chromé r 14 en (1120, 28) ;
+  - `floor` : rails seuls ; `clamp` (60, 102, 100 × 176) et `ember` (206, 102, 104 × 176) ; `floor_cables` (calque transparent par-dessus) : câble d'entrée vers CLAMP, CLAMP → EMBER, puis EMBER jusqu'à l'entrée de FORGE A, fiches comprises ;
+  - `stage` : fond ; `forge_a` (32, 368, 548 × 180) ; `cab_a` 4x12 (32, 556, 548 × 170) avec son micro fixe ; aucune image d'ampli B ;
+  - `rack` : fond et rails, vide.
+
+- [ ] **Step 2 : FORGE (R33).** Ajouter au panneau un knob chromé **RES** (r 9) et un mini-interrupteur **EQ** près des curseurs, sans chevauchement. Les lampes des trois canaux, le jewel et la lueur des lampes sont des images on/off séparées ; chaque curseur d'EQ a son capuchon (image `slider_cap`) et le manifest donne le haut et le bas de sa course.
+
+- [ ] **Step 3 : Accordeur.** `tuner.py` reprend la façade de `design/project/components/Tuner/preview.html` (640 × 330) en calques : façade sans note, sans aiguille, sans accordage ni points de cordes (R34) ; lampes bémol/dièse on/off ; le manifest donne la zone de la note, le pivot et le rayon de l'aiguille, et la ligne de l'écart imprimé.
+
+- [ ] **Step 4 : Générer et contrôler.** Run : `cargo xtask art && cargo xtask art --check`. Expected : code 0 ; taille totale de `assets/gen/` ≤ 30 Mo (le noter dans le rapport).
+
+- [ ] **Step 5 : Aperçu pour l'auteur.** Assembler les calques au repos dans une image `renders/apercu-etape3.png` (2x, hors dépôt : `/renders` est ignoré) et la joindre au rapport. Le contrôleur la montre à l'auteur avant la tâche 6.
+
+- [ ] **Step 6 : Commit** `git commit -m "Art: step 3 layers (top bar, CLAMP, EMBER, FORGE with RES and EQ, cab, tuner)"`
+
+### Task 3 : DSP — mesure RMS, accordeur et calibration
+
+**Files :**
+- Create : `crates/boreal-dsp/src/meter.rs`, `crates/boreal-dsp/tests/meter.rs`
+- Modify : `crates/boreal-dsp/src/lib.rs`, `crates/boreal-dsp/src/chain.rs`, `crates/boreal-dsp/src/tuner.rs`, `crates/boreal-dsp/src/calibration.rs`, `crates/boreal-dsp/tests/{tuner,calibration,chain}.rs`, `crates/boreal-render/src/main.rs`
+
+**Interfaces :**
+- Produces :
+  - `pub struct RmsMeter` : `new()`, `prepare(sr: f32)`, `reset()`, `push(&mut self, x: &[f32])`, `rms(&self) -> f32` (linéaire). Moyenne quadratique à un pôle, constante de temps 300 ms.
+  - `Chain::levels(&self) -> (f32, f32)` : RMS de l'entrée **après calibration** et de la sortie gauche **après le volume**.
+  - `pub fn nearest_note(freq_hz: f32, a4_hz: f32) -> Option<NoteReading>` : `None` si `freq_hz` n'est pas fini ou ≤ 0 ; `a4_hz` ramené dans `A4_RANGE_HZ` (non fini → 440).
+  - `CalibrationMeter::reset(&mut self)` sans allocation, et `progress(&self) -> f32` (0..1).
+
+- [ ] **Step 1 : Tests qui échouent.**
+  - `meter_sine_reads_rms` : sinus de crête 1,0 à 100 Hz et 1 kHz, 2 s, aux quatre fréquences : `20·log10(rms)` = −3,01 dB ± 0,1.
+  - `meter_time_constant` : saut de 0 à un sinus constant : après 300 ms, la moyenne quadratique a atteint 63 % ± 3 % de sa valeur finale.
+  - `meter_block_invariance` et `meter_no_alloc`, selon la convention des tests du DSP.
+  - `nearest_note_rejects_invalid` : `0.0`, `-1.0`, `NaN`, `inf` → `None` ; `nearest_note(440.0, 500.0)` mesure contre 446 Hz ; `nearest_note(440.0, f32::NAN)` contre 440.
+  - `tuner_chord_shows_no_note` : un accord de mi majeur ouvert (E2, B2, E3, G#3, B3, E4 ; notes synthétiques à harmoniques décroissantes, plus une version faite des DI réelles transposées) : `reading()` reste `None` ou s'il donne une valeur, ce n'est jamais E1 (41,2 Hz ± 50 ¢). Les tests de précision existants (30 Hz à 1,3 kHz, ±1 ¢) passent toujours.
+  - Points reportés de `CalibrationMeter` : `calibration_silence_gives_none` (signal à −61 dBFS → `None`, à −59 → `Some`) ; `calibration_rounds_half_db` (crête −13,3 dBFS → −13,5 ; −13,2 → −13,0) ; `calibration_block_straddles_end` (un bloc de 4096 à cheval sur les 5 s : rien n'est compté après 5 s, `done()` vrai) ; `calibration_reset_restarts` (après `reset`, `progress()` = 0, mesure complète refaite, sans allocation).
+  - `chain_levels_follow_signal` : sinus à la référence (−12 dBFS crête, calibration −12) → niveau d'entrée −15,0 dB ± 0,2 RMS ; tuner ouvert → niveau de sortie < −80 dB après 100 ms.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-dsp --release`. Expected : les nouveaux tests échouent (fonctions absentes).
+
+- [ ] **Step 3 : Implémenter.** Le filtre de polyphonie est dans `Tuner` (méthode au choix de l'implémenteur, par exemple exiger que le partiel à f0 ou à 2·f0 porte une part minimale de l'énergie spectrale) ; il est documenté en tête de `tuner.rs`. `boreal-render tune` suit la nouvelle signature de `nearest_note`.
+
+- [ ] **Step 4 : Lancer** `cargo test --workspace --release && cargo clippy --workspace --all-targets -- -D warnings`. Expected : tout passe.
+
+- [ ] **Step 5 : Commit** `git commit -m "DSP: RMS meters, tuner polyphony rejection, calibration meter reset and tests"`
+
+### Task 4 : Crate `boreal-gui`, état partagé et fenêtre vide dans le plugin
+
+**Files :**
+- Create : `crates/boreal-gui/Cargo.toml`, `crates/boreal-gui/src/{lib,settings,shared,bridge,app}.rs`, `crates/boreal-gui/tests/settings.rs`
+- Delete : `crates/boreal-plugin/src/settings.rs` (déplacé)
+- Modify : `Cargo.toml` (membre), `crates/boreal-plugin/Cargo.toml`, `crates/boreal-plugin/src/{lib,params}.rs`, `.github/workflows/ci.yml` (paquets Linux pour baseview)
+
+**Interfaces :**
+- Consumes : `Chain::levels`, `Chain::tuner`, `CalibrationMeter` (tâche 3).
+- Produces : `Shared` et `Bridge` (voir « Interfaces communes ») ; `UserSettings { cal_dbfs, a4_hz, vu_ref_dbfs, ui_scale }` avec `load_from`, `save_to`, `default_path`, `load` ; `pub enum UiScale { P75, P100, P125, P150 }` avec `factor() -> f32` ; `pub fn create_editor(params: Arc<dyn Params>, shared: Arc<Shared>, settings: UserSettings) -> Option<Box<dyn Editor>>` ; `NiceBridge` construit sur `params.param_map()` et le `GuiContext`.
+
+- [ ] **Step 1 : Tests qui échouent** (`crates/boreal-gui/tests/settings.rs`) :
+  - `settings_clamp_a4` : fichier avec `a4_hz = 500` → 446 ; `a4_hz = "abc"` → fichier rejeté, valeurs par défaut (440).
+  - `settings_defaults` : fichier absent → `cal_dbfs = -12`, `a4_hz = 440`, `vu_ref_dbfs = -18`, `ui_scale = P100`. Bornes : `vu_ref_dbfs` dans −24..−6.
+  - `settings_roundtrip` : écrire puis relire donne les mêmes valeurs.
+  - `settings_save_is_atomic` : `save_to` écrit `settings.toml.tmp` puis renomme ; une lecture concurrente ne voit jamais un fichier à moitié écrit (vérifier qu'aucun `.tmp` ne reste et que le contenu est complet).
+  - `settings_save_failure_leaves_no_temp` : dossier en lecture seule → `Err`, aucun fichier `.tmp`.
+  - Les tests de `settings_fallbacks` de l'étape 2 suivent le fichier.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec (crate vide).
+
+- [ ] **Step 3 : Implémenter.**
+  - `settings.rs` déplacé, champs ajoutés, `save_to` atomique (écriture dans `<fichier>.tmp`, `sync_all`, `rename` ; en cas d'échec, suppression du `.tmp`).
+  - Plugin : `tuner_on` retiré de `BorealParams` (R30) ; `ChainSettings.tuner_on` vient de `shared.tuner_open` ; `cal_dbfs` vient de `shared.cal_dbfs` (initialisé depuis `UserSettings::load()`). À chaque bloc : `shared.in_rms`/`out_rms` ← `chain.levels()`, `shared.tuner_hz` ← lecture ou 0.
+  - Calibration dans `process` : si `cal_request` est vrai, le remettre à faux, `meter.reset()`, `cal_state = 1` ; tant que l'état vaut 1, pousser l'entrée **avant** calibration, publier `progress` ; à la fin, `cal_suggest` ← suggestion ou NaN, `cal_state = 2`. Le `CalibrationMeter` est créé dans `activate`.
+  - `Plugin::editor()` retourne `boreal_gui::create_editor(...)` ; `EguiEditorState::from_size((1200, 870), ui_scale.factor())`. `BorealUi` dessine pour l'instant le fond `bg-000` seul.
+  - CI Linux : installer les paquets que demande l'édition de liens de baseview (X11, XCB, GL) ; les noter dans le workflow.
+
+- [ ] **Step 4 : Lancer** `cargo test --workspace --release`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xtask bundle boreal-plugin --release`, puis `clap-validator validate target/bundled/Boreal.clap`. Expected : tout passe ; le validateur ne liste plus `tuner_on`.
+
+- [ ] **Step 5 : Commit** `git commit -m "boreal-gui crate: shared state, atomic settings, editor shell; tuner leaves the parameters"`
+
+### Task 5 : Scène statique, ballistique, VFD et captures
+
+**Files :**
+- Create : `crates/boreal-gui/src/{assets,ballistics,vfd}.rs`, `crates/boreal-gui/src/views/{mod,topbar,floor,stage,rack}.rs`, `crates/boreal-gui/tests/{ballistics,vfd,scene}.rs`
+- Modify : `crates/boreal-gui/src/app.rs`, `crates/boreal-gui/Cargo.toml`, `.github/workflows/ci.yml`
+
+**Interfaces :**
+- Consumes : `assets/gen/` (tâches 1–2), `Bridge`, `Shared` (tâche 4).
+- Produces :
+  - `pub struct Needle { pos: f32, vel: f32, wn: f32, zeta: f32 }` ; `Needle::vu()`, `Needle::tuner()`, `step(&mut self, target: f32, dt: f32)` (solution exacte), `jump(&mut self, target: f32)`, `pos(&self) -> f32`.
+  - `pub fn vu_position(db_rel_0vu: f32) -> f32` : position 0..1 de l'aiguille ; points d'appui (−20 → 0), (0 → 74/96), (+3 → 1), linéaire entre eux, bornée à [−0,02 ; 1,04].
+  - `pub fn texture_scale_for(ppp: f32) -> u8` : 1 si ppp ≤ 1,0, sinon 2.
+  - `Assets::load(scale: u8, ctx: &egui::Context) -> Assets` ; `Assets::object(name) -> &Object` (positions du manifest) ; `vfd::draw(painter, rect, text)`.
+  - `BorealUi::new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings)` et `BorealUi::ui(&mut self, ui: &mut egui::Ui)` : la fenêtre entière, utilisable sans hôte.
+
+- [ ] **Step 1 : Tests qui échouent.**
+  - `vu_needle_overshoot` : échelon 0 → 1 : dépassement maximal 1,52 % ± 0,05 % ; 99 % atteint pour la première fois entre 0,22 et 0,25 s.
+  - `needle_frame_rate_independent` : même trajectoire à 30, 60 et 144 images/s, écart ≤ 1e-4 aux instants communs.
+  - `tuner_needle_never_overshoots` : maximum ≤ 1 + 1e-6 ; 99 % entre 0,80 et 0,86 s.
+  - `vu_position_knots` : −20 → 0 ; 0 → 0,7708 ; +3 → 1 ; −40 → −0,02 ; +10 → 1,04.
+  - `texture_scale_for_ppp` : 0,75 → 1 ; 1,0 → 1 ; 1,25 → 2 ; 2,25 → 2.
+  - `vfd_font_covers_charset` : A–Z, 0–9, espace, `.`, `-`, `/` ont chacun 7 lignes de 5 points ; `INIT` allume le même nombre de points que la table Python (`gear2.FONT`), qui sert de référence.
+  - `manifest_matches_files` : chaque image et filmstrip du manifest existe en 1x et 2x, aux dimensions annoncées (2x = deux fois 1x).
+  - `ui_survives_close_and_reopen` : créer un `BorealUi` avec un `FakeBridge`, rendre 3 images, le détruire, recommencer deux fois : pas de panique.
+  - `snapshot_window_at_rest` (feature `snapshots`) : capture egui_kittest de la fenêtre entière au repos, à 100 %.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** La scène pose les calques dans l'ordre de `window3.py` : `floor`, `clamp`, `ember`, `stage`, `cab_a`, `forge_a`, `floor_cables`, `rack`, puis `topbar` par-dessus tout. L'image *k* d'un filmstrip pour la valeur normalisée *v* est `round(v·127)`. Les textures sont chargées dans `build()` à l'échelle `texture_scale_for(pixels_per_point)` et rechargées si cette échelle change ; elles sont libérées dans `editor_closed()`. Le VFD affiche `INIT` (R32). Repeinture : toutes les 1/60 s tant que la fenêtre est ouverte.
+
+- [ ] **Step 4 : CI.** Job Linux pour les captures : installer `mesa-vulkan-drivers`, lancer `cargo test -p boreal-gui --features snapshots`. Les images de référence vivent dans `crates/boreal-gui/tests/snapshots/`.
+
+- [ ] **Step 5 : Lancer** `cargo test -p boreal-gui --features snapshots` (installer `mesa-vulkan-drivers` dans le conteneur s'il manque). Expected : tout passe ; joindre `snapshot_window_at_rest.png` au rapport.
+
+- [ ] **Step 6 : Commit** `git commit -m "GUI: static scene from the manifest, needle ballistics, VFD, snapshots"`
+
+### Task 6 : Les contrôles (knobs, pédales, canaux, curseurs)
+
+**Files :**
+- Create : `crates/boreal-gui/src/widgets/{mod,knob,switch,slider,channel}.rs`, `crates/boreal-gui/tests/widgets.rs`
+- Modify : `crates/boreal-gui/src/views/{topbar,floor,stage}.rs`
+
+**Interfaces :**
+- Consumes : `Bridge`, `Assets`, objets du manifest (tâches 2, 4, 5).
+- Produces : `pub fn drag_to_normalized(start: f32, dy_px: f32, fine: bool) -> f32` (250 px par course, ×0,1 avec Maj, borné 0..1, `dy_px` négatif = vers le haut = augmente) ; widgets `Knob`, `Footswitch`, `Treadle`, `MiniToggle`, `EqSlider`, `ChannelButtons`. Table de liaison étiquette → identifiant :
+
+| Objet | Contrôle | Identifiant |
+|---|---|---|
+| barre du haut | VOLUME | `out_volume` |
+| clamp | THRESH, DECAY, plaque à bascule | `clamp_thresh`, `clamp_decay`, `clamp_on` |
+| ember | DRIVE, TONE, LEVEL, footswitch | `ember_drive`, `ember_tone`, `ember_level`, `ember_on` |
+| forge_a | GAIN…MASTER du canal *n* | `a_forge_c{n}_gain`, `_bass`, `_mid`, `_treble`, `_presence`, `_master` |
+| forge_a | I / II / III | `a_forge_channel` (1, 2, 3) |
+| forge_a | RES, EQ, curseurs 80…6.6K | `a_forge_resonance`, `a_forge_geq_on`, `a_forge_geq_80` … `a_forge_geq_6600` |
+
+- [ ] **Step 1 : Tests qui échouent** (egui_kittest + `FakeBridge` qui journalise les appels) :
+  - `drag_math` : départ 0,5 ; −125 px → 1,0 ; +125 px → 0,0 ; −125 px avec Maj → 0,55.
+  - `knob_drag_brackets_gesture` : glisser un knob → journal `begin`, un ou plusieurs `set`, `end`, dans cet ordre, une seule paire `begin`/`end`.
+  - `knob_double_click_resets` : double-clic → `set_normalized(id, default_normalized(id))`.
+  - `knob_wheel_steps_one_percent` : un cran de molette vers le haut → +0,01.
+  - `knob_drag_continues_from_host_value` : début de geste à 0,3, l'hôte passe le paramètre à 0,6, le geste continue de −25 px : valeur 0,7 (0,6 + 0,1), sans saut.
+  - `knob_frame_follows_value` : valeur 0 → image 0 ; 1 → image 127 ; 0,5 → image 64.
+  - `bubble_only_while_touched` : aucune bulle au repos ; bulle avec `display(id)` pendant le survol ; disparue 1,0 s après la fin du survol.
+  - `footswitch_toggles` : clic sur le footswitch d'EMBER → `ember_on` inversé ; clic sur la plaque de CLAMP → `clamp_on` inversé ; LED allumée = valeur vraie.
+  - `channel_buttons_select` : clic sur II → `a_forge_channel` = 2 ; ensuite les six knobs lisent `a_forge_c2_*`.
+  - `eq_slider_drag` : le curseur 750 Hz suit le glisser vertical sur sa course (haut = maximum).
+  - `snapshot_controls_moved` (feature `snapshots`) : FORGE canal III, GAIN à 7, EMBER allumé, bulle visible sur GAIN.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** Clic droit : aucune action. Les lampes de canal, la LED et le jewel suivent les paramètres à chaque image (l'automation de l'hôte se voit).
+
+- [ ] **Step 4 : Lancer** `cargo test -p boreal-gui --features snapshots` et `cargo clippy --workspace --all-targets -- -D warnings`. Expected : tout passe.
+
+- [ ] **Step 5 : Commit** `git commit -m "GUI: knobs, footswitches, channel buttons and EQ sliders bound to parameters"`
+
+### Task 7 : VU-mètres et « réduire les animations »
+
+**Files :**
+- Create : `crates/boreal-gui/src/motion.rs`
+- Modify : `crates/boreal-gui/src/views/topbar.rs`, `crates/boreal-gui/Cargo.toml` (`windows-sys` pour `cfg(windows)`), `crates/boreal-gui/tests/ballistics.rs`
+
+**Interfaces :**
+- Consumes : `Needle`, `vu_position` (tâche 5) ; `shared.in_rms`, `shared.out_rms` ; `UserSettings::vu_ref_dbfs`.
+- Produces : `pub fn reduce_motion() -> bool` (Windows : `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)` faux → vrai ; ailleurs : faux, noté dans le doc-comment comme à faire pour macOS) ; `pub fn vu_target(rms_linear: f32, vu_ref_dbfs: f32) -> f32` = `vu_position(20·log10(rms) − vu_ref_dbfs)`, silence (rms ≤ 1e-6) → −0,02.
+
+- [ ] **Step 1 : Tests qui échouent.** `vu_target_reference` : RMS à −18 dBFS avec référence −18 → 0,7708 ; même RMS avec référence −12 → `vu_position(-6)` ; RMS 0 → −0,02. `vu_jumps_when_reduced` : avec `reduce = true`, l'aiguille est à la cible dès l'image suivante.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** À chaque image : lire les deux RMS, calculer la cible, `step` (ou `jump` si `reduce_motion()` lu une fois par seconde), dessiner l'aiguille (trait noir 1,1 px à 100 %, du pivot au rayon du manifest, angle −48° + 96°·pos).
+
+- [ ] **Step 4 : Lancer** `cargo test -p boreal-gui`. Expected : tout passe.
+
+- [ ] **Step 5 : Commit** `git commit -m "GUI: IN/OUT VU meters with spring ballistics and reduced motion"`
+
+### Task 8 : L'accordeur
+
+**Files :**
+- Create : `crates/boreal-gui/src/views/tuner.rs`, `crates/boreal-gui/tests/tuner.rs`
+- Modify : `crates/boreal-gui/src/views/topbar.rs`, `crates/boreal-gui/src/app.rs`
+
+**Interfaces :**
+- Consumes : `nearest_note` (tâche 3), `Needle::tuner()` (tâche 5), `shared.tuner_open`, `shared.tuner_hz`, `UserSettings::a4_hz`.
+- Produces : `pub struct TunerDisplay { name: &'static str, octave: i32, cents: f32, flat: bool, sharp: bool, in_tune: bool }` ; `pub struct TunerHold` avec `update(&mut self, hz: f32, a4: f32, now_s: f64) -> Option<TunerDisplay>` : garde la dernière note **1,0 s** après la fin du signal, puis `None`. Juste = |écart| ≤ 2 ¢ (lampes éteintes, note en `tune-ok`) ; sinon lampe bémol si écart < 0, dièse si > 0.
+
+- [ ] **Step 1 : Tests qui échouent.**
+  - `tuner_display_rejects_invalid` : `hz` = 0, NaN, −5, inf → `None` dès le départ.
+  - `tuner_display_note` : 82,41 Hz, La 440 → E, octave 2, |écart| < 0,5 ¢, juste ; 83,0 Hz → dièse, environ +12 ¢ ; 81,5 Hz → bémol.
+  - `tuner_holds_one_second` : une note à t = 0, puis `hz = 0` : affichée à t = 0,9 s, `None` à t = 1,1 s.
+  - `tuner_opens_and_mutes` : clic sur le diapason → `shared.tuner_open` vrai ; touche `T` → faux ; `Échap` ferme aussi ; clic hors de la façade de l'accordeur ferme.
+  - `snapshot_tuner_open` (feature `snapshots`) : accordeur ouvert sur 83,0 Hz.
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** Façade de 640 × 330 centrée sur la fenêtre, par-dessus la scène (la scène reste visible autour, assombrie à 60 %). Note en Archivo Expanded Black, couleur ambre (ou `tune-ok` si juste), octave à côté ; aiguille avec `Needle::tuner()` sur ±50 ¢ ; écart imprimé sous l'aiguille au format `+12 ¢` / `−3 ¢` / `0 ¢` (entier arrondi, signe moins typographique).
+
+- [ ] **Step 4 : Lancer** `cargo test -p boreal-gui --features snapshots`. Expected : tout passe.
+
+- [ ] **Step 5 : Commit** `git commit -m "GUI: tuner overlay with note, lamps, needle and hold"`
+
+### Task 9 : Le panneau de réglages (calibration, La, VU, taille)
+
+**Files :**
+- Create : `crates/boreal-gui/src/views/settings.rs`, `crates/boreal-gui/tests/settings_view.rs`
+- Modify : `crates/boreal-gui/src/app.rs`, `crates/boreal-gui/src/views/topbar.rs`
+
+**Interfaces :**
+- Consumes : `Shared` (champs `cal_*`), `UserSettings::save_to` (tâche 4), styles `Button` et `Toggle` du design system.
+- Produces : un panneau ouvert par l'icône réglages, avec quatre lignes :
+  1. **Calibration** : valeur actuelle (`−12,0 dBFS`) ; bouton « Mesurer 5 s » → barre de progression (`cal_progress`) → « Joue fort pendant 5 secondes » pendant la mesure → à la fin, la suggestion et les boutons « Appliquer » (primaire) et « Annuler », ou « Aucun signal clair » si `cal_suggest` vaut NaN.
+  2. **La de référence** : 432 à 446 Hz, pas de 1.
+  3. **0 VU** : −24 à −6 dBFS, pas de 1.
+  4. **Taille de la fenêtre** : segmenté 75 % / 100 % / 125 % / 150 %.
+
+  Chaque changement s'applique tout de suite (atomique ou état de l'interface) et s'enregistre par `save_to` ; une erreur d'écriture s'affiche sous la ligne (« Impossible d'enregistrer : … ») sans annuler le changement pour la session.
+
+- [ ] **Step 1 : Tests qui échouent.**
+  - `calibration_flow` : « Mesurer » met `cal_request` à vrai ; avec `cal_state = 1` et `cal_progress = 0,4`, la barre est à 40 % ; avec `cal_state = 2` et `cal_suggest = −9,5`, « Appliquer » met `shared.cal_dbfs` à −9,5 et écrit le fichier ; « Annuler » ne change rien.
+  - `calibration_no_signal` : `cal_suggest = NaN` → « Aucun signal clair », pas de bouton « Appliquer ».
+  - `settings_write_error_is_shown` : chemin de réglages dans un dossier en lecture seule → message d'erreur affiché, `cal_dbfs` appliqué quand même.
+  - `scale_step_resizes` : choisir 125 % → l'interface demande la taille 1500 × 1088 (arrondie) et le facteur 1,25 à l'adaptateur (voir `request_resize` dans `nice-plug-egui-0.6.0/src/editor.rs`).
+  - `snapshot_settings_open` (feature `snapshots`).
+
+- [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** Style logiciel du design system (`bg-200`/`bg-300`, `line-control`, `radius-sm`, focus `ember-500`), Archivo Regular, phrases au mode impératif. Le panneau est le seul endroit où du texte libre apparaît.
+
+- [ ] **Step 4 : Lancer** `cargo test --workspace --release` et `cargo test -p boreal-gui --features snapshots`. Expected : tout passe.
+
+- [ ] **Step 5 : Commit** `git commit -m "GUI: settings panel with calibration wizard, A4, VU reference and window scale"`
+
+### Task 10 : Vérification dans un vrai hôte, documentation
+
+**Files :**
+- Modify : `README.md`, `docs/superpowers/notes/2026-12-21-fondations-decisions.md`, `ASSETS.md`
+
+- [ ] **Step 1 : Contrôle dans un hôte Linux.** Lancer `clap-validator` et le validateur VST3 sur les paquets ; ouvrir l'interface une fois avec un hôte CLAP minimal sous Xvfb si disponible (sinon, le noter dans le rapport). Expected : validateurs sans échec.
+
+- [ ] **Step 2 : Documentation.**
+  - `README.md` : section « Interface » (ce qu'on voit, raccourci `T`, Maj pour le réglage fin, double-clic, réglages et calibration), et note : les images sont générées par `cargo xtask art`.
+  - Document des décisions : règles R30 à R36 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
+  - `ASSETS.md` : Archivo (OFL), sources et sha256.
+
+- [ ] **Step 3 : Vérifier la CI** sur les trois systèmes après le push : tests, validateurs, job `art --check`, captures Linux. Expected : vert partout.
+
+- [ ] **Step 4 : Commit** `git commit -m "Docs: interface section, step 3 decisions and assets"`
