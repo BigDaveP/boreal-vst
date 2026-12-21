@@ -9,7 +9,8 @@ pub mod topbar;
 
 use crate::assets::{Assets, Object};
 use crate::bridge::Bridge;
-use egui::{Painter, Pos2, Rect, Stroke, vec2};
+use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
+use egui::{Id, Painter, Pos2, Rect, Stroke, Ui, vec2};
 
 /// Every object of the scene, in painting order. The tuner is not part of
 /// the scene.
@@ -29,6 +30,8 @@ pub const OBJECTS: &[&str] = &[
 
 /// What a frame of the scene is painted with.
 pub struct Scene<'a> {
+    /// Where the controls take their input.
+    pub ui: &'a Ui,
     pub painter: &'a Painter,
     pub assets: &'a Assets,
     pub bridge: &'a dyn Bridge,
@@ -61,10 +64,12 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("clamp", "THRESH") => "clamp_thresh",
         ("clamp", "DECAY") => "clamp_decay",
         ("clamp", "led") => "clamp_on",
+        ("clamp", "treadle") => "clamp_on",
         ("ember", "DRIVE") => "ember_drive",
         ("ember", "TONE") => "ember_tone",
         ("ember", "LEVEL") => "ember_level",
         ("ember", "led") => "ember_on",
+        ("ember", "footswitch") => "ember_on",
         ("forge_a", "GAIN") => ["a_forge_c1_gain", "a_forge_c2_gain", "a_forge_c3_gain"][ch],
         ("forge_a", "BASS") => ["a_forge_c1_bass", "a_forge_c2_bass", "a_forge_c3_bass"][ch],
         ("forge_a", "MID") => ["a_forge_c1_mid", "a_forge_c2_mid", "a_forge_c3_mid"][ch],
@@ -84,6 +89,7 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
             "a_forge_c3_master",
         ][ch],
         ("forge_a", "RES") => "a_forge_resonance",
+        ("forge_a", "chan_1" | "chan_2" | "chan_3") => "a_forge_channel",
         ("forge_a", "eq") => "a_forge_geq_on",
         ("forge_a", "80") => "a_forge_geq_80",
         ("forge_a", "240") => "a_forge_geq_240",
@@ -94,10 +100,9 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
     })
 }
 
-/// A switch parameter reads as on from half way.
-pub fn is_on(v: f32) -> bool {
-    v >= 0.5
-}
+/// A knob's grab zone is its filmstrip cell shrunk by this much on each
+/// side, so that neighbouring knobs never overlap.
+const KNOB_HIT_INSET: f32 = 2.0;
 
 /// One object of the manifest, placed on screen.
 pub struct Placed<'a> {
@@ -128,6 +133,44 @@ impl Placed<'_> {
     /// The value of a control's parameter; 0 for a control without one.
     fn value(&self, control: &str, channel: usize) -> f32 {
         param(self.name, control, channel).map_or(0.0, |id| self.scene.bridge.normalized(id))
+    }
+
+    /// The click zone `name` of the object, on screen.
+    fn hit(&self, name: &str) -> Option<Rect> {
+        let hit = self.object.hits.iter().find(|h| h.name == name)?;
+        let [x, y, w, h] = hit.rect;
+        Some(Rect::from_min_size(self.point(x, y), vec2(w, h)))
+    }
+
+    fn id(&self, kind: &str, name: &str) -> Id {
+        Id::unique((self.name, kind, name))
+    }
+
+    /// The pedal's footswitch or treadle: a click flips its on/off
+    /// parameter. Run it before the LED is drawn.
+    pub fn pedal_switch(&self) {
+        for hit in &self.object.hits {
+            if !matches!(hit.name.as_str(), "footswitch" | "treadle") {
+                continue;
+            }
+            let (Some(param), Some(rect)) = (param(self.name, &hit.name, 1), self.hit(&hit.name))
+            else {
+                continue;
+            };
+            let id = self.id("switch", &hit.name);
+            Switch { id, param, rect }.show(self.scene.ui, self.scene.bridge);
+        }
+    }
+
+    /// FORGE's I / II / III.
+    pub fn channel_buttons(&self) {
+        let buttons = (1..=3)
+            .filter_map(|n| {
+                let name = format!("chan_{n}");
+                Some((self.id("channel", &name), self.hit(&name)?, n))
+            })
+            .collect();
+        ChannelButtons { buttons }.show(self.scene.ui, self.scene.bridge);
     }
 
     /// Shadow, then body.
@@ -162,20 +205,38 @@ impl Placed<'_> {
         self.lamps(|name| is_on(self.value(name, 1)));
     }
 
-    /// Each knob at its parameter's value.
+    /// Each knob, turned by the user, then at its parameter's value.
     pub fn knobs(&self, channel: usize) {
         for knob in &self.object.knobs {
-            let v = self.value(&knob.label, channel);
             let center = self.point(knob.cx, knob.cy);
+            if let (Some(param), Some(strip)) = (
+                param(self.name, &knob.label, channel),
+                self.scene.assets.filmstrip(&knob.filmstrip),
+            ) {
+                let rect = Rect::from_center_size(
+                    center,
+                    strip.cell - vec2(KNOB_HIT_INSET, KNOB_HIT_INSET) * 2.0,
+                );
+                let id = self.id("knob", &knob.label);
+                Knob { id, param, rect }.show(self.scene.ui, self.scene.bridge);
+            }
+            let v = self.value(&knob.label, channel);
             self.scene
                 .assets
                 .paint_frame(self.scene.painter, &knob.filmstrip, center, v);
         }
     }
 
-    /// Each toggle up when its parameter is on.
+    /// Each toggle, flipped by a click in its zone, up when its parameter
+    /// is on.
     pub fn toggles(&self) {
         for toggle in &self.object.toggles {
+            if let (Some(param), Some(rect)) =
+                (param(self.name, &toggle.name, 1), self.hit(&toggle.name))
+            {
+                let id = self.id("toggle", &toggle.name);
+                Switch { id, param, rect }.show(self.scene.ui, self.scene.bridge);
+            }
             let up = is_on(self.value(&toggle.name, 1));
             let image = if up { &toggle.up } else { &toggle.down };
             let center = self.point(toggle.cx, toggle.cy);
@@ -185,9 +246,31 @@ impl Placed<'_> {
         }
     }
 
-    /// Each slider cap at its parameter's height.
+    /// Each slider, dragged by its cap, then the cap at its parameter's
+    /// height.
     pub fn sliders(&self) {
         for slider in &self.object.sliders {
+            if let (Some(param), Some(cap)) = (
+                param(self.name, &slider.label, 1),
+                self.scene.assets.image(&slider.cap),
+            ) {
+                let bottom = self.at.y + slider.bottom;
+                let top = self.at.y + slider.top;
+                let rect = Rect::from_x_y_ranges(
+                    self.at.x + slider.cx - cap.size.x / 2.0
+                        ..=self.at.x + slider.cx + cap.size.x / 2.0,
+                    top - cap.size.y / 2.0..=bottom + cap.size.y / 2.0,
+                );
+                let id = self.id("slider", &slider.label);
+                EqSlider {
+                    id,
+                    param,
+                    rect,
+                    bottom,
+                    top,
+                }
+                .show(self.scene.ui, self.scene.bridge);
+            }
             let v = self.value(&slider.label, 1).clamp(0.0, 1.0);
             let y = slider.bottom + (slider.top - slider.bottom) * v;
             let center = self.point(slider.cx, y);
@@ -256,6 +339,17 @@ mod tests {
                     assert!(param(name, control, channel).is_some(), "{name}: {control}");
                 }
             }
+        }
+        // Every zone that acts has a parameter.
+        for (name, hit) in [
+            ("clamp", "treadle"),
+            ("ember", "footswitch"),
+            ("forge_a", "eq"),
+            ("forge_a", "chan_1"),
+            ("forge_a", "chan_3"),
+        ] {
+            assert!(param(name, hit, 1).is_some(), "{name}: {hit}");
+            assert!(manifest.objects[name].hits.iter().any(|h| h.name == hit));
         }
         assert_eq!(param("forge_a", "GAIN", 3), Some("a_forge_c3_gain"));
         assert_eq!(param("forge_a", "PRES", 2), Some("a_forge_c2_presence"));

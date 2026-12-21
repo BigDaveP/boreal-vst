@@ -1,18 +1,15 @@
 //! The stage: FORGE A on its cab.
 
 use super::Scene;
-
-/// FORGE's channel (1..3) from its parameter's normalized value.
-pub fn channel(normalized: f32) -> usize {
-    1 + (normalized.clamp(0.0, 1.0) * 2.0).round() as usize
-}
+use crate::widgets::channel;
 
 pub fn paint(scene: &Scene) {
     scene.object("stage").body();
     scene.object("cab_a").body();
 
     let forge = scene.object("forge_a");
-    let ch = channel(scene.bridge.normalized("a_forge_channel"));
+    forge.channel_buttons();
+    let ch = channel::selected(scene.bridge.normalized(channel::PARAM));
     forge.body();
     // The amp is powered: the jewel and the tube glow are always lit.
     forge.lamps(|name| match name {
@@ -25,19 +22,4 @@ pub fn paint(scene: &Scene) {
     forge.toggles();
     forge.sliders();
     forge.overlays();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn channel_from_normalized() {
-        assert_eq!(channel(0.0), 1);
-        assert_eq!(channel(0.5), 2);
-        assert_eq!(channel(1.0), 3);
-        assert_eq!(channel(0.3), 2);
-        assert_eq!(channel(-1.0), 1);
-        assert_eq!(channel(f32::NAN), 1);
-    }
 }

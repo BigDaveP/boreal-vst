@@ -8,6 +8,7 @@ pub fn paint_pedals(scene: &Scene) {
     scene.object("floor").body();
     for name in ["clamp", "ember"] {
         let pedal = scene.object(name);
+        pedal.pedal_switch();
         pedal.body();
         pedal.lamps_from_params();
         pedal.knobs(1);

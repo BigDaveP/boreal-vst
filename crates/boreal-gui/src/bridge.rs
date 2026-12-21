@@ -171,6 +171,10 @@ impl Bridge for FakeBridge {
     fn set_normalized(&self, id: &str, v: f32) {
         let mut s = self.lock();
         s.calls.push(Call::Set(id.to_owned(), v));
+        // As `NiceBridge`: a non-finite value is ignored.
+        if !v.is_finite() {
+            return;
+        }
         if let Some(p) = s.params.get_mut(id) {
             p.0 = v.clamp(0.0, 1.0);
         }
@@ -218,6 +222,11 @@ mod tests {
         fake.host_set("ember_drive", 0.1);
         assert_eq!(bridge.normalized("ember_drive"), 0.1);
         assert!(fake.calls().is_empty(), "host moves are not logged");
+
+        // A non-finite value changes nothing, as with `NiceBridge`.
+        bridge.set_normalized("ember_drive", f32::NAN);
+        bridge.set_normalized("ember_drive", f32::INFINITY);
+        assert_eq!(bridge.normalized("ember_drive"), 0.1);
 
         // Writes to unknown ids are logged but hold nothing.
         bridge.set_normalized("nope", 0.5);

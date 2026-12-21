@@ -19,6 +19,27 @@ use std::time::Duration;
 /// `bg-000` (design system, Stage theme): the window background.
 pub const BG_000: Color32 = Color32::from_rgb(0x08, 0x0b, 0x10);
 
+/// The interface's text face (OFL, see `ASSETS.md`).
+const ARCHIVO_REGULAR: &[u8] = include_bytes!("../assets/gen/fonts/Archivo-Regular.ttf");
+
+/// Gives `ctx` Archivo as its only font. egui is built without its own
+/// fonts, and text drawn without one panics. Takes effect at the next frame.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::empty();
+    fonts.font_data.insert(
+        "Archivo".to_owned(),
+        Arc::new(egui::FontData::from_static(ARCHIVO_REGULAR)),
+    );
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .push("Archivo".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
 /// The window repaints this often while open (60 images per second).
 pub const REPAINT_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
@@ -78,8 +99,9 @@ impl BorealUi {
     }
 
     /// Loads the scene's textures into `ctx`, at the scale of its display
-    /// ([`texture_scale_for`]).
+    /// ([`texture_scale_for`]), and its font.
     pub fn load_textures(&mut self, ctx: &egui::Context) {
+        install_fonts(ctx);
         let scale = texture_scale_for(ctx.pixels_per_point());
         self.assets = Some(Assets::load(scale, ctx));
     }
@@ -106,6 +128,7 @@ impl BorealUi {
         painter.rect_filled(window, 0.0, BG_000);
         if let Some(assets) = &self.assets {
             let scene = Scene {
+                ui,
                 painter: &painter,
                 assets,
                 bridge: &*self.bridge,

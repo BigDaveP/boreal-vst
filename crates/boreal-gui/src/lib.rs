@@ -10,6 +10,7 @@ pub mod settings;
 pub mod shared;
 pub mod vfd;
 pub mod views;
+pub mod widgets;
 
 pub use app::{BorealApp, BorealUi};
 pub use bridge::{Bridge, NiceBridge};
