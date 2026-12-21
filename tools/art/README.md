@@ -37,6 +37,7 @@ Python est cherché sous `$PYTHON`, puis `python3`, puis `python` ; un candidat 
 
 | Fichier | Rôle |
 |---|---|
+| `installer_art.py` | Les images de l'installeur Windows (tâche 10) : image latérale (plaque et épinette sur la nuit) et petite image de l'assistant Inno Setup aux tailles de 100 % à 200 %, icône du logo de 16 à 256 px. `export.py` les écrit en SVG dans `installer/` ; `cargo xtask art` en fait des `.bmp` et un `boreal.ico` dans `installer/assets/` (`--check` les compare aussi) |
 | `export.py` | Les calques de l'étape 3, découpés dans la maquette aux mêmes positions. Les pédales du pédalier (TN-1, CLAMP, EMBER) sont des faces du kit dessinées sans leurs parties mobiles (`parts='fixed'`) : elles donnent elles-mêmes leurs knobs, lampes et zones. Pour les autres objets, pendant l'export d'un objet, `knob()`, `led()`, `footswitch()`, `jewel()`, `chan_buttons()`, `eq_sliders()`, `minitoggle()` et `tube_glow()` de `gear2` (et de `window3`, qui les a importés) sont remplacés par des versions qui ne dessinent que la partie fixe (graduations, étiquette, rail) et notent la partie mobile dans le manifest (centres arrondis au pixel) |
 | `textpath.py` | Texte → tracés Archivo (instance par graisse et largeur, via `fontTools.varLib.instancer`) ; pas de crénage |
 | `tokens.py` | `resolve(svg)` : `var(--x)` → valeur « stage » du jeton |

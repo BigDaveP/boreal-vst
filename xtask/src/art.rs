@@ -5,11 +5,17 @@
 //! the result in `crates/boreal-gui/assets/gen/`. With `--check`, nothing is
 //! written: the tree is regenerated in a temporary folder and compared byte
 //! for byte with the committed one.
+//!
+//! The Windows installer's images (`export.py` writes them in `installer/`)
+//! are rasterised at 1x into `installer/assets/`: one `.bmp` per Inno Setup
+//! wizard size and a multi-size `boreal.ico`.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use resvg::tiny_skia::Pixmap;
 
 type Tree = BTreeMap<String, Vec<u8>>;
 
@@ -21,21 +27,29 @@ pub fn run(check: bool) -> Result<(), String> {
         .ok_or("xtask is not inside the workspace")?
         .to_path_buf();
     let gen_dir = root.join("crates/boreal-gui/assets/gen");
+    let installer_dir = root.join("installer/assets");
     let scratch = std::env::temp_dir().join(format!("boreal-art-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
-    let result = build(&root, &scratch).and_then(|fresh| {
+    let result = build(&root, &scratch).and_then(|(fresh, installer)| {
         if check {
-            compare(&fresh, &read_tree(&gen_dir)?)
+            compare(
+                &fresh,
+                &read_tree(&gen_dir)?,
+                "crates/boreal-gui/assets/gen",
+            )?;
+            compare(&installer, &read_tree(&installer_dir)?, "installer/assets")
         } else {
-            write_tree(&gen_dir, &fresh)
+            write_tree(&gen_dir, &fresh)?;
+            write_tree(&installer_dir, &installer)
         }
     });
     let _ = fs::remove_dir_all(&scratch);
     result
 }
 
-/// Runs the exporter and rasterises its SVGs. Returns the whole `gen/` tree.
-fn build(root: &Path, scratch: &Path) -> Result<Tree, String> {
+/// Runs the exporter and rasterises its SVGs. Returns the whole `gen/` tree
+/// and the installer's `assets/` tree.
+fn build(root: &Path, scratch: &Path) -> Result<(Tree, Tree), String> {
     let svg_dir = scratch.join("export");
     export(root, &svg_dir)?;
 
@@ -69,7 +83,130 @@ fn build(root: &Path, scratch: &Path) -> Result<Tree, String> {
             .map_err(|e| format!("export.py did not write {rel}: {e}"))?;
         tree.insert(rel.to_string(), data);
     }
+    Ok((tree, installer_assets(&svg_dir.join("installer"))?))
+}
+
+/// The installer's images: `wizard-*.svg` become 24-bit BMPs over white,
+/// `icon-<size>.svg` become the entries of one `boreal.ico`.
+fn installer_assets(dir: &Path) -> Result<Tree, String> {
+    let mut svgs: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "svg"))
+        .collect();
+    svgs.sort();
+    let mut tree = Tree::new();
+    let mut icons: Vec<(u32, Pixmap)> = Vec::new();
+    for path in svgs {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("bad file name")?
+            .to_string();
+        let data = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let pixmap = render(&stem, &data, 1)?;
+        if let Some(size) = stem.strip_prefix("icon-") {
+            let size: u32 = size.parse().map_err(|_| format!("bad icon name {stem}"))?;
+            if pixmap.width() != size || pixmap.height() != size {
+                return Err(format!("{stem}.svg is not {size} x {size}"));
+            }
+            icons.push((size, pixmap));
+        } else if stem.starts_with("wizard-") {
+            tree.insert(format!("{stem}.bmp"), encode_bmp(&pixmap));
+        } else {
+            return Err(format!("unexpected installer image {stem}.svg"));
+        }
+    }
+    if icons.is_empty() {
+        return Err("export.py wrote no installer icon".into());
+    }
+    tree.insert("boreal.ico".to_string(), encode_ico(&icons)?);
     Ok(tree)
+}
+
+/// A 24-bit BMP, composited over white (Inno Setup's wizard images have no
+/// alpha). Rows go bottom to top, each padded to 4 bytes.
+fn encode_bmp(pixmap: &Pixmap) -> Vec<u8> {
+    let (w, h) = (pixmap.width() as usize, pixmap.height() as usize);
+    let stride = (w * 3).div_ceil(4) * 4;
+    let image_size = stride * h;
+    let mut out = Vec::with_capacity(54 + image_size);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((54 + image_size) as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]); // reserved
+    out.extend_from_slice(&54u32.to_le_bytes()); // pixel data offset
+    out.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER
+    out.extend_from_slice(&(w as i32).to_le_bytes());
+    out.extend_from_slice(&(h as i32).to_le_bytes()); // positive: bottom-up
+    out.extend_from_slice(&1u16.to_le_bytes()); // planes
+    out.extend_from_slice(&24u16.to_le_bytes()); // bits per pixel
+    out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    out.extend_from_slice(&(image_size as u32).to_le_bytes());
+    out.extend_from_slice(&2835u32.to_le_bytes()); // 72 dpi
+    out.extend_from_slice(&2835u32.to_le_bytes());
+    out.extend_from_slice(&[0; 8]); // palette: none
+    let pixels = pixmap.pixels();
+    for y in (0..h).rev() {
+        let mut row = Vec::with_capacity(stride);
+        for p in &pixels[y * w..(y + 1) * w] {
+            // premultiplied: over white is colour + (255 - alpha)
+            let over = |c: u8| c.saturating_add(255 - p.alpha());
+            row.extend_from_slice(&[over(p.blue()), over(p.green()), over(p.red())]);
+        }
+        row.resize(stride, 0);
+        out.extend_from_slice(&row);
+    }
+    out
+}
+
+/// An ICO whose entries are 32-bit bitmaps (DIB, with an empty AND mask), the
+/// form every Windows version and Inno Setup's resource compiler accept.
+fn encode_ico(icons: &[(u32, Pixmap)]) -> Result<Vec<u8>, String> {
+    let mut icons: Vec<&(u32, Pixmap)> = icons.iter().collect();
+    icons.sort_by_key(|(size, _)| *size);
+    let mut dibs = Vec::new();
+    for (size, pixmap) in &icons {
+        let n = *size as usize;
+        let mask_stride = n.div_ceil(32) * 4;
+        let mut dib = Vec::with_capacity(40 + n * n * 4 + mask_stride * n);
+        dib.extend_from_slice(&40u32.to_le_bytes());
+        dib.extend_from_slice(&(n as i32).to_le_bytes());
+        dib.extend_from_slice(&((2 * n) as i32).to_le_bytes()); // colour + mask
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        dib.extend_from_slice(&((n * n * 4 + mask_stride * n) as u32).to_le_bytes());
+        dib.extend_from_slice(&[0; 16]); // resolution, palette
+        let pixels = pixmap.pixels();
+        for y in (0..n).rev() {
+            for p in &pixels[y * n..(y + 1) * n] {
+                let c = p.demultiply();
+                dib.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+            }
+        }
+        dib.resize(dib.len() + mask_stride * n, 0);
+        dibs.push(dib);
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(&[0, 0, 1, 0]); // reserved, type 1 = icon
+    out.extend_from_slice(&(icons.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * icons.len();
+    for ((size, _), dib) in icons.iter().zip(&dibs) {
+        if *size > 256 {
+            return Err(format!("icon size {size} is above 256"));
+        }
+        let b = (*size % 256) as u8; // 256 is stored as 0
+        out.extend_from_slice(&[b, b, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes()); // planes
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += dib.len();
+    }
+    for dib in dibs {
+        out.extend_from_slice(&dib);
+    }
+    Ok(out)
 }
 
 /// Python 3 under whichever name the platform uses (`PYTHON` overrides).
@@ -97,6 +234,12 @@ fn export(root: &Path, out: &Path) -> Result<(), String> {
 }
 
 fn rasterize(name: &str, svg: &[u8], scale: u32) -> Result<Vec<u8>, String> {
+    render(name, svg, scale)?
+        .encode_png()
+        .map_err(|e| format!("{name}.svg: {e}"))
+}
+
+fn render(name: &str, svg: &[u8], scale: u32) -> Result<Pixmap, String> {
     let text = std::str::from_utf8(svg).map_err(|e| format!("{name}.svg: {e}"))?;
     // Text must already be outlines, and the design tokens resolved.
     for forbidden in ["<text", "var("] {
@@ -119,7 +262,7 @@ fn rasterize(name: &str, svg: &[u8], scale: u32) -> Result<Vec<u8>, String> {
         resvg::tiny_skia::Pixmap::new(w, h).ok_or(format!("{name}.svg: empty image"))?;
     let transform = resvg::tiny_skia::Transform::from_scale(scale as f32, scale as f32);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap.encode_png().map_err(|e| format!("{name}.svg: {e}"))
+    Ok(pixmap)
 }
 
 fn read_tree(dir: &Path) -> Result<Tree, String> {
@@ -161,7 +304,7 @@ fn write_tree(dir: &Path, tree: &Tree) -> Result<(), String> {
     Ok(())
 }
 
-fn compare(fresh: &Tree, committed: &Tree) -> Result<(), String> {
+fn compare(fresh: &Tree, committed: &Tree, dir: &str) -> Result<(), String> {
     let mut problems = Vec::new();
     for (rel, data) in fresh {
         match committed.get(rel) {
@@ -178,7 +321,7 @@ fn compare(fresh: &Tree, committed: &Tree) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "crates/boreal-gui/assets/gen is stale; run `cargo xtask art`:\n  {}",
+            "{dir} is stale; run `cargo xtask art`:\n  {}",
             problems.join("\n  ")
         ))
     }
@@ -232,6 +375,61 @@ mod tests {
         );
     }
 
+    fn u16_at(b: &[u8], i: usize) -> u16 {
+        u16::from_le_bytes(b[i..i + 2].try_into().unwrap())
+    }
+    fn u32_at(b: &[u8], i: usize) -> u32 {
+        u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+    }
+
+    fn red(w: u32, h: u32) -> Pixmap {
+        let mut p = Pixmap::new(w, h).unwrap();
+        p.fill(resvg::tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+        p
+    }
+
+    #[test]
+    fn bmp_has_the_wizard_size_and_padded_rows() {
+        // 55 wide: 165 bytes a row, padded to 168.
+        let bmp = encode_bmp(&red(55, 55));
+        assert_eq!(&bmp[..2], b"BM");
+        assert_eq!(u32_at(&bmp, 18), 55);
+        assert_eq!(u32_at(&bmp, 22), 55);
+        assert_eq!(u16_at(&bmp, 28), 24);
+        assert_eq!(bmp.len(), 54 + 168 * 55);
+        assert_eq!(u32_at(&bmp, 2) as usize, bmp.len());
+        assert_eq!(&bmp[54..57], &[0, 0, 255]); // blue, green, red
+    }
+
+    #[test]
+    fn transparent_bmp_pixels_become_white() {
+        let bmp = encode_bmp(&Pixmap::new(2, 2).unwrap());
+        assert_eq!(&bmp[54..57], &[255, 255, 255]);
+    }
+
+    #[test]
+    fn ico_lists_every_size_from_16_to_256() {
+        let sizes = [16u32, 24, 32, 48, 64, 128, 256];
+        let icons: Vec<(u32, Pixmap)> = sizes.iter().map(|&s| (s, red(s, s))).collect();
+        let ico = encode_ico(&icons).unwrap();
+        assert_eq!(u16_at(&ico, 2), 1);
+        assert_eq!(u16_at(&ico, 4) as usize, sizes.len());
+        for (i, size) in sizes.iter().enumerate() {
+            let e = 6 + 16 * i;
+            assert_eq!(ico[e] as u32, size % 256, "width of entry {i}");
+            assert_eq!(ico[e + 1] as u32, size % 256, "height of entry {i}");
+            let (len, offset) = (u32_at(&ico, e + 8) as usize, u32_at(&ico, e + 12) as usize);
+            assert_eq!(u32_at(&ico, offset + 4), *size); // DIB width
+            assert_eq!(u32_at(&ico, offset + 8), 2 * size); // colour + mask
+            assert!(offset + len <= ico.len());
+        }
+        let last = 6 + 16 * (sizes.len() - 1);
+        assert_eq!(
+            u32_at(&ico, last + 8) as usize + u32_at(&ico, last + 12) as usize,
+            ico.len()
+        );
+    }
+
     #[test]
     fn compare_reports_every_kind_of_difference() {
         let tree = |items: &[(&str, &[u8])]| -> Tree {
@@ -242,11 +440,11 @@ mod tests {
         };
         let fresh = tree(&[("same", b"1"), ("changed", b"2"), ("new", b"3")]);
         let committed = tree(&[("same", b"1"), ("changed", b"x"), ("gone", b"4")]);
-        let err = compare(&fresh, &committed).unwrap_err();
+        let err = compare(&fresh, &committed, "gen").unwrap_err();
         assert!(err.contains("differs: changed"));
         assert!(err.contains("missing from the repository: new"));
         assert!(err.contains("no longer generated: gone"));
         assert!(!err.contains("same"));
-        assert!(compare(&fresh, &fresh).is_ok());
+        assert!(compare(&fresh, &fresh, "gen").is_ok());
     }
 }

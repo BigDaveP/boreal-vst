@@ -212,6 +212,36 @@ jobs:
           name: ${{ matrix.artifact }}
           path: target/bundled/*
 
+      # The Windows installer (Inno Setup 6, French and English), then the silent install tests.
+      # Unsigned here: only the builds of release tags are signed (release.yml, SignPath).
+      # The "next" version exists only to test an upgrade over an existing installation.
+      - name: Installer (build)
+        if: runner.os == 'Windows'
+        id: installer
+        shell: pwsh
+        run: |
+          $m = Select-String -Path Cargo.toml -Pattern '^version = "(\d+)\.(\d+)\.(\d+)"' | Select-Object -First 1
+          if (-not $m) { throw 'No version = "x.y.z" in Cargo.toml' }
+          $g = $m.Matches[0].Groups
+          $version = "$($g[1].Value).$($g[2].Value).$($g[3].Value)"
+          $next = "$($g[1].Value).$($g[2].Value).$([int]$g[3].Value + 1)"
+          ./installer/build.ps1 -Version $version
+          ./installer/build.ps1 -Version $next
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "next=$next" >> $env:GITHUB_OUTPUT
+
+      - name: Installer (silent install tests)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./installer/test-install.ps1 -Version '${{ steps.installer.outputs.version }}' -NextVersion '${{ steps.installer.outputs.next }}'
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: boreal-windows-installer
+          path: target/installer/Boreal-Setup-${{ steps.installer.outputs.version }}.exe
+          if-no-files-found: error
+
       # Renders and CPU bench: Windows only, the author's platform.
       - name: Render DI files
         if: runner.os == 'Windows'

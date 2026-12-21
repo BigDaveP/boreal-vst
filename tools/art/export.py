@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gear
 import gear2
 import kit
+import installer_art
 import tn1
 import window3
 from gear2 import DEFS
@@ -428,6 +429,16 @@ def fonts(out):
         static_font(wght, wdth).save(os.path.join(d, fname))
 
 
+def installer(out):
+    """The Windows installer's images (task 10), in `<out>/installer/`: `cargo xtask art` makes BMPs and an
+    ICO of them. Pixel sizes are in the file names; the SVGs are exactly that size."""
+    d = os.path.join(out, 'installer')
+    os.makedirs(d, exist_ok=True)
+    for name, w, h, body, view in installer_art.layers():
+        with open(os.path.join(d, name + '.svg'), 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(svg_doc(w, h, body, view))
+
+
 def main(out):
     ex = Export(out)
     topbar(ex)
@@ -436,6 +447,7 @@ def main(out):
     rack(ex)
     tn1_big(ex)
     fonts(out)
+    installer(out)
     manifest = {'scales': SCALES, 'images': ex.images, 'filmstrips': ex.filmstrips, 'objects': ex.objects}
     with open(os.path.join(out, 'manifest.json'), 'w', encoding='utf-8', newline='\n') as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True, ensure_ascii=False)

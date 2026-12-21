@@ -1,0 +1,30 @@
+# Installeur Windows de Boréal
+
+Inno Setup 6, assistant en **français et en anglais** (la langue se choisit au premier écran).
+
+- Installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3\` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP\` (composants « VST3 (Ableton Live) » et « CLAP (SoundCraft) », cochés par défaut), plus la licence et le désinstalleur dans `C:\Program Files\Boreal\`.
+- Écrit `C:\ProgramData\Boreal\install.toml` (`language = "fr"` ou `"en"`), que le plugin lit pour choisir sa langue au premier lancement (`boreal-gui`, `i18n::resolve_lang`).
+- Le désinstalleur retire les plugins et `install.toml`, **jamais** `%APPDATA%\Boreal\settings.toml` (la calibration de l'utilisateur).
+- `AppId` fixe : une version plus récente installée par-dessus remplace l'ancienne.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `boreal.iss` | le script Inno Setup (UTF-8 avec BOM : le nom a un accent) |
+| `assets/` | images de l'assistant (`wizard-*.bmp`, 100 % à 200 %) et `boreal.ico` (16 à 256), **générées** par `cargo xtask art` (ne pas modifier à la main ; `cargo xtask art --check` les vérifie sur la CI Linux) |
+| `build.ps1` | construit `target\installer\Boreal-Setup-<version>.exe` (cherche Inno Setup 6, l'installe avec Chocolatey sinon) |
+| `test-install.ps1` | tests d'installation silencieuse, lancés par la CI Windows : `/LANG=french` et `/LANG=english`, désinstallation, installation par-dessus, `/COMPONENTS=vst3` |
+
+## Construire à la main (Windows)
+
+```powershell
+cargo xtask bundle boreal-plugin --release
+.\installer\build.ps1 -Version 0.1.0
+```
+
+La version doit être numérique (`x.y.z`) : les informations de version du `.exe` n'acceptent que des nombres. La CI prend celle de `Cargo.toml`.
+
+## Signature
+
+Les installeurs des tags `v*` sont signés par SignPath Foundation (`.github/workflows/release.yml`, étapes de l'auteur dans `.github/SIGNPATH.md`). Ceux de la CI à chaque push ne sont pas signés.
