@@ -4,7 +4,8 @@
 use super::{Bridge, drag_to_normalized, set_once};
 use crate::app::BG_000;
 use egui::{
-    Align2, Area, Color32, CursorIcon, Frame, Id, Margin, Order, Rect, RichText, Sense, Ui, vec2,
+    Align2, Area, Color32, CursorIcon, Frame, Id, Margin, Order, PointerButton, Rect, RichText,
+    Sense, Ui, vec2,
 };
 
 /// `ember-300`: the colour of the value text (design system, Stage theme).
@@ -61,32 +62,35 @@ impl Knob {
 
         // Drag, from the value the host holds now (so automation during the
         // gesture does not make it jump).
-        if response.drag_started() && state.gesture.is_none() {
+        if response.drag_started_by(PointerButton::Primary) && state.gesture.is_none() {
             bridge.begin(param);
             state.gesture = Some(param);
         }
         if let (Some(p), false) = (state.gesture, state.wheel) {
-            if response.dragged() {
+            if response.dragged_by(PointerButton::Primary) {
                 let dy = response.drag_delta().y;
                 if dy != 0.0 {
                     let fine = ui.input(|i| i.modifiers.shift);
                     bridge.set_normalized(p, drag_to_normalized(bridge.normalized(p), dy, fine));
                 }
             }
-            if response.drag_stopped() {
+            if response.drag_stopped_by(PointerButton::Primary) {
                 bridge.end(p);
                 state.gesture = None;
             }
         }
 
         if notches != 0.0 && (state.gesture.is_none() || state.wheel) {
-            if !state.wheel {
-                bridge.begin(param);
-                state.gesture = Some(param);
-                state.wheel = true;
-            }
-            if let Some(p) = state.gesture {
-                let v = (bridge.normalized(p) + WHEEL_STEP * notches).clamp(0.0, 1.0);
+            let p = state.gesture.unwrap_or(param);
+            let now = bridge.normalized(p);
+            let v = (now + WHEEL_STEP * notches).clamp(0.0, 1.0);
+            // At a limit nothing changes, so no gesture is opened.
+            if v != now {
+                if !state.wheel {
+                    bridge.begin(param);
+                    state.gesture = Some(param);
+                    state.wheel = true;
+                }
                 bridge.set_normalized(p, v);
             }
         }

@@ -601,3 +601,50 @@ fn gestures_in_flight_end_when_the_editor_closes() {
     r.h.state().end_gestures();
     assert_eq!(r.bridge.calls(), before);
 }
+
+/// Only the primary button turns a control: a drag with another button
+/// does no gesture at all.
+#[test]
+fn secondary_and_middle_drags_do_nothing() {
+    let o = &Manifest::embedded().objects["forge_a"];
+    let s = o.sliders.iter().find(|s| s.label == "750").unwrap();
+    let cap = pos2(o.x + s.cx, o.y + s.bottom);
+    for button in [egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+        for at in [knob_at("ember", "DRIVE"), cap] {
+            let mut r = rig();
+            r.hover(at);
+            let event = |pressed| Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            r.h.event(event(true));
+            r.h.step();
+            for step in 1..=5 {
+                r.move_to(at + vec2(0.0, -10.0 * step as f32));
+            }
+            r.h.event(event(false));
+            r.h.step();
+            r.frames(2);
+            assert!(
+                r.bridge.calls().is_empty(),
+                "{button:?}: {:?}",
+                r.bridge.calls()
+            );
+        }
+    }
+}
+
+/// The wheel at a limit changes nothing and opens no gesture.
+#[test]
+fn knob_wheel_at_limit_is_silent() {
+    let mut e = entries();
+    e.retain(|(id, ..)| *id != "ember_drive");
+    e.push(("ember_drive", 1.0, 0.5));
+    let mut r = rig_with(&e);
+    r.hover(knob_at("ember", "DRIVE"));
+    r.wheel(1.0);
+    r.frames(60);
+    assert!(r.bridge.calls().is_empty(), "{:?}", r.bridge.calls());
+}
