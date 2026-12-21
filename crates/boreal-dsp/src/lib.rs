@@ -1,6 +1,7 @@
 //! Boréal DSP: framework-independent audio processing.
 
 pub mod amp;
+pub mod cab;
 pub mod calibration;
 pub mod clamp;
 pub mod ember;
