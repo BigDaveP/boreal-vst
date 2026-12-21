@@ -1,1 +1,20 @@
 //! Boréal DSP: framework-independent audio processing.
+
+pub mod util;
+
+#[cfg(feature = "testkit")]
+pub mod testkit;
+
+/// Contract shared by every mono processor.
+pub trait Mono {
+    /// Off the audio thread: allocates everything. May be called again with another sample rate.
+    fn prepare(&mut self, sample_rate: f32, max_block: usize);
+    /// Zeroes the internal state (no allocation).
+    fn reset(&mut self);
+    /// Audio thread: processes in place. `buf.len()` may be `0..=max_block`.
+    fn process(&mut self, buf: &mut [f32]);
+    /// Added latency, in samples at the `prepare` sample rate.
+    fn latency(&self) -> usize {
+        0
+    }
+}
