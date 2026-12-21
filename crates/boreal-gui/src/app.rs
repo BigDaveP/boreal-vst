@@ -4,6 +4,7 @@
 use crate::assets::{Assets, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
+use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::UserSettings;
 use crate::shared::Shared;
 use crate::views::{self, Meters, Scene};
@@ -14,7 +15,7 @@ use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `bg-000` (design system, Stage theme): the window background.
 pub const BG_000: Color32 = Color32::from_rgb(0x08, 0x0b, 0x10);
@@ -55,7 +56,12 @@ pub struct BorealUi {
     assets: Option<Assets>,
     vu_in: Needle,
     vu_out: Needle,
+    /// The system's reduced-motion setting, read at most once a second.
+    reduce_motion: (bool, Option<Instant>),
 }
+
+/// How often the system's reduced-motion setting is read.
+const REDUCE_MOTION_EVERY: Duration = Duration::from_secs(1);
 
 impl BorealUi {
     /// Saves its settings to [`UserSettings::default_path`].
@@ -68,7 +74,29 @@ impl BorealUi {
             assets: None,
             vu_in: resting_vu(),
             vu_out: resting_vu(),
+            reduce_motion: (false, None),
         }
+    }
+
+    /// The reduced-motion setting, asked of the system once a second.
+    fn reduce_motion(&mut self, now: Instant) -> bool {
+        let (value, read_at) = self.reduce_motion;
+        if read_at.is_some_and(|t| now.duration_since(t) < REDUCE_MOTION_EVERY) {
+            return value;
+        }
+        let value = reduce_motion();
+        self.reduce_motion = (value, Some(now));
+        value
+    }
+
+    /// Moves both VU needles toward the levels the audio thread published.
+    fn step_meters(&mut self, dt: f32) {
+        let reduce = self.reduce_motion(Instant::now());
+        let reference = self.settings.vu_ref_dbfs;
+        let in_rms = self.shared.in_rms.load();
+        let out_rms = self.shared.out_rms.load();
+        drive_vu(&mut self.vu_in, in_rms, reference, dt, reduce);
+        drive_vu(&mut self.vu_out, out_rms, reference, dt, reduce);
     }
 
     /// Saves its settings to `path` instead (tests).
@@ -130,6 +158,8 @@ impl BorealUi {
         if self.texture_scale() != Some(texture_scale_for(ctx.pixels_per_point())) {
             self.load_textures(&ctx);
         }
+        // A long pause (hidden window) must not fling the needles.
+        self.step_meters(ctx.input(|i| i.unstable_dt).min(0.1));
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
@@ -251,5 +281,39 @@ mod tests {
         });
         out.drop_without_applying_deltas();
         assert!(painted, "no full-window bg-000 rectangle");
+    }
+
+    /// A steady level moves the needles to its reading, and silence brings
+    /// them back; the setting is read once a second.
+    #[test]
+    fn meters_follow_the_published_levels() {
+        let shared = Arc::new(Shared::default());
+        let mut boreal = BorealUi::new(
+            Box::new(FakeBridge::default()),
+            shared.clone(),
+            UserSettings::default(),
+        );
+        shared.in_rms.store(10f32.powf(-18.0 / 20.0));
+        for _ in 0..120 {
+            boreal.step_meters(1.0 / 60.0);
+        }
+        assert!(
+            (boreal.vu_in.pos() - 0.7708).abs() < 1e-3,
+            "{}",
+            boreal.vu_in.pos()
+        );
+        // The output heard nothing.
+        assert!((boreal.vu_out.pos() - VU_STOPS.0).abs() < 1e-3);
+        shared.in_rms.store(0.0);
+        for _ in 0..120 {
+            boreal.step_meters(1.0 / 60.0);
+        }
+        assert!((boreal.vu_in.pos() - VU_STOPS.0).abs() < 1e-3);
+
+        let t0 = Instant::now();
+        boreal.reduce_motion = (true, Some(t0));
+        assert!(boreal.reduce_motion(t0 + Duration::from_millis(900)));
+        // After a second, it is read again (no reduction off Windows).
+        assert!(!boreal.reduce_motion(t0 + Duration::from_millis(1100)));
     }
 }

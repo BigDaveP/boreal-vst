@@ -105,3 +105,38 @@ fn vu_position_knots() {
     assert!(close(vu_position(f32::NEG_INFINITY), -0.02));
     assert!(close(vu_position(f32::NAN), -0.02));
 }
+
+#[test]
+fn vu_target_reference() {
+    use boreal_gui::motion::vu_target;
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    let at_minus_18 = 10f32.powf(-18.0 / 20.0);
+    assert!(close(vu_target(at_minus_18, -18.0), 0.7708));
+    assert!(close(vu_target(at_minus_18, -12.0), vu_position(-6.0)));
+    // Silence, and anything that is not a level, rests on the lower stop.
+    assert!(close(vu_target(0.0, -18.0), -0.02));
+    assert!(close(vu_target(1e-6, -18.0), -0.02));
+    assert!(close(vu_target(f32::NAN, -18.0), -0.02));
+    assert!(close(vu_target(-1.0, -18.0), -0.02));
+    // A runaway level pins the needle on the upper stop.
+    assert!(close(vu_target(f32::INFINITY, -18.0), 1.04));
+}
+
+#[test]
+fn vu_jumps_when_reduced() {
+    use boreal_gui::motion::drive_vu;
+    let at_minus_18 = 10f32.powf(-18.0 / 20.0);
+    let mut needle = Needle::vu();
+    needle.jump(-0.02);
+    drive_vu(&mut needle, at_minus_18, -18.0, 1.0 / 60.0, true);
+    assert!((needle.pos() - 0.7708).abs() < 1e-4);
+    // Without it, one frame only starts to move.
+    let mut needle = Needle::vu();
+    needle.jump(-0.02);
+    drive_vu(&mut needle, at_minus_18, -18.0, 1.0 / 60.0, false);
+    assert!(
+        needle.pos() > -0.02 && needle.pos() < 0.5,
+        "{}",
+        needle.pos()
+    );
+}
