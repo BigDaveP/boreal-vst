@@ -3,7 +3,7 @@
 
 use crate::assets::{Assets, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
-use crate::bridge::{Bridge, NiceBridge};
+use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::settings::UserSettings;
 use crate::shared::Shared;
 use crate::views::{self, Meters, Scene};
@@ -45,7 +45,7 @@ pub const REPAINT_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// The whole interface, independent of the host.
 pub struct BorealUi {
-    bridge: Box<dyn Bridge>,
+    bridge: Tracked,
     shared: Arc<Shared>,
     settings: UserSettings,
     /// Where the settings panel saves; `None` if the system has no
@@ -61,7 +61,7 @@ impl BorealUi {
     /// Saves its settings to [`UserSettings::default_path`].
     pub fn new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings) -> Self {
         Self {
-            bridge,
+            bridge: Tracked::new(bridge),
             shared,
             settings,
             settings_path: UserSettings::default_path(),
@@ -90,12 +90,19 @@ impl BorealUi {
     }
 
     pub fn bridge(&self) -> &dyn Bridge {
-        &*self.bridge
+        &self.bridge
     }
 
     /// The host's parameter access changes each time the window opens.
     pub fn set_bridge(&mut self, bridge: Box<dyn Bridge>) {
-        self.bridge = bridge;
+        self.bridge.end_open();
+        self.bridge = Tracked::new(bridge);
+    }
+
+    /// Ends the gestures still in flight (the window closed mid-drag).
+    /// Does nothing when none is open.
+    pub fn end_gestures(&self) {
+        self.bridge.end_open();
     }
 
     /// Loads the scene's textures into `ctx`, at the scale of its display
@@ -131,7 +138,7 @@ impl BorealUi {
                 ui,
                 painter: &painter,
                 assets,
-                bridge: &*self.bridge,
+                bridge: &self.bridge,
                 origin: window.min,
             };
             let meters = Meters {
@@ -141,6 +148,12 @@ impl BorealUi {
             views::paint(&scene, meters);
         }
         ctx.request_repaint_after(REPAINT_EVERY);
+    }
+}
+
+impl Drop for BorealUi {
+    fn drop(&mut self) {
+        self.bridge.end_open();
     }
 }
 
@@ -203,6 +216,7 @@ impl NiceEguiApp for BorealApp {
 
     fn editor_closed(&mut self) {
         if let Some(boreal) = &mut self.ui {
+            boreal.end_gestures();
             boreal.release_textures();
         }
     }

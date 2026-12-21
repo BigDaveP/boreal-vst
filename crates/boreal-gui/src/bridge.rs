@@ -23,6 +23,62 @@ pub trait Bridge: Send {
     fn display(&self, id: &str) -> String;
 }
 
+/// Wraps a bridge and remembers which gestures are open, so that the ones
+/// still in flight when the editor closes can be ended: a host left in
+/// touch or latch mode on a parameter is a bug.
+pub struct Tracked {
+    inner: Box<dyn Bridge>,
+    open: Mutex<Vec<String>>,
+}
+
+impl Tracked {
+    pub fn new(inner: Box<dyn Bridge>) -> Self {
+        Self {
+            inner,
+            open: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn open(&self) -> MutexGuard<'_, Vec<String>> {
+        self.open.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Ends every gesture still open, once each.
+    pub fn end_open(&self) {
+        let ids = std::mem::take(&mut *self.open());
+        for id in ids {
+            self.inner.end(&id);
+        }
+    }
+}
+
+impl Bridge for Tracked {
+    fn normalized(&self, id: &str) -> f32 {
+        self.inner.normalized(id)
+    }
+    fn default_normalized(&self, id: &str) -> f32 {
+        self.inner.default_normalized(id)
+    }
+    fn begin(&self, id: &str) {
+        self.open().push(id.to_owned());
+        self.inner.begin(id);
+    }
+    fn set_normalized(&self, id: &str, v: f32) {
+        self.inner.set_normalized(id, v);
+    }
+    fn end(&self, id: &str) {
+        let mut open = self.open();
+        if let Some(i) = open.iter().position(|o| o == id) {
+            open.remove(i);
+        }
+        drop(open);
+        self.inner.end(id);
+    }
+    fn display(&self, id: &str) -> String {
+        self.inner.display(id)
+    }
+}
+
 /// The real thing: the plugin's parameters, written through the host.
 pub struct NiceBridge {
     /// Keeps the parameters, which `ptrs` point into, alive.

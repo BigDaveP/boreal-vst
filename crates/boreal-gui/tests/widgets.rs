@@ -549,3 +549,55 @@ fn snapshot_controls_moved() {
     h.run_steps(3);
     h.snapshot("snapshot_controls_moved");
 }
+
+#[test]
+fn gestures_in_flight_end_when_the_editor_closes() {
+    let mut r = rig();
+    let at = knob_at("ember", "DRIVE");
+    r.hover(at);
+    r.press(at);
+    r.move_to(at + vec2(0.0, -10.0));
+    r.move_to(at + vec2(0.0, -20.0));
+    assert!(!r.bridge.calls().contains(&Call::End("ember_drive".into())));
+
+    // The window closes mid-drag: the host gets its `end`, once.
+    r.h.state().end_gestures();
+    r.h.state().end_gestures();
+    let ends = |r: &Rig| {
+        r.bridge
+            .calls()
+            .iter()
+            .filter(|c| **c == Call::End("ember_drive".into()))
+            .count()
+    };
+    assert_eq!(ends(&r), 1);
+    assert_eq!(
+        r.bridge.calls().last(),
+        Some(&Call::End("ember_drive".into()))
+    );
+
+    // Dropping the interface with a slider drag open does the same.
+    r.release(at + vec2(0.0, -20.0));
+    r.bridge.clear_calls();
+    let bridge = r.bridge.clone();
+    let o = &Manifest::embedded().objects["forge_a"];
+    let s = o.sliders.iter().find(|s| s.label == "750").unwrap();
+    let cap = pos2(o.x + s.cx, o.y + s.bottom);
+    r.hover(cap);
+    r.press(cap);
+    r.move_to(cap + vec2(0.0, -10.0));
+    r.move_to(cap + vec2(0.0, -20.0));
+    drop(r);
+    let calls = bridge.calls();
+    let n = |c: Call| calls.iter().filter(|x| **x == c).count();
+    assert_eq!(n(Call::Begin("a_forge_geq_750".into())), 1);
+    assert_eq!(n(Call::End("a_forge_geq_750".into())), 1);
+    assert_eq!(calls.last(), Some(&Call::End("a_forge_geq_750".into())));
+
+    // A finished gesture is not ended again on close.
+    let mut r = rig();
+    r.click(hit_at("ember", "footswitch"));
+    let before = r.bridge.calls();
+    r.h.state().end_gestures();
+    assert_eq!(r.bridge.calls(), before);
+}
