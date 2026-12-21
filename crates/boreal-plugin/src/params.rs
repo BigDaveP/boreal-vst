@@ -41,8 +41,6 @@ fn db(name: &str, default: f32, (min, max): (f32, f32)) -> FloatParam {
 pub struct BorealParams {
     #[id = "out_volume"]
     pub out_volume: FloatParam,
-    #[id = "tuner_on"]
-    pub tuner_on: BoolParam,
 
     #[nested(group = "CLAMP")]
     pub clamp: ClampParams,
@@ -149,7 +147,6 @@ impl Default for BorealParams {
         let d = ChainSettings::default();
         Self {
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
-            tuner_on: BoolParam::new("Tuner (mute)", d.tuner_on),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
             forge_a: ForgeParams::new(&d.forge),
@@ -300,12 +297,13 @@ impl CabParams {
 }
 
 impl BorealParams {
-    /// The chain settings for the current parameter values; `cal_dbfs`
-    /// comes from the user settings, never from the preset.
-    pub fn chain_settings(&self, cal_dbfs: f32) -> ChainSettings {
+    /// The chain settings for the current parameter values. `cal_dbfs`
+    /// comes from the user settings and `tuner_on` from the interface
+    /// (rule R30), never from the preset.
+    pub fn chain_settings(&self, cal_dbfs: f32, tuner_on: bool) -> ChainSettings {
         ChainSettings {
             cal_dbfs,
-            tuner_on: self.tuner_on.value(),
+            tuner_on,
             clamp_on: self.clamp.on.value(),
             clamp: ClampSettings {
                 thresh_db: self.clamp.thresh.value(),
@@ -335,18 +333,21 @@ mod tests {
     #[test]
     fn params_defaults_match_settings() {
         let p = BorealParams::default();
-        assert_eq!(p.chain_settings(-12.0), ChainSettings::default());
+        assert_eq!(p.chain_settings(-12.0, false), ChainSettings::default());
     }
 
-    /// Until the step-3 display, the tuner switch only mutes the output:
-    /// its name says so. The identifier stays `tuner_on`.
+    /// The tuner is not a parameter (rule R30): it reaches the chain from
+    /// the interface's atomic only.
     #[test]
-    fn tuner_display_name_says_mute() {
+    fn tuner_is_not_a_parameter() {
         let p = BorealParams::default();
-        assert_eq!(p.tuner_on.name(), "Tuner (mute)");
+        assert!(p.param_map().iter().all(|(id, _, _)| id != "tuner_on"));
+        assert!(p.chain_settings(-12.0, true).tuner_on);
+        assert!(!p.chain_settings(-12.0, false).tuner_on);
     }
 
-    /// The identifiers, in full: they are final.
+    /// The identifiers, in full: they are final. `tuner_on` left them at
+    /// step 3 (rule R30), the one exception.
     #[test]
     fn params_ids_are_final() {
         let p = BorealParams::default();
@@ -354,7 +355,6 @@ mod tests {
         ids.sort();
         let mut want: Vec<String> = [
             "out_volume",
-            "tuner_on",
             "clamp_on",
             "clamp_thresh",
             "clamp_decay",
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn params_reach_the_chain() {
         let p = BorealParams::default();
-        let base = p.chain_settings(-20.0);
+        let base = p.chain_settings(-20.0, false);
         assert_eq!(base.cal_dbfs, -20.0);
         let mut seen: Vec<(String, ChainSettings)> = Vec::new();
         for (id, ptr, _) in p.param_map() {
@@ -400,7 +400,7 @@ mod tests {
             unsafe {
                 let d = ptr.default_normalized_value();
                 ptr._internal_set_normalized_value(if d < 0.5 { 1.0 } else { 0.0 });
-                let s = p.chain_settings(-20.0);
+                let s = p.chain_settings(-20.0, false);
                 ptr._internal_set_normalized_value(d);
                 assert_ne!(s, base, "{id} does not reach the chain");
                 if let Some((other, _)) = seen.iter().find(|(_, t)| *t == s) {
@@ -409,6 +409,6 @@ mod tests {
                 seen.push((id, s));
             }
         }
-        assert_eq!(p.chain_settings(-20.0), base);
+        assert_eq!(p.chain_settings(-20.0, false), base);
     }
 }

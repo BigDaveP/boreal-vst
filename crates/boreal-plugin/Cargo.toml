@@ -10,7 +10,6 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 boreal-dsp = { path = "../boreal-dsp" }
-nice-plug = { version = "0.4.2", default-features = false, features = ["vst3", "assert_process_allocs", "unsafe_flush_denormals"] }
-dirs = "7"
-serde = { version = "1", features = ["derive"] }
-toml = "1.2"
+boreal-gui = { path = "../boreal-gui" }
+nice-plug = { version = "0.4.2", default-features = false, features = ["vst3", "editor", "assert_process_allocs", "unsafe_flush_denormals"] }
+

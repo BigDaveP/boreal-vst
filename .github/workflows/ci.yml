@@ -59,6 +59,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The editor (baseview, egui_glow) needs nothing to link: it loads
+      # X11, XCB, Xcursor and GL with dlopen, and the plugin's ELF needs only
+      # libc, libm and libgcc_s (checked with `readelf -d`, building with
+      # PKG_CONFIG=/bin/false). The X11/XCB/GL packages below give x11-dl
+      # its library folder through pkg-config and the libraries a window
+      # loads at run time.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |

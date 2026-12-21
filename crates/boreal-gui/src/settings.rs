@@ -1,0 +1,195 @@
+//! Global user settings, stored outside presets in
+//! `<config dir>/Boreal/settings.toml` (`%APPDATA%\Boreal\settings.toml`
+//! on Windows). They describe the machine and the player, not the sound: a
+//! preset never overwrites them (spec §5.1).
+
+use crate::i18n::Lang;
+use boreal_dsp::calibration::{CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS};
+use boreal_dsp::tuner::A4_RANGE_HZ;
+use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// Default reference A, Hz.
+pub const A4_DEFAULT_HZ: f32 = 440.0;
+/// Level read as 0 VU on the meters, dBFS: default and range.
+pub const VU_REF_DEFAULT_DBFS: f32 = -18.0;
+pub const VU_REF_RANGE_DBFS: (f32, f32) = (-24.0, -6.0);
+
+/// Window size steps (spec §6.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum UiScale {
+    P75,
+    #[default]
+    P100,
+    P125,
+    P150,
+}
+
+impl UiScale {
+    pub const ALL: [UiScale; 4] = [UiScale::P75, UiScale::P100, UiScale::P125, UiScale::P150];
+
+    /// Zoom applied to the 1200 × 870 window.
+    pub fn factor(self) -> f32 {
+        match self {
+            UiScale::P75 => 0.75,
+            UiScale::P100 => 1.0,
+            UiScale::P125 => 1.25,
+            UiScale::P150 => 1.5,
+        }
+    }
+
+    /// The step as a percentage, as stored in the file.
+    pub fn percent(self) -> u32 {
+        match self {
+            UiScale::P75 => 75,
+            UiScale::P100 => 100,
+            UiScale::P125 => 125,
+            UiScale::P150 => 150,
+        }
+    }
+
+    /// One of the four percentages; anything else is `None`.
+    pub fn from_percent(percent: i64) -> Option<UiScale> {
+        UiScale::ALL
+            .into_iter()
+            .find(|s| i64::from(s.percent()) == percent)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UserSettings {
+    /// The sound card's level for a hard pick, dBFS (-40..0).
+    pub cal_dbfs: f32,
+    /// Reference A for the tuner, Hz (432..446).
+    pub a4_hz: f32,
+    /// Level read as 0 VU, dBFS (-24..-6).
+    pub vu_ref_dbfs: f32,
+    pub ui_scale: UiScale,
+    /// The language chosen in the plugin; `None` defers to the installer's
+    /// choice, then to the system (see [`crate::i18n::resolve_lang`]).
+    pub language: Option<Lang>,
+}
+
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            cal_dbfs: REFERENCE_PEAK_DBFS,
+            a4_hz: A4_DEFAULT_HZ,
+            vu_ref_dbfs: VU_REF_DEFAULT_DBFS,
+            ui_scale: UiScale::P100,
+            language: None,
+        }
+    }
+}
+
+/// The file's layout. A value of the wrong type rejects the whole file; an
+/// unknown language or scale only resets that entry.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    cal_dbfs: f32,
+    a4_hz: f32,
+    vu_ref_dbfs: f32,
+    ui_scale: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
+}
+
+impl Default for File {
+    fn default() -> Self {
+        File::from(&UserSettings::default())
+    }
+}
+
+impl From<&UserSettings> for File {
+    fn from(s: &UserSettings) -> Self {
+        File {
+            cal_dbfs: s.cal_dbfs,
+            a4_hz: s.a4_hz,
+            vu_ref_dbfs: s.vu_ref_dbfs,
+            ui_scale: i64::from(s.ui_scale.percent()),
+            language: s.language.map(|l| l.code().to_owned()),
+        }
+    }
+}
+
+/// `v` within `range`, or `default` if it is not finite.
+fn bounded(v: f32, (min, max): (f32, f32), default: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        default
+    }
+}
+
+impl From<File> for UserSettings {
+    /// Brings every value into range.
+    fn from(f: File) -> Self {
+        UserSettings {
+            cal_dbfs: bounded(f.cal_dbfs, CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS),
+            a4_hz: bounded(f.a4_hz, A4_RANGE_HZ, A4_DEFAULT_HZ),
+            vu_ref_dbfs: bounded(f.vu_ref_dbfs, VU_REF_RANGE_DBFS, VU_REF_DEFAULT_DBFS),
+            ui_scale: UiScale::from_percent(f.ui_scale).unwrap_or_default(),
+            language: f.language.as_deref().and_then(Lang::from_code),
+        }
+    }
+}
+
+impl UserSettings {
+    /// Reads `path`. Never panics: a missing or unreadable file gives the
+    /// defaults, an out-of-range value is brought into range.
+    pub fn load_from(path: &Path) -> UserSettings {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| Self::load_from_str(&text))
+            .unwrap_or_default()
+    }
+
+    /// Parses the text of a settings file; `None` if it is not valid.
+    pub fn load_from_str(text: &str) -> Option<UserSettings> {
+        toml::from_str::<File>(text).ok().map(UserSettings::from)
+    }
+
+    /// Writes the settings to `path` atomically: the text goes to
+    /// `<path>.tmp`, is flushed to disk, then replaces `path` in one rename,
+    /// so a reader sees the old file or the new one, never half of one. The
+    /// folder must exist. On failure the temporary file is removed.
+    pub fn save_to(&self, path: &Path) -> io::Result<()> {
+        let text = toml::to_string(&File::from(self)).map_err(io::Error::other)?;
+        let tmp = temp_path(path);
+        let result = write_synced(&tmp, text.as_bytes()).and_then(|()| std::fs::rename(&tmp, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
+    }
+
+    /// `<config dir>/Boreal/settings.toml` (`%APPDATA%\Boreal\settings.toml`
+    /// on Windows).
+    pub fn default_path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("Boreal").join("settings.toml"))
+    }
+
+    /// Loads from [`default_path`](Self::default_path), or the defaults.
+    pub fn load() -> UserSettings {
+        Self::default_path()
+            .map(|p| Self::load_from(&p))
+            .unwrap_or_default()
+    }
+}
+
+/// `settings.toml` → `settings.toml.tmp`, in the same folder (a rename
+/// only replaces atomically within one file system).
+fn temp_path(path: &Path) -> PathBuf {
+    let mut name: OsString = path.as_os_str().to_owned();
+    name.push(".tmp");
+    PathBuf::from(name)
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}

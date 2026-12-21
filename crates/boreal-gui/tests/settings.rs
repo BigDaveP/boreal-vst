@@ -1,0 +1,333 @@
+//! Global user settings: defaults, bounds, atomic saving, language choice.
+
+use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
+use boreal_gui::settings::{UiScale, UserSettings};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A fresh, empty folder under the system temp dir.
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "boreal-gui-settings-test-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The `.tmp` files left in `dir`.
+fn temp_files(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "tmp"))
+        .collect()
+}
+
+fn load_text(dir: &Path, text: &str) -> UserSettings {
+    let path = dir.join("settings.toml");
+    std::fs::write(&path, text).unwrap();
+    UserSettings::load_from(&path)
+}
+
+#[test]
+fn settings_defaults() {
+    let dir = temp_dir("defaults");
+    let s = UserSettings::load_from(&dir.join("missing.toml"));
+    assert_eq!(s.cal_dbfs, -12.0);
+    assert_eq!(s.a4_hz, 440.0);
+    assert_eq!(s.vu_ref_dbfs, -18.0);
+    assert_eq!(s.ui_scale, UiScale::P100);
+    assert_eq!(s.language, None);
+    assert_eq!(s, UserSettings::default());
+
+    // The 0 VU reference stays within -24..-6 dBFS.
+    assert_eq!(load_text(&dir, "vu_ref_dbfs = -40\n").vu_ref_dbfs, -24.0);
+    assert_eq!(load_text(&dir, "vu_ref_dbfs = 0\n").vu_ref_dbfs, -6.0);
+    assert_eq!(load_text(&dir, "vu_ref_dbfs = -9.5\n").vu_ref_dbfs, -9.5);
+    assert_eq!(load_text(&dir, "vu_ref_dbfs = nan\n").vu_ref_dbfs, -18.0);
+
+    // Window scale: the four steps, anything else gives 100 %.
+    for (text, want) in [
+        ("ui_scale = 75\n", UiScale::P75),
+        ("ui_scale = 100\n", UiScale::P100),
+        ("ui_scale = 125\n", UiScale::P125),
+        ("ui_scale = 150\n", UiScale::P150),
+        ("ui_scale = 110\n", UiScale::P100),
+        ("ui_scale = -3\n", UiScale::P100),
+    ] {
+        assert_eq!(load_text(&dir, text).ui_scale, want, "{text}");
+    }
+    assert_eq!(UiScale::P75.factor(), 0.75);
+    assert_eq!(UiScale::P100.factor(), 1.0);
+    assert_eq!(UiScale::P125.factor(), 1.25);
+    assert_eq!(UiScale::P150.factor(), 1.5);
+
+    // Language: "fr" or "en"; any other value means "not chosen".
+    assert_eq!(
+        load_text(&dir, "language = \"fr\"\n").language,
+        Some(Lang::Fr)
+    );
+    assert_eq!(
+        load_text(&dir, "language = \"en\"\n").language,
+        Some(Lang::En)
+    );
+    let de = load_text(&dir, "language = \"de\"\ncal_dbfs = -20\n");
+    assert_eq!(de.language, None);
+    assert_eq!(de.cal_dbfs, -20.0, "an unknown language keeps the rest");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_clamp_a4() {
+    let dir = temp_dir("clamp-a4");
+    assert_eq!(load_text(&dir, "a4_hz = 500\n").a4_hz, 446.0);
+    assert_eq!(load_text(&dir, "a4_hz = 400\n").a4_hz, 432.0);
+    assert_eq!(load_text(&dir, "a4_hz = 442\n").a4_hz, 442.0);
+    assert_eq!(load_text(&dir, "a4_hz = nan\n").a4_hz, 440.0);
+    assert_eq!(load_text(&dir, "a4_hz = inf\n").a4_hz, 440.0);
+
+    // Wrong type: the file is rejected, every value is the default.
+    let s = load_text(&dir, "a4_hz = \"abc\"\ncal_dbfs = -20\n");
+    assert_eq!(s, UserSettings::default());
+    assert_eq!(s.a4_hz, 440.0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Step-2 behaviour, moved with the file: the calibration level never
+/// panics and never leaves its range.
+#[test]
+fn settings_fallbacks() {
+    let dir = temp_dir("fallbacks");
+
+    // Missing file.
+    let missing = dir.join("missing.toml");
+    assert_eq!(UserSettings::load_from(&missing).cal_dbfs, -12.0);
+
+    // Corrupt file.
+    let corrupt = dir.join("corrupt.toml");
+    std::fs::write(&corrupt, "{{{").unwrap();
+    assert_eq!(UserSettings::load_from(&corrupt).cal_dbfs, -12.0);
+
+    // Out of range: brought into range.
+    let hot = dir.join("hot.toml");
+    std::fs::write(&hot, "cal_dbfs = 99\n").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, 0.0);
+    std::fs::write(&hot, "cal_dbfs = -99.5\n").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, -40.0);
+    std::fs::write(&hot, "cal_dbfs = nan\n").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, -12.0);
+
+    // Wrong type, empty file, unknown keys.
+    std::fs::write(&hot, "cal_dbfs = \"loud\"\n").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, -12.0);
+    std::fs::write(&hot, "").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, -12.0);
+    std::fs::write(&hot, "future_key = 1\ncal_dbfs = -20\n").unwrap();
+    assert_eq!(UserSettings::load_from(&hot).cal_dbfs, -20.0);
+
+    // A folder instead of a file.
+    assert_eq!(UserSettings::load_from(&dir).cal_dbfs, -12.0);
+
+    // Saving into a folder that does not exist fails without panicking.
+    let nowhere = dir.join("no").join("such").join("settings.toml");
+    assert!(UserSettings::default().save_to(&nowhere).is_err());
+
+    // Round trip of the calibration level, exact.
+    let path = dir.join("settings.toml");
+    for v in [-12.0, -27.5, -33.3, 0.0, -40.0, -17.123_457] {
+        let s = UserSettings {
+            cal_dbfs: v,
+            ..UserSettings::default()
+        };
+        s.save_to(&path).unwrap();
+        assert_eq!(UserSettings::load_from(&path), s);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_default_path() {
+    if let Some(p) = UserSettings::default_path() {
+        assert!(p.ends_with("Boreal/settings.toml"), "{}", p.display());
+    }
+}
+
+#[test]
+fn settings_roundtrip() {
+    let dir = temp_dir("roundtrip");
+    let path = dir.join("settings.toml");
+    let cases = [
+        UserSettings::default(),
+        UserSettings {
+            cal_dbfs: -27.5,
+            a4_hz: 442.0,
+            vu_ref_dbfs: -14.0,
+            ui_scale: UiScale::P125,
+            language: Some(Lang::Fr),
+        },
+        UserSettings {
+            cal_dbfs: -3.123_457,
+            a4_hz: 432.0,
+            vu_ref_dbfs: -24.0,
+            ui_scale: UiScale::P75,
+            language: Some(Lang::En),
+        },
+        UserSettings {
+            cal_dbfs: -40.0,
+            a4_hz: 446.0,
+            vu_ref_dbfs: -6.0,
+            ui_scale: UiScale::P150,
+            language: None,
+        },
+    ];
+    for s in cases {
+        s.save_to(&path).unwrap();
+        assert_eq!(UserSettings::load_from(&path), s);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_save_is_atomic() {
+    let dir = temp_dir("atomic");
+    let path = dir.join("settings.toml");
+    let a = UserSettings {
+        cal_dbfs: -27.5,
+        a4_hz: 442.0,
+        vu_ref_dbfs: -14.0,
+        ui_scale: UiScale::P125,
+        language: Some(Lang::Fr),
+    };
+    let b = UserSettings {
+        cal_dbfs: -9.0,
+        a4_hz: 435.0,
+        vu_ref_dbfs: -20.0,
+        ui_scale: UiScale::P150,
+        language: Some(Lang::En),
+    };
+    a.save_to(&path).unwrap();
+
+    // A reader polls the file while the settings are saved over and over:
+    // every read it gets is one of the two complete files.
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader = {
+        let stop = stop.clone();
+        let path = path.clone();
+        std::thread::spawn(move || {
+            let mut reads = 0usize;
+            while !stop.load(Ordering::Relaxed) {
+                // A read can fail while the file is replaced (Windows); a
+                // read that succeeds must be whole.
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    let parsed = UserSettings::load_from_str(&text);
+                    assert!(
+                        parsed == Some(a) || parsed == Some(b),
+                        "partial read: {text:?}"
+                    );
+                    reads += 1;
+                }
+            }
+            reads
+        })
+    };
+    for i in 0..300 {
+        let s = if i % 2 == 0 { b } else { a };
+        s.save_to(&path).unwrap();
+    }
+    stop.store(true, Ordering::Relaxed);
+    let reads = reader.join().expect("the reader saw a partial file");
+    assert!(reads > 0);
+
+    // The last write is complete, and no temporary file is left.
+    assert_eq!(UserSettings::load_from(&path), a);
+    assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_save_failure_leaves_no_temp() {
+    // Failure after the temporary file is written: the target is a folder,
+    // so the final rename fails (also as root, also on Windows).
+    let dir = temp_dir("fail-rename");
+    let path = dir.join("settings.toml");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("keep"), "x").unwrap();
+    assert!(UserSettings::default().save_to(&path).is_err());
+    assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Read-only folder.
+    let dir = temp_dir("fail-readonly");
+    let path = dir.join("settings.toml");
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&dir, perms.clone()).unwrap();
+    // Root, and Windows (whose read-only flag on a folder does not stop
+    // writes into it), can still write: there the check above stands in.
+    let probe = dir.join("probe");
+    let enforced = std::fs::write(&probe, "x").is_err();
+    let _ = std::fs::remove_file(&probe);
+    if enforced {
+        assert!(UserSettings::default().save_to(&path).is_err());
+        assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
+        assert!(!path.exists());
+    } else {
+        eprintln!("read-only folder not enforced here (root or Windows); rename case covers it");
+    }
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    std::fs::set_permissions(&dir, perms).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn language_resolution() {
+    let dir = temp_dir("language");
+    let fr = dir.join("install-fr.toml");
+    std::fs::write(&fr, "language = \"fr\"\n").unwrap();
+    let de = dir.join("install-de.toml");
+    std::fs::write(&de, "language = \"de\"\n").unwrap();
+    let en = dir.join("install-en.toml");
+    std::fs::write(&en, "language = \"en\"\n").unwrap();
+    let corrupt = dir.join("install-corrupt.toml");
+    std::fs::write(&corrupt, "{{{").unwrap();
+    let missing = dir.join("missing.toml");
+
+    // The cases of the plan.
+    assert_eq!(resolve_lang(Some(Lang::En), &fr, Some("fr-CA")), Lang::En);
+    assert_eq!(resolve_lang(None, &fr, Some("en-US")), Lang::Fr);
+    assert_eq!(resolve_lang(None, &missing, Some("fr-CA")), Lang::Fr);
+    assert_eq!(resolve_lang(None, &de, None), Lang::En);
+
+    // More: the user's choice wins, the installer's beats the system's.
+    assert_eq!(resolve_lang(Some(Lang::Fr), &en, Some("en-US")), Lang::Fr);
+    assert_eq!(resolve_lang(None, &en, Some("fr-FR")), Lang::En);
+    assert_eq!(resolve_lang(None, &de, Some("fr_BE")), Lang::Fr);
+    assert_eq!(resolve_lang(None, &corrupt, Some("FR")), Lang::Fr);
+    assert_eq!(resolve_lang(None, &missing, Some("fy-NL")), Lang::En);
+    assert_eq!(resolve_lang(None, &missing, Some("en-US")), Lang::En);
+    assert_eq!(resolve_lang(None, &missing, None), Lang::En);
+    assert_eq!(resolve_lang(None, &dir, None), Lang::En);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn i18n_complete() {
+    assert!(!Text::ALL.is_empty());
+    for &t in Text::ALL {
+        for lang in [Lang::Fr, Lang::En] {
+            assert!(!tr(t, lang).trim().is_empty(), "{t:?} in {lang:?}");
+        }
+    }
+    // Every key once.
+    for (i, a) in Text::ALL.iter().enumerate() {
+        assert!(!Text::ALL[i + 1..].contains(a), "{a:?} twice in Text::ALL");
+    }
+}

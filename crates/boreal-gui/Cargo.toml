@@ -1,0 +1,19 @@
+[package]
+name = "boreal-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+boreal-dsp = { path = "../boreal-dsp" }
+nice-plug-core = "0.4.2"
+nice-plug-egui = "0.6.0"
+egui = { version = "0.37", default-features = false }
+dirs = "7"
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+
+[dev-dependencies]
+boreal-dsp = { path = "../boreal-dsp", features = ["testkit"] }
+assert_no_alloc = { version = "1.1", default-features = false, features = ["warn_debug", "warn_release"] }

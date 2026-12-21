@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["xtask", "crates/boreal-dsp", "crates/boreal-plugin", "crates/boreal-render"]
+members = ["xtask", "crates/boreal-dsp", "crates/boreal-gui", "crates/boreal-plugin", "crates/boreal-render"]
 
 [workspace.package]
 version = "0.1.0"
