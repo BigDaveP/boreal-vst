@@ -105,6 +105,16 @@ fn forge_channels_rise_in_gain() {
 }
 
 #[test]
+fn forge_channel_1_is_clean() {
+    // Channel 1 at its defaults (gain 4) stays a clean channel.
+    for sr in RATES {
+        let t = thd(&steady_220(sr, on_channel(1)), sr, 220.0);
+        eprintln!("sr {sr}: channel 1 default THD {:.2} %", 100.0 * t);
+        assert!(t < 0.03, "sr {sr}: channel 1 default THD {t}");
+    }
+}
+
+#[test]
 fn forge_gain_knob_lives() {
     // Each of harmonics 3 to 9, relative to the fundamental, rises >= 10 dB.
     for sr in RATES {
@@ -176,6 +186,7 @@ fn forge_aliasing_everything_at_maximum() {
                 k.master = 10.0;
                 k.presence = presence;
                 let (a, hz) = aliasing(sr, s);
+                eprintln!("sr {sr} ch {c} presence {presence}: aliasing {a:.1} dB");
                 assert!(
                     a < -60.0,
                     "sr {sr} ch {c} presence {presence}: aliasing {a} dB at {hz} Hz"

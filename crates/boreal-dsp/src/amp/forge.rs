@@ -16,11 +16,11 @@
 //!
 //! Channel voices:
 //! - 1, clean: two stages, a bright cap across the gain pot (treble lift
-//!   that fades as the gain goes up). Its second stage saturates at a
-//!   lower level than the other channels' last stage, so that even at full
-//!   gain it drives the power amp about as hard as they do (with no treble
-//!   roll-off between its stages, a hotter drive makes the power amp clip
-//!   bright, square edges that alias).
+//!   that fades as the gain goes up). Its output is kept lower than the
+//!   other channels' so that even at full gain it does not drive the power
+//!   amp much harder than they do (with no treble roll-off between its
+//!   stages, a hotter drive makes the power amp clip bright, square edges
+//!   that alias).
 //! - 2, crunch: three stages.
 //! - 3, lead: four stages, a tight high-pass (-3 dB at 120 Hz, 12 dB/oct)
 //!   before the second stage, treble roll-offs between the later stages.
@@ -173,12 +173,12 @@ const fn st(bias: f32, drive_db: f32, lp_hz: f32, out_db: f32) -> StageVoice {
 const VOICES: [Voice; 3] = [
     // 1: clean, bright.
     Voice {
-        stages: &[st(0.5, -6.0, 0.0, 0.0), st(0.5, 34.0, 12_000.0, 0.0)],
+        stages: &[st(0.5, -6.0, 0.0, 0.0), st(0.5, 24.0, 12_000.0, 0.0)],
         gain_range_db: 30.0,
         bright_db: 6.0,
         bright_hz: 1_500.0,
         tight_hz: 0.0,
-        out_db: 8.0,
+        out_db: 15.0,
     },
     // 2: crunch.
     Voice {
