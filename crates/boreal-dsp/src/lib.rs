@@ -2,6 +2,7 @@
 
 pub mod calibration;
 pub mod clamp;
+pub mod oversample;
 pub mod tuner;
 pub mod util;
 
