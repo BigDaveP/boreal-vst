@@ -44,6 +44,8 @@
 | R40 | Le La de référence est **une seule valeur** (`UserSettings::a4_hz`, 432–446 Hz). Les boutons PITCH de la TN-1 la changent de 1 Hz ; l'afficheur 7 segments montre le dernier chiffre et le VFD de la barre du haut montre la valeur entière (`A4 441HZ`) pendant 1,5 s. | Un afficheur d'un chiffre ne distingue pas 432 de 442 ; le VFD existe déjà. | Rien de plus que le texte du VFD. |
 | R41 | Le mode de la TN-1 (`tuner_mode`, indice 0–13 dans l'ordre imprimé) et l'afficheur (`tuner_meter` : `cent` ou `stream`) sont enregistrés dans `UserSettings` ; valeur inconnue → défaut (chromatique ♭0, cent), comme pour la langue. | Un accordeur garde son mode entre deux sessions. | Deux champs à retirer. |
 | R42 | **Fidélité de la TN-1** à l'accordeur de pédalier de référence (manuel officiel, sans aucune marque) : deuxième sortie **BYPASS** à côté d'OUTPUT, le câble se déplace d'un clic sur la prise, choix enregistré (`tuner_output` : `output` ou `bypass`, défaut `output`) ; guitare **7 cordes** (corde 7 = B1, afficheur `7`) et basse **5 et 6 cordes** (Si grave B0 → `b`, Do aigu C3 → `C`) ; **Accu-Pitch** : une fois juste et stable, les DEL filent des deux bouts vers le centre ; **haute luminosité** : STREAM/CENT tenu 2 s, non enregistré ; mode choisi affiché 2 s ; La : le chiffre clignote pendant le réglage. Pas d'autres vues d'affichage que CENT et STREAM (la vraie pédale n'en a pas). Plage du La gardée à 432–446 Hz (la vraie : 436–445), car elle la contient. | L'auteur veut la TN-1 « le plus fidèle possible » et pouvoir jouer pendant l'accordage. | Retirer la prise BYPASS et revenir à R34 seule. |
+| R43 | **Standard des réglages « Atelier »** (maquette C choisie par l'auteur) : façade d'acier brossé à quatre vis, sans cartes ni titres en capitales espacées ; libellés en casse de phrase couleur crème (`#e8dcc0`) à gauche, contrôle à droite ; les nombres s'affichent dans le **VFD** de la barre du haut avec des boutons ‹ › et l'unité à côté ; les choix passent par **un seul bouton à verrou** (choisi : enfoncé, bord et texte verts) ; la calibration est la seule zone en couleur (bargraphe d'entrée en direct, repère « calibrée »). Tout futur écran de réglages suit ce standard. Le panneau gagne **Entrée guitare** (Gauche / Droite / Somme : le plugin ne lisait que le canal 0) et une **ligne de l'hôte** en lecture seule (fréquence, taille de bloc, latence de Boréal) : le tampon ASIO appartient à l'hôte dans un plugin. | L'auteur trouvait le panneau logiciel pas assez haut de gamme ; passage unslop-anything. | Revenir au style logiciel de la tâche 9. |
+| R44 | **Vérification locale d'abord** : avant chaque push, `fmt`, `clippy -D warnings`, tests Linux, `art --check`, `actionlint`, et la suite Windows sous **Wine** (cible `x86_64-pc-windows-gnu`). La CI ne se lance plus à chaque push de branche : PR, `main` et lancement manuel seulement, avec annulation des runs dépassés. | Demande de l'auteur (crédits GitHub Actions). | Ce que Wine ne reproduit pas (réglages système, MSVC) n'est vu qu'à la CI manuelle. |
 
 ## Review Focus
 
@@ -533,6 +535,33 @@ pub struct Shared {
 
 - [ ] **Step 5 : Commit** `git commit -m "GUI: faithful TN-1 — BYPASS output jack, 7-string and 6-string bass, Accu-Pitch, high brightness"`
 
+### Task 14 : Panneau de réglages « Atelier » (R43) — *exécutée après la tâche 13, avant la tâche 11*
+
+**Files :**
+- Create : `tools/art/settings_art.py`, `crates/boreal-gui/src/views/settings_atelier.rs` (ou remplacement de `views/settings.rs`), `tools/art/tests/test_settings_art.py`
+- Modify : `tools/art/export.py`, `crates/boreal-gui/assets/gen/**` (régénérés), `crates/boreal-gui/src/{settings.rs,shared.rs,i18n.rs,app.rs}`, `crates/boreal-gui/src/views/settings.rs`, `crates/boreal-gui/tests/{settings,settings_view}.rs`, `crates/boreal-gui/tests/snapshots/*.png`, `crates/boreal-plugin/src/lib.rs`
+- Référence : `settings-atelier-mock.py` et `settings-atelier-mock.png` (fonction `atelier()`) dans l'espace de travail SDD de ce plan.
+
+**Interfaces :**
+- Consumes : la logique de la tâche 9 (lignes, enregistrement, assistant de calibration, `pending_scale`), le dessin du VFD de la barre du haut (`vfd` du manifest), Archivo, `Shared`.
+- Produces :
+  - Art (pipeline existant) : `settings_panel` (façade 520 × 470 à 100 %, acier brossé, 4 vis, filet gravé), sprites `latch_up` / `latch_down`, `step_left` / `step_right`, cadre VFD ; identifiants SVG préfixés ; aucun texte dans l'image (le texte est peint en Archivo par egui, `tr()`).
+  - Calibration : bargraphe de **32 segments** de −48 à 0 dBFS (vert < −12, ambre < −3, rouge au-delà), qui lit la crête d'entrée en direct (`Shared::in_peak`, descente 20 dB/s) ; repère « calibrée » à `cal_dbfs` ; VFD `-12.0` avec « Crête calibrée, dBFS » ; bouton « Mesurer 5 s » ; pendant la mesure le bouton montre le temps restant et le bargraphe reste en direct ; à la fin, la suggestion dans le VFD et les boutons « Appliquer » / « Annuler » (mêmes chaînes que la tâche 9).
+  - La de référence et 0 VU : `‹ VFD ›` + unité (« Hz », « dBFS »), mêmes bornes et pas que la tâche 9 ; libellé « 0 VU correspond à ».
+  - Taille de la fenêtre, Langue : boutons à verrou ; l'option choisie est exposée `selected` à l'accessibilité.
+  - **Entrée guitare** : Gauche / Droite / Somme → `UserSettings::input_channel` (`left` | `right` | `sum`, défaut `left`, valeur inconnue → défaut sans rejeter le fichier) et `Shared::input_channel: AtomicU8` ; le plugin copie L, R ou (L+R)/2 dans l'entrée de la chaîne ; avec la disposition mono, toujours le canal 0.
+  - **Ligne de l'hôte** (texte secondaire, lecture seule) : « 48 kHz · bloc 64 (1,3 ms) · latence Boréal 0,4 ms » / « 48 kHz · block 64 (1.3 ms) · Boréal latency 0.4 ms », depuis `Shared::sample_rate`, `Shared::max_block`, `Shared::latency_samples` publiés par le plugin à l'initialisation.
+- [ ] **Step 1 : Tests qui échouent.**
+  - `test_settings_art.py` : `test_panel_has_no_text` (aucun `<text>`, identifiants préfixés), `test_sprites_sizes`.
+  - `settings_view.rs` : `ladder_segments` (crête −15 dBFS → segments sous −15 allumés, couleurs par seuil) ; `cal_marker_follows_cal_dbfs` ; `calibration_flow` et `calibration_no_signal` adaptés ; `latch_selected_is_exposed` ; `stepper_bounds` (432 et 446, −24 et −6 non dépassés) ; `host_line_text` (FR et EN, 48 000 Hz, 64, 19 échantillons).
+  - `settings.rs` : `settings_input_channel` (aller-retour ; `"x"` → défaut, reste du fichier gardé).
+  - Plugin : `input_channel_routing` (Droite → la chaîne reçoit R ; Somme → (L+R)/2 ; disposition mono → canal 0).
+  - Captures : `snapshot_settings_open`, `snapshot_settings_open_en` régénérées, `snapshot_settings_measuring`.
+- [ ] **Step 2 : Lancer** `python -m pytest tools/art/tests` et `cargo test --workspace`. Expected : échec.
+- [ ] **Step 3 : Implémenter.** Reprendre la maquette (espacements, couleurs, ordre des lignes) ; le fil audio ne lit que des atomiques ; la crête d'entrée est publiée comme les niveaux RMS.
+- [ ] **Step 4 : Vérifier** selon R44 (dont Wine) et `cargo test -p boreal-gui --features snapshots`. Joindre les captures au rapport ; le contrôleur les montre à l'auteur.
+- [ ] **Step 5 : Commit** `git commit -m "GUI: Atelier settings panel — live input meter, VFD steppers, latching buttons, input channel and host info"`
+
 ### Task 11 : Vérification dans un vrai hôte, documentation
 
 **Files :**
@@ -545,6 +574,6 @@ pub struct Shared {
   - Document des décisions : règles R30 à R38 et nouveaux points reportés (accordages et points de cordes à l'étape 4 ; « réduire les animations » sur macOS ; ampli B et SPLIT à l'étape 5).
   - `ASSETS.md` : Archivo (OFL), sources et sha256.
 
-- [ ] **Step 3 : Vérifier la CI** sur les trois systèmes après le push : tests, validateurs, job `art --check`, captures Linux. Expected : vert partout.
+- [ ] **Step 3 : Vérifier** selon R44, puis lancer la CI **une fois à la main** (`workflow_dispatch`) sur les trois systèmes après le push : tests, validateurs, job `art --check`, captures Linux, installeur. Expected : vert partout.
 
 - [ ] **Step 4 : Commit** `git commit -m "Docs: interface section, step 3 decisions and assets"`
