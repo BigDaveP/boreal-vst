@@ -4,8 +4,8 @@
 use super::{Bridge, drag_to_normalized, set_once};
 use crate::app::BG_000;
 use egui::{
-    Align2, Area, Color32, CursorIcon, Frame, Id, Margin, Order, PointerButton, Rect, RichText,
-    Sense, Ui, vec2,
+    Area, Color32, CursorIcon, FontId, Frame, Id, Margin, Order, PointerButton, Rect, Sense, Ui,
+    vec2,
 };
 
 /// `ember-300`: the colour of the value text (design system, Stage theme).
@@ -116,21 +116,31 @@ impl Knob {
     }
 }
 
-/// The value, under the knob, on `bg-000` in `ember-300`.
+/// The value, under the knob, on `bg-000` in `ember-300`: one line whatever
+/// the text, and inside the window. It is laid out before its place is
+/// chosen: an [`Area`] would place it, and wrap it, by the size of the
+/// frame before, which a value that widens has outgrown.
 fn bubble(ui: &Ui, id: Id, knob: Rect, text: &str, opacity: f32) {
+    let margin = Margin::symmetric(6, 2);
+    let font = FontId::proportional(12.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, EMBER_300);
+    let size = text.size() + margin.sum();
+    let window = ui.ctx().content_rect();
+    let under = knob.center_bottom() + vec2(-size.x / 2.0, 2.0);
+    let at = under.min(window.max - size).max(window.min);
     Area::new(id.with("bubble"))
         .order(Order::Tooltip)
         .interactable(false)
-        .pivot(Align2::CENTER_TOP)
-        .fixed_pos(knob.center_bottom() + vec2(0.0, 2.0))
+        .fixed_pos(at)
+        .constrain(false)
         .show(ui.ctx(), |ui| {
             ui.set_opacity(opacity);
             Frame::new()
                 .fill(BG_000)
                 .corner_radius(3.0)
-                .inner_margin(Margin::symmetric(6, 2))
-                .show(ui, |ui| {
-                    ui.label(RichText::new(text).color(EMBER_300).size(12.0));
-                });
+                .inner_margin(margin)
+                .show(ui, |ui| ui.label(text));
         });
 }

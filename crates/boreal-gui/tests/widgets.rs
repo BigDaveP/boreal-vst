@@ -4,7 +4,7 @@
 use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::widgets::drag_to_normalized;
-use boreal_gui::{BorealUi, Shared, UserSettings};
+use boreal_gui::{BorealUi, Bridge, Shared, UserSettings};
 use egui::{
     Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Shape, TextureId, TouchPhase, pos2,
     vec2,
@@ -117,7 +117,6 @@ impl Rig {
     }
 
     fn value(&self, id: &str) -> f32 {
-        use boreal_gui::Bridge;
         self.bridge.normalized(id)
     }
 
@@ -389,6 +388,98 @@ fn bubble_only_while_touched() {
     r.move_to(at + vec2(0.0, -60.0));
     assert!(r.h.query_all_by_label_contains("0.").next().is_some());
     r.release(at + vec2(0.0, -60.0));
+}
+
+/// Shows its values ×10 with a unit, as the plugin does: « 0.0 dB »,
+/// « 10.00 dB ». The text widens while the value changes.
+struct WideBridge(FakeBridge);
+
+impl Bridge for WideBridge {
+    fn normalized(&self, id: &str) -> f32 {
+        self.0.normalized(id)
+    }
+    fn default_normalized(&self, id: &str) -> f32 {
+        self.0.default_normalized(id)
+    }
+    fn begin(&self, id: &str) {
+        self.0.begin(id);
+    }
+    fn set_normalized(&self, id: &str, v: f32) {
+        self.0.set_normalized(id, v);
+    }
+    fn end(&self, id: &str) {
+        self.0.end(id);
+    }
+    fn display(&self, id: &str) -> String {
+        format!("{:.2} dB", 10.0 * self.normalized(id))
+    }
+}
+
+/// The value bubble's text painted last frame: its place and its lines.
+fn bubble_painted(h: &Harness<'static, BorealUi>) -> Option<(egui::Rect, usize)> {
+    h.output().shapes.iter().find_map(|s| match &s.shape {
+        Shape::Text(t) if t.galley.text().ends_with(" dB") => {
+            Some((t.visual_bounding_rect(), t.galley.rows.len()))
+        }
+        _ => None,
+    })
+}
+
+/// The text of the bubble gets wider while a knob turns: it stays on one
+/// line, centred under the knob, and inside the window by its edges.
+#[test]
+fn bubble_stays_on_one_line_in_the_window() {
+    let window = egui::Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 870.0));
+    for (object, label, param) in [
+        ("ember", "DRIVE", "ember_drive"),
+        ("forge_a", "GAIN", "a_forge_c3_gain"),
+        ("topbar", "VOLUME", "out_volume"),
+    ] {
+        let mut e = entries();
+        e.retain(|(id, ..)| *id != "a_forge_channel" && *id != param);
+        e.push(("a_forge_channel", 1.0, 0.0));
+        e.push((param, 0.111, 0.5));
+        // The window's right edge cuts through the bubble if it may.
+        for width in [1200.0, 1130.0] {
+            let bridge = WideBridge(FakeBridge::new(&e));
+            let boreal = BorealUi::new(
+                Box::new(bridge),
+                Arc::new(Shared::default()),
+                UserSettings::default(),
+            )
+            .with_settings_path(PathBuf::from("unused.toml"));
+            let window = window.with_max_x(width);
+            let mut h = Harness::builder()
+                .with_size(vec2(1200.0, 870.0))
+                .with_step_dt(DT)
+                .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
+            h.run_steps(2);
+            // Not at once: a window that opens at this size is corrected.
+            h.set_size(window.size());
+            h.run_steps(2);
+            let at = knob_at(object, label);
+            h.hover_at(at);
+            h.run_steps(3);
+            h.drag_at(at);
+            h.step();
+            let mut widths = Vec::new();
+            for i in 1..=60 {
+                h.hover_at(at + vec2(0.0, -4.0 * i as f32));
+                h.step();
+                let (text, lines) = bubble_painted(&h).expect("no bubble");
+                assert_eq!(lines, 1, "{label} at step {i}: {text:?}");
+                assert!(window.contains_rect(text), "{label} {i}: {text:?}");
+                if width == 1200.0 && object != "topbar" {
+                    let off = text.center().x - at.x;
+                    assert!(off.abs() <= 1.0, "{label} at step {i}: off by {off}");
+                }
+                widths.push(text.width());
+            }
+            // The test means something: the text did widen.
+            assert!(widths.last().unwrap() > &(widths[0] + 5.0), "{widths:?}");
+            h.drop_at(at);
+        }
+    }
 }
 
 #[test]
