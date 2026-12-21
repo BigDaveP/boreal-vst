@@ -15,17 +15,30 @@ def icon_loop(x, y, c='var(--ink-200)'):
 def icon_cog(x, y, c='var(--ink-200)'):
     return f'<circle cx="{x}" cy="{y}" r="6" fill="none" style="stroke:{c}" stroke-width="1.8"/><circle cx="{x}" cy="{y}" r="9" fill="none" style="stroke:{c}" stroke-width="3" stroke-dasharray="2.4 2.3"/>'
 
-def topbar(W):
+# Top bar geometry (the plugin export reads it too).
+VFD = (232, 11, 290, 34, 2.2)        # x, y, w, h, dot
+VU_IN, VU_OUT = (928, 12, 76, 34), (1016, 12, 76, 34)
+FORK, COG = (860, 28), (1166, 28)
+
+def topbar(W, step3=False):
+    """step3: the bar of the plugin's step 3 (rule R32): no preset arrows, A/B or looper; the VFD, VU faces and
+    knob cap are left to the plugin (it draws the dots, the needles and the cap)."""
+    if step3:  # the plugin places the needles, the fork and the cog from these constants
+        assert (W-272, W-184, W-340, W-34) == (VU_IN[0], VU_OUT[0], FORK[0], COG[0])
     g = [f'<rect x="0" y="0" width="{W}" height="56" style="fill:var(--bg-000)"/>', f'<line x1="0" y1="55.5" x2="{W}" y2="55.5" style="stroke:var(--line-100)"/>']
     g.append(icon6(36, 28, 34, uid='tb'))
     g.append(logo_a2(132, 28, 136, 38, 25))
-    g.append(chevron(216, '\u2039'))
-    g.append(vfd(232, 11, 290, 34, '07 DROP C CHUG', 2.2))
-    g.append(chevron(538, '\u203a'))
-    g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
-    g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
-    g.append(icon_fork(W-340, 28) + icon_loop(W-302, 29))
-    g.append(vu(W-272, 12, 76, 34, 0.45, 'IN') + vu(W-184, 12, 76, 34, 0.68, 'OUT'))
+    if step3:
+        g.append(vfd(*VFD[:4], '', VFD[4], parts='frame'))
+    else:
+        g.append(chevron(216, '\u2039'))
+        g.append(vfd(232, 11, 290, 34, '07 DROP C CHUG', 2.2))
+        g.append(chevron(538, '\u203a'))
+        g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
+        g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
+    g.append(icon_fork(W-340, 28) + ('' if step3 else icon_loop(W-302, 29)))
+    parts = 'bezel' if step3 else 'all'
+    g.append(vu(W-272, 12, 76, 34, 0.45, 'IN', parts=parts) + vu(W-184, 12, 76, 34, 0.68, 'OUT', parts=parts))
     g.append(knob(W-80, 28, 14, 0.62, 'chrome'))
     g.append(icon_cog(W-34, 28))
     return ''.join(g)
@@ -41,12 +54,24 @@ def plug_front(cx, cy):
     return (f'<g filter="url(#dropsm)"><circle cx="{cx}" cy="{cy}" r="8" fill="url(#chromeLin)"/><circle cx="{cx}" cy="{cy}" r="6.4" fill="#141516"/>'
             f'<circle cx="{cx-1.5}" cy="{cy-1.5}" r="2.2" fill="#3a3d42"/></g>')
 
+def rails(W, y0, y1):
+    return f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="url(#rails)"/>' + f'<rect x="0" y="{y1-8}" width="{W}" height="8" fill="#000" opacity=".55"/>'
+
+def pedal_rects(y0):
+    """x, y, w, h of each pedal on a floor that starts at y0."""
+    t = y0 + 34
+    return {'clamp': (60, t+12, 100, 176), 'ember': (206, t+12, 104, 176), 'anvil': (356, t+12, 160, 176),
+            'warp': (562, t, 128, 214), 'howl': (736, t, 116, 214), 'split': (898, t+12, 112, 176)}
+
+def jack_y(P, k):
+    """Height of a pedal's side jacks."""
+    return P[k][1] + (72 if k in ('warp', 'howl') else 40)
+
 def floor(W, y0, y1):
     g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="url(#rails)"/>', f'<rect x="0" y="{y1-8}" width="{W}" height="8" fill="#000" opacity=".55"/>']
     t = y0 + 34
-    P = {'clamp': (60, t+12, 100, 176), 'ember': (206, t+12, 104, 176), 'anvil': (356, t+12, 160, 176),
-         'warp': (562, t, 128, 214), 'howl': (736, t, 116, 214), 'split': (898, t+12, 112, 176)}
-    jy = lambda k: P[k][1] + (72 if k in ('warp', 'howl') else 40)
+    P = pedal_rects(y0)
+    jy = lambda k: jack_y(P, k)
     # DC power cables first (behind)
     for k, (x, y, w, h) in P.items(): g.append(dc_jack(x + w*0.5, y))
     parts, ends = [], {}
@@ -75,6 +100,12 @@ def floor(W, y0, y1):
     g.append(f'<circle cx="1100" cy="{t+100}" r="22" fill="none" style="stroke:var(--line-control)" stroke-dasharray="4 4"/><path d="M1100 {t+91}v18M1091 {t+100}h18" style="stroke:var(--ink-200)" stroke-width="2" stroke-linecap="round"/>')
     return ''.join(g), (ea, eb)
 
+def amp_rects(W, y0):
+    """x, y, w, h of the two heads and their cabs on a stage that starts at y0."""
+    hw, hh = 548, 180; ax, bx = 32, W-32-548; hy = y0 + 30
+    cy = hy + hh + 8
+    return {'amp_a': (ax, hy, hw, hh), 'amp_b': (bx, hy, hw, hh), 'cab_a': (ax, cy, hw, 170), 'cab_b': (bx, cy, hw, 170)}
+
 def stage(W, y0, y1, outs):
     g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" style="fill:var(--bg-000)"/>']
     hw, hh = 548, 180; ax, bx = 32, W-32-548; hy = y0 + 30
@@ -91,17 +122,49 @@ def stage(W, y0, y1, outs):
     g.append(plug_front(*ja) + plug_front(*jb))
     return ''.join(g)
 
-def rack(W, y0, y1):
+def rack_frame(W, y0, y1):
+    """The empty rack: back panel, top line, the two rails."""
     g = [f'<rect x="0" y="{y0}" width="{W}" height="{y1-y0}" fill="#0a0d12"/>', f'<line x1="0" y1="{y0+.5}" x2="{W}" y2="{y0+.5}" style="stroke:var(--line-100)"/>']
     for rx in (24, W-40): g.append(f'<rect x="{rx}" y="{y0+8}" width="16" height="{3*58+4}" rx="2" fill="url(#chromeLin)" opacity=".55"/>')
+    return ''.join(g)
+
+def rack(W, y0, y1):
+    g = [rack_frame(W, y0, y1)]
     ux, uw, uh, uy = 30, W-60, 50, y0+14
     g.append(rack_unit(ux, uy, uw, uh, 'BLEND', [('A LEVEL', .75), ('A PAN', .15), ('B LEVEL', .7), ('B PAN', .85)], toggles=[('\u00d8 B', True)]))
     g.append(rack_unit(ux, uy+58, uw, uh, 'DRIFT', [('TIME', .5), ('REPEATS', .35), ('MIX', .25), ('WIDTH', .8)], disp='375MS', toggles=[('SYNC', True)]))
     g.append(rack_unit(ux, uy+116, uw, uh, 'VAULT', [('DECAY', .55), ('PRE', .3), ('TONE', .45), ('MIX', .2)], disp='2.4 S', toggles=[('SHIMMER', False)]))
     return ''.join(g)
 
+def amp_input(x, y, w, h):
+    """The input jack of amp_forge(x, y, w, h), where the guitar cable plugs in."""
+    py, ph = y + h*0.44 + 20, h*0.56 - 30
+    return (x + w - 28, py + ph/2 + 8)
+
+def cables_step3(W=1200):
+    """The cables of the plugin's step 3: guitar into CLAMP, CLAMP into EMBER, EMBER into FORGE A.
+    Returns (behind, front): the cables run behind the pedals, the plugs sit in front of them."""
+    P = pedal_rects(56)
+    behind, front, ends = [], [], {}
+    for k in ('clamp', 'ember'):
+        x, y, w, h = P[k]
+        behind.append(dc_jack(x + w*0.5, y))
+        for side, jx in (('l', x), ('r', x + w)):
+            s, e = plug(jx, jack_y(P, k), side); front.append(s); ends[(k, side)] = e
+    ex, ey = ends[('clamp', 'l')]
+    behind.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
+    behind.append(loop(ends[('clamp', 'r')], ends[('ember', 'l')], depth=58))
+    # EMBER's output drops off the board, crosses to the gap between the heads (as SPLIT's cable does) and
+    # comes into FORGE A's input from the right.
+    (sx, sy), (jx, jy) = ends[('ember', 'r')], amp_input(*amp_rects(W, 338)['amp_a'])
+    behind.append(cable(f'M{sx} {sy} C {sx} {sy+150}, {W/2-40} {sy+150}, {W/2} {338+30} S {W/2} {f(jy-30)}, {W/2-6} {f(jy-6)} S {jx+18} {f(jy)}, {jx} {f(jy)}'))
+    front.append(plug_front(jx, jy))
+    return ''.join(behind), ''.join(front)
+
+FADE_DOWN = '<linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b10" stop-opacity="0"/><stop offset="1" stop-color="#080b10"/></linearGradient>'
+
 def window(W=1200, H=870):
-    defs = DEFS.replace('</defs>', '<linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b10" stop-opacity="0"/><stop offset="1" stop-color="#080b10"/></linearGradient></defs>')
+    defs = DEFS.replace('</defs>', FADE_DOWN + '</defs>')
     fl, outs = floor(W, 56, 338)
     body = fl + stage(W, 338, 672, outs) + rack(W, 672, H) + topbar(W)
     return (f'<svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Boréal plugin window mockup" '

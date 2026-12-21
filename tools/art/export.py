@@ -4,14 +4,17 @@ Writes, in <out dir>:
   *.svg           one file per image or filmstrip (no <text>, no var(): text is
                   outlined and the design tokens are resolved); `cargo xtask art`
                   rasterises them with resvg at 1x and 2x
-  manifest.json   where everything goes (see docs in the plan, task 1)
+  manifest.json   where everything goes (format: tools/art/README.md)
   fonts/*.ttf     the static Archivo instances egui loads
 
 The output is deterministic: no timestamps, sorted JSON keys, fixed number format.
 
-Moving parts (knob caps, lamps) are captured while an object is drawn: the
-functions that draw them are swapped for versions that draw only the fixed part
-(ticks, label) and record the moving part for the manifest.
+The layers are cut from the mockup (tools/art/window3.py) at the same positions.
+Moving parts (knob caps, lamps, toggles, slider caps) are captured while an
+object is drawn: the functions that draw them are swapped for versions that
+draw only the fixed part (ticks, label, slider track) and record the moving
+part for the manifest. Each moving part is exported once, as a filmstrip or as
+a pair of images.
 """
 import json
 import math
@@ -21,21 +24,33 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gear
 import gear2
+import tuner
+import window3
 from gear2 import DEFS
 from textpath import static_font
 from tokens import resolve
 
 gear.OUTLINE = True
-_LED = gear2.led  # the real lamp, kept for the lamp images while Capture has swapped gear2.led
+# The real drawings, kept for the lamp and toggle images while Capture has swapped them.
+_LED, _JEWEL, _TOGGLE, _TUBE_GLOW = gear2.led, gear2.jewel, gear2.toggle, gear2.tube_glow
 
 FRAMES = 128
 SCALES = [1, 2]
+WIN_W, WIN_H = 1200, 870
+FLOOR, STAGE, RACK = (56, 338), (338, 672), (672, 870)
+GEQ_LABELS = ['80', '240', '750', '2.2K', '6.6K']
 
 
 def svg_doc(w, h, body, view=None, defs=True):
     x, y, vw, vh = view or (0, 0, w, h)
     return resolve(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {vw} {vh}">'
                    f'{DEFS if defs else ""}{body}</svg>\n')
+
+
+def num(v):
+    """A coordinate for the manifest: an int when whole, else rounded to 0.01."""
+    v = round(v, 2)
+    return int(v) if v == int(v) else v
 
 
 class Export:
@@ -52,8 +67,20 @@ class Export:
             fh.write(svg)
 
     def image(self, name, w, h, body, view=None):
+        assert name not in self.images and name not in self.filmstrips, name
         self.images[name] = {'w': w, 'h': h}
         self.write_svg(name, svg_doc(w, h, body, view))
+
+    def region(self, name, x, y, w, h, body):
+        """An image of the window area (x, y, w, h); `body` is drawn in window coordinates."""
+        self.image(name, w, h, body, view=(x, y, w, h))
+
+    def centred(self, name, w, h, body):
+        """An image of w x h whose centre is the origin of `body` (lamps, toggles, caps). Made once."""
+        if name not in self.images:
+            assert w % 2 == 0 and h % 2 == 0, name  # whole-pixel centre at both scales
+            self.image(name, w, h, f'<g transform="translate({w // 2} {h // 2})">{body}</g>')
+        return name
 
     def knob_filmstrip(self, style, r):
         """128 frames stacked vertically; frame k is the knob at value k/127, centred in its cell."""
@@ -67,77 +94,282 @@ class Export:
         self.write_svg(name, svg_doc(cell, cell * FRAMES, frames))
         return name
 
+    def on_off(self, base, cell, draw):
+        """`<base>_on` and `<base>_off`, from draw(on) centred on the origin."""
+        for state in (True, False):
+            self.centred(f'{base}_{"on" if state else "off"}', cell, cell, draw(state))
+        return f'{base}_on', f'{base}_off'
+
     def lamp_images(self, r):
         """led_on / led_off (default radius) in a cell that holds the glow."""
         base = 'led' if r == 3.2 else f'led_r{r:g}'.replace('.', '_')
-        cell = 2 * math.ceil(r * 3.2 + 16)
-        for state in (True, False):
-            body = f'<g transform="translate({cell // 2} {cell // 2})">{_LED(0, 0, state, r)}</g>'
-            self.image(f'{base}_{"on" if state else "off"}', cell, cell, body)
-        return f'{base}_on', f'{base}_off', cell
+        return self.on_off(base, 2 * math.ceil(r * 3.2 + 16), lambda on: _LED(0, 0, on, r))
+
+    def jewel_images(self, r):
+        # glow: a disc of 2.2 r blurred by 5 px
+        return self.on_off(f'jewel_r{r:g}'.replace('.', '_'), 2 * math.ceil(r * 2.2 + 16),
+                           lambda on: _JEWEL(0, 0, r, on))
+
+    def chan_lamp_images(self, i):
+        on = self.centred(f'chan_lamp_{i + 1}_on', 44, 44, gear2.chan_lamp(0, 0, i, True))
+        off = self.centred('chan_lamp_off', 44, 44, gear2.chan_lamp(0, 0, i, False))
+        return on, off
+
+    def toggle_images(self):
+        # the lever reaches 11.4 px from the pivot, plus the small drop shadow
+        return (self.centred('toggle_up', 24, 38, _TOGGLE(0, 0, True)),
+                self.centred('toggle_down', 24, 38, _TOGGLE(0, 0, False)))
 
 
 class Capture:
-    """Replaces the drawing functions of gear2 for the duration of one object."""
+    """Replaces the drawing functions of gear2 (and window3, which imported them) for the duration of one
+    object. Coordinates are recorded relative to `origin`, the object's top-left corner in the window."""
 
-    def __init__(self, ex):
-        self.ex, self.knobs, self.lamps, self.hits = ex, [], [], []
-        self.saved = {}
+    NAMES = ('knob', 'led', 'footswitch', 'jewel', 'chan_buttons', 'eq_sliders', 'minitoggle', 'tube_glow')
+
+    def __init__(self, ex, origin=(0, 0)):
+        self.ex, self.ox, self.oy = ex, origin[0], origin[1]
+        self.knobs, self.lamps, self.hits, self.toggles, self.sliders, self.glows = [], [], [], [], [], []
+        self.saved = []
+
+    def rel(self, x, y):
+        return num(x - self.ox), num(y - self.oy)
+
+    def manifest(self, image, x, y, **extra):
+        obj = {'image': image, 'x': x, 'y': y}
+        for key in ('knobs', 'lamps', 'hits', 'toggles', 'sliders'):
+            if getattr(self, key):
+                obj[key] = getattr(self, key)
+        obj.update(extra)
+        return obj
 
     def __enter__(self):
-        for name in ('knob', 'led', 'footswitch', 'jewel', 'chan_buttons', 'eq_sliders'):
-            self.saved[name] = getattr(gear2, name)
-        orig_foot = self.saved['footswitch']
+        orig = {name: getattr(gear2, name) for name in self.NAMES}
         ex = self.ex
 
         def knob(cx, cy, r, v, style='black', **kw):
             cx, cy = round(cx), round(cy)  # whole pixels: one filmstrip serves every knob of that size
             strip = ex.knob_filmstrip(style, r)
-            self.knobs.append({'label': kw.get('label'), 'filmstrip': strip, 'cx': cx, 'cy': cy})
-            return self.saved['knob'](cx, cy, r, v, style, parts='fixed', **kw)
+            rx, ry = self.rel(cx, cy)
+            self.knobs.append({'label': kw.get('label'), 'filmstrip': strip, 'cx': rx, 'cy': ry})
+            return orig['knob'](cx, cy, r, v, style, parts='fixed', **kw)
 
         def led(cx, cy, on=True, r=3.2):
-            cx, cy = round(cx), round(cy)
-            on_name, off_name, cell = ex.lamp_images(r)
-            self.lamps.append({'name': 'led', 'on': on_name, 'off': off_name, 'cx': cx, 'cy': cy})
+            on_name, off_name = ex.lamp_images(r)
+            rx, ry = self.rel(round(cx), round(cy))
+            self.lamps.append({'name': 'led', 'on': on_name, 'off': off_name, 'cx': rx, 'cy': ry})
             return ''
 
         def footswitch(cx, cy, r=12):
             reach = math.ceil(r * 1.32) + 1  # the hex nut
-            self.hits.append({'name': 'footswitch', 'rect': [round(cx) - reach, round(cy) - reach, 2 * reach, 2 * reach]})
-            return orig_foot(cx, cy, r)
+            x, y = self.rel(round(cx) - reach, round(cy) - reach)
+            self.hits.append({'name': 'footswitch', 'rect': [x, y, 2 * reach, 2 * reach]})
+            return orig['footswitch'](cx, cy, r)
 
-        def unsupported(name):
-            def fn(*a, **k):
-                raise NotImplementedError(f'{name}() has no capture yet; add it with the object that needs it')
-            return fn
+        def jewel(cx, cy, r=5, on=True):
+            on_name, off_name = ex.jewel_images(r)
+            rx, ry = self.rel(round(cx), round(cy))
+            self.lamps.append({'name': 'jewel', 'on': on_name, 'off': off_name, 'cx': rx, 'cy': ry})
+            return ''
 
-        gear2.knob, gear2.led, gear2.footswitch = knob, led, footswitch
-        gear2.jewel = unsupported('jewel')
-        gear2.chan_buttons = unsupported('chan_buttons')
-        gear2.eq_sliders = unsupported('eq_sliders')
+        def chan_buttons(x, y, active=2, ink='var(--ink-100)'):
+            for i, label in enumerate(['I', 'II', 'III']):
+                bx = x + i * 22
+                on_name, off_name = ex.chan_lamp_images(i)
+                rx, ry = self.rel(round(bx), round(y - 16))
+                self.lamps.append({'name': f'chan_{i + 1}', 'on': on_name, 'off': off_name, 'cx': rx, 'cy': ry})
+                hx, hy = self.rel(round(bx - 9), round(y - 8))  # the button and 2 px around it
+                self.hits.append({'name': f'chan_{i + 1}', 'label': label, 'rect': [hx, hy, 18, 16]})
+            return orig['chan_buttons'](x, y, active, ink, parts='fixed')
+
+        def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)'):
+            assert len(vals) == len(GEQ_LABELS)
+            cap = ex.centred('slider_cap', 14, 10, gear2.slider_cap(0, 0))
+            for i, label in enumerate(GEQ_LABELS):
+                cx, top = self.rel(x + i * 13, y)
+                self.sliders.append({'label': label, 'cap': cap, 'cx': cx, 'top': top, 'bottom': num(top + h)})
+            return orig['eq_sliders'](x, y, vals, h, ink, parts='fixed')
+
+        def minitoggle(cx, cy, up=True, label=None):
+            assert label, 'a captured toggle needs its label'
+            up_name, down_name = ex.toggle_images()
+            rx, ry = self.rel(round(cx), round(cy))
+            name = label.lower()
+            self.toggles.append({'name': name, 'label': label, 'up': up_name, 'down': down_name, 'cx': rx, 'cy': ry})
+            self.hits.append({'name': name, 'rect': [rx - 8, ry - 13, 16, 26]})
+            return ''
+
+        def tube_glow(x, y, w, h, on=True):
+            self.glows.append((x, y, w, h))
+            return ''
+
+        for name, fn in (('knob', knob), ('led', led), ('footswitch', footswitch), ('jewel', jewel),
+                         ('chan_buttons', chan_buttons), ('eq_sliders', eq_sliders), ('minitoggle', minitoggle),
+                         ('tube_glow', tube_glow)):
+            for mod in (gear2, window3):
+                self.saved.append((mod, name, getattr(mod, name)))
+                setattr(mod, name, fn)
         return self
 
     def __exit__(self, *exc):
-        for name, fn in self.saved.items():
-            setattr(gear2, name, fn)
+        for mod, name, fn in reversed(self.saved):
+            setattr(mod, name, fn)
         return False
 
 
-def pedal_ember(ex):
-    """EMBER as placed in the window (tools/art/window3.py, floor(): x 206, y 102)."""
-    X, Y, W, H = 206, 102, 104, 176
-    with Capture(ex) as cap:
-        body = gear2.stomp(0, 0, W, H, 'var(--ember-500)', 'EMBER', [('DRIVE', .12), ('LEVEL', .85), ('TONE', .6)],
-                           'var(--gear-ink)', knob_style='cream')
-    # The pedal's drop shadow is a layer of its own, so the body is exactly W x H.
-    assert body.count('<g filter="url(#drop)">') == 1
-    ex.image('ember_body', W, H, body.replace('<g filter="url(#drop)">', '<g>', 1))
+def body_without_drop(body):
+    """The object's own drop shadow (its first `drop` filter) is left out: it is drawn apart, under it."""
+    assert body.count('<g filter="url(#drop)">') >= 1
+    return body.replace('<g filter="url(#drop)">', '<g>', 1)
+
+
+def silhouette(x, y, w, h, rx, fill='#000'):
+    """A box with its drop shadow: the shadow of an object drawn in another layer."""
+    return f'<g filter="url(#drop)"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}"/></g>'
+
+
+def shadow_image(ex, name, w, h, rx):
+    """The drop shadow of a w x h box as its own layer, padded so the blur fits. Returns the manifest entry."""
     pad = 28
-    shadow = f'<g filter="url(#drop)"><rect x="0" y="0" width="{W}" height="{H}" rx="10" fill="#000"/></g>'
-    ex.image('ember_shadow', W + 2 * pad, H + 2 * pad, shadow, view=(-pad, -pad, W + 2 * pad, H + 2 * pad))
-    ex.objects['ember'] = {'image': 'ember_body', 'x': X, 'y': Y, 'shadow': {'image': 'ember_shadow', 'dx': -pad, 'dy': -pad},
-                           'knobs': cap.knobs, 'lamps': cap.lamps, 'hits': cap.hits}
+    ex.image(name, w + 2 * pad, h + 2 * pad, silhouette(0, 0, w, h, rx),
+             view=(-pad, -pad, w + 2 * pad, h + 2 * pad))
+    return {'image': name, 'dx': -pad, 'dy': -pad}
+
+
+# ---------- top bar ----------
+
+def topbar(ex):
+    with Capture(ex) as cap:
+        body = window3.topbar(WIN_W, step3=True)
+    ex.region('topbar', 0, 0, WIN_W, 56, body)
+    assert len(cap.knobs) == 1
+    cap.knobs[0]['label'] = 'VOLUME'
+    x, y, w, h, dot = window3.VFD
+    vfd = gear2.vfd_layout(x, y, w, h, dot)
+    vfd = {k: (num(v) if isinstance(v, float) else [num(c) for c in v] if isinstance(v, list) else v)
+           for k, v in vfd.items()}
+    vfd['color'] = resolve(vfd['color'])
+    vfd['glow_blur'] = 1.6
+    ex.region('vfd_glare', x + 3, y + 3, w - 6, math.ceil((h - 6) * 0.4), gear2.vfd(x, y, w, h, '', dot, parts='glare'))
+    hits = [{'name': 'fork', 'rect': [window3.FORK[0] - 14, window3.FORK[1] - 13, 28, 28]},
+            {'name': 'cog', 'rect': [window3.COG[0] - 14, window3.COG[1] - 14, 28, 28]}]
+    ex.objects['topbar'] = {'image': 'topbar', 'x': 0, 'y': 0, 'knobs': cap.knobs, 'hits': hits, 'vfd': vfd,
+                            'overlays': [{'image': 'vfd_glare', 'x': x + 3, 'y': y + 3}]}
+
+    lip_y = 26  # the lip rises 6.3 px above the bottom of the face
+    for name, (x, y, w, h), label in (('vu_in', window3.VU_IN, 'IN'), ('vu_out', window3.VU_OUT, 'OUT')):
+        ex.region(name, x, y, w, h, gear2.vu(x, y, w, h, 0, label, parts='face'))
+        if 'vu_lip' not in ex.images:
+            ex.region('vu_lip', x, y + lip_y, w, h - lip_y, gear2.vu(x, y, w, h, 0, label, parts='lip'))
+        nd = gear2.vu_needle(x, y, w, h)
+        needle = {'cx': num(nd['cx'] - x), 'cy': num(nd['cy'] - y), 'length': num(nd['length']),
+                  'from_deg': nd['from_deg'], 'to_deg': nd['to_deg'], 'red_from_deg': nd['red_from_deg'],
+                  'width': 1.1, 'color': '#14110c', 'clip': [0, 0, w, h]}
+        ex.objects[name] = {'image': name, 'x': x, 'y': y, 'needle': needle,
+                            'overlays': [{'image': 'vu_lip', 'x': 0, 'y': lip_y}]}
+
+
+# ---------- floor ----------
+
+def pedal(ex, name, draw, rx, hits=()):
+    """A pedal as placed in the window: body at its place, its drop shadow as a layer of its own."""
+    X, Y, W, H = window3.pedal_rects(FLOOR[0])[name]
+    with Capture(ex, origin=(X, Y)) as cap:
+        body = draw(X, Y, W, H)  # at its place: the grain noise is the mockup's
+    ex.region(f'{name}_body', X, Y, W, H, body_without_drop(body))
+    cap.hits.extend(hits)
+    ex.objects[name] = cap.manifest(f'{name}_body', X, Y, shadow=shadow_image(ex, f'{name}_shadow', W, H, rx))
+
+
+def floor(ex):
+    y0, y1 = FLOOR
+    ex.region('floor', 0, y0, WIN_W, y1 - y0, window3.rails(WIN_W, y0, y1))
+    ex.objects['floor'] = {'image': 'floor', 'x': 0, 'y': y0}
+
+    W, H = window3.pedal_rects(y0)['clamp'][2:]
+    plate = [6, 74, W - 12, H - 80]  # compact(): the hinged plate is the switch
+    pedal(ex, 'clamp', lambda x, y, w, h: gear2.compact(x, y, w, h, 'var(--gear-steel)', 'CLAMP',
+                                                       [('THRESH', .35), ('DECAY', .4)], 'var(--gear-ink)'),
+          rx=8, hits=[{'name': 'treadle', 'rect': plate}])
+    pedal(ex, 'ember', lambda x, y, w, h: gear2.stomp(x, y, w, h, 'var(--ember-500)', 'EMBER',
+                                                     [('DRIVE', .12), ('LEVEL', .85), ('TONE', .6)],
+                                                     'var(--gear-ink)', knob_style='cream'), rx=10)
+
+    # The cables: one layer over the scene, as the mockup draws its last cable. Where they pass behind a pedal
+    # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front.
+    behind, front = window3.cables_step3(WIN_W)
+    x, y, w, h = 0, y0, 640, 480
+    shapes = ''.join(silhouette(*window3.pedal_rects(y0)[k], rx) for k, rx in (('clamp', 8), ('ember', 10)))
+    mask = (f'<mask id="behindPedals" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff"/>{shapes}</mask>')
+    ex.region('floor_cables', x, y, w, h, f'{mask}<g mask="url(#behindPedals)">{behind}</g>{front}')
+    ex.objects['floor_cables'] = {'image': 'floor_cables', 'x': x, 'y': y}
+
+
+# ---------- stage ----------
+
+def stage(ex):
+    y0, y1 = STAGE
+    rects = window3.amp_rects(WIN_W, y0)
+    ax, ay, aw, ah = rects['amp_a']
+    cx, cy, cw, ch = rects['cab_a']
+    # The stage is still: the shadows of the head and cab fall on it, and the head's handle stands above the head.
+    body = (f'<rect x="0" y="{y0}" width="{WIN_W}" height="{y1 - y0}" style="fill:var(--bg-000)"/>'
+            + silhouette(cx, cy, cw, ch, 7, '#151413') + silhouette(ax, ay, aw, ah, 7, '#161514')
+            + gear2.handle(ax + aw / 2, ay))
+    ex.region('stage', 0, y0, WIN_W, y1 - y0, body)
+    ex.objects['stage'] = {'image': 'stage', 'x': 0, 'y': y0}
+
+    # The cab, with the head's shadow on its top edge and the stage's fade at the bottom (the rack hides the rest).
+    cab = (body_without_drop(gear2.cab(cx, cy, cw, ch, 'forge', (0.35, 0.45))) + silhouette(ax, ay, aw, ah, 7)
+           + f'<defs>{window3.FADE_DOWN}</defs><rect x="{cx}" y="{y1 - 30}" width="{cw}" height="30" fill="url(#fadeDown)"/>')
+    ex.region('cab_a', cx, cy, cw, ch, cab)
+    ex.objects['cab_a'] = {'image': 'cab_a', 'x': cx, 'y': cy}
+
+    with Capture(ex, origin=(ax, ay)) as cap:
+        amp, jack = gear2.amp_forge(ax, ay, aw, ah, 'A', res_eq=True)
+    assert jack == window3.amp_input(ax, ay, aw, ah)
+    ex.region('forge_a', ax, ay, aw, ah, body_without_drop(amp))
+    # The tube glow shines through the plate, behind the badge, the tag and the panel: masked by them.
+    assert len(cap.glows) == 1
+    gh = 112
+    mask = (f'<mask id="glowMask" maskUnits="userSpaceOnUse" x="{ax}" y="{ay}" width="{aw}" height="{gh}">'
+            f'<rect x="{ax}" y="{ay}" width="{aw}" height="{gh}" fill="#fff"/>{gear2.forge_glow_mask(ax, ay, aw, ah, "A")}</mask>')
+    ex.region('forge_glow', ax, ay, aw, gh, f'{mask}<g mask="url(#glowMask)">{_TUBE_GLOW(*cap.glows[0], True)}</g>')
+    cap.lamps.append({'name': 'tube_glow', 'on': 'forge_glow', 'off': None, 'cx': aw // 2, 'cy': gh // 2})
+    ex.objects['forge_a'] = cap.manifest('forge_a', ax, ay)
+
+
+def rack(ex):
+    y0, y1 = RACK
+    ex.region('rack', 0, y0, WIN_W, y1 - y0, window3.rack_frame(WIN_W, y0, y1))
+    ex.objects['rack'] = {'image': 'rack', 'x': 0, 'y': y0}
+
+
+# ---------- tuner ----------
+
+def tuner_layers(ex):
+    tuner.check_preview_geometry()
+    W, H = tuner.W, tuner.H
+    X, Y = (WIN_W - W) // 2, (WIN_H - H) // 2  # centred on the window
+    ex.image('tuner_face', W, H, tuner.face())
+    lamps = []
+    for side, (cx, cy) in tuner.LAMPS.items():
+        names = []
+        for state in (True, False):
+            body = f'<g transform="translate({-cx} {-cy})">{tuner.lamp(side, state)}</g>'
+            names.append(ex.centred(f'tuner_{side}_{"on" if state else "off"}', 64, 64, body))
+        lamps.append({'name': side, 'on': names[0], 'off': names[1], 'cx': cx, 'cy': cy})
+    gx, gy, gw, gh = tuner.GLARE
+    sx, sy, sw, sh = tuner.STRIP
+    ex.image('tuner_glare', gw, gh, tuner.glare(), view=(gx, gy, gw, gh))
+    ex.image('tuner_strip', sw, sh, tuner.strip(), view=(sx, sy, sw, sh))
+    note = dict(tuner.NOTE, color=resolve(tuner.NOTE['color']), glow=resolve(tuner.NOTE['glow']),
+                octave_color=resolve(tuner.NOTE['octave_color']))
+    ex.objects['tuner'] = {'image': 'tuner_face', 'x': X, 'y': Y, 'shadow': shadow_image(ex, 'tuner_shadow', W, H, 14),
+                           'lamps': lamps, 'needle': tuner.NEEDLE, 'note': note, 'offset': tuner.OFFSET,
+                           'overlays': [{'image': 'tuner_glare', 'x': gx, 'y': gy},
+                                        {'image': 'tuner_strip', 'x': sx, 'y': sy}]}
 
 
 def fonts(out):
@@ -150,7 +382,11 @@ def fonts(out):
 
 def main(out):
     ex = Export(out)
-    pedal_ember(ex)
+    topbar(ex)
+    floor(ex)
+    stage(ex)
+    rack(ex)
+    tuner_layers(ex)
     fonts(out)
     manifest = {'scales': SCALES, 'images': ex.images, 'filmstrips': ex.filmstrips, 'objects': ex.objects}
     with open(os.path.join(out, 'manifest.json'), 'w', encoding='utf-8', newline='\n') as fh:

@@ -73,18 +73,27 @@ fn build(root: &Path, scratch: &Path) -> Result<Tree, String> {
 }
 
 /// Python 3 under whichever name the platform uses (`PYTHON` overrides).
+/// A candidate that runs but fails is not the end: on Windows, `python3` can be
+/// the Microsoft Store stub, which exits with an error instead of running the
+/// script. Every failure is reported if no candidate succeeds.
 fn export(root: &Path, out: &Path) -> Result<(), String> {
     let script = root.join("tools/art/export.py");
     let mut candidates: Vec<String> = std::env::var("PYTHON").into_iter().collect();
     candidates.extend(["python3".to_string(), "python".to_string()]);
+    let mut failures = Vec::new();
     for python in &candidates {
+        let _ = fs::remove_dir_all(out); // nothing left over from a failed attempt
         match Command::new(python).arg(&script).arg(out).status() {
             Ok(status) if status.success() => return Ok(()),
-            Ok(status) => return Err(format!("{python} {} failed: {status}", script.display())),
+            Ok(status) => failures.push(format!("{python} {} failed: {status}", script.display())),
             Err(_) => continue, // not installed under this name
         }
     }
-    Err("python 3 not found (tried $PYTHON, python3, python); `pip install -r tools/art/requirements.txt`".into())
+    if failures.is_empty() {
+        Err("python 3 not found (tried $PYTHON, python3, python); `pip install -r tools/art/requirements.txt`".into())
+    } else {
+        Err(failures.join("\n"))
+    }
 }
 
 fn rasterize(name: &str, svg: &[u8], scale: u32) -> Result<Vec<u8>, String> {

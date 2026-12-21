@@ -45,7 +45,8 @@ def footswitch(cx, cy, r=12):
             f'<circle cx="{cx}" cy="{cy}" r="{f(r*0.5)}" fill="url(#chrome)"/>'
             f'<circle cx="{f(cx-r*0.2)}" cy="{f(cy-r*0.25)}" r="{f(r*0.18)}" fill="#fff" opacity=".8"/></g>')
 
-def minitoggle(cx, cy, up=True):
+def minitoggle(cx, cy, up=True, label=None):
+    """A mini toggle that is a control (`label` names it for the plugin export; the silkscreen is drawn apart)."""
     return toggle(cx, cy, up)
 
 def jack_nut(cx, cy):
@@ -188,36 +189,66 @@ def vfd_text(x, y, text, dot=2.0, gap=0.6, color='var(--aurora-400)', dim=0.07):
     return (f'<g style="fill:{color}" opacity="{dim}">{"".join(unlit)}</g>'
             f'<g style="fill:{color}" filter="url(#vfdGlow)">{"".join(lit)}</g>'), len(text)*cw
 
-def vfd(x, y, w, h, text, dot=2.0):
-    body, tw = vfd_text(0, 0, text, dot)
+def vfd(x, y, w, h, text, dot=2.0, parts='all'):
+    """`parts`: 'frame' = the dark window without dots, 'glare' = the reflection over the dots, 'all' = with `text`."""
     th = 7*(dot+0.6)
-    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="#050807" stroke="#000" stroke-width="1.5"/>'
-            f'<rect x="{x+3}" y="{y+3}" width="{w-6}" height="{h-6}" rx="2" fill="#0a1714"/>'
-            f'<g transform="translate({f(x+12)},{f(y+(h-th)/2)})">{body}</g>'
-            f'<rect x="{x+3}" y="{y+3}" width="{w-6}" height="{f((h-6)*0.4)}" rx="2" fill="#fff" opacity=".05"/>')
+    frame = (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="#050807" stroke="#000" stroke-width="1.5"/>'
+             f'<rect x="{x+3}" y="{y+3}" width="{w-6}" height="{h-6}" rx="2" fill="#0a1714"/>')
+    glare = f'<rect x="{x+3}" y="{y+3}" width="{w-6}" height="{f((h-6)*0.4)}" rx="2" fill="#fff" opacity=".05"/>'
+    if parts == 'frame':
+        return frame
+    if parts == 'glare':
+        return glare
+    body, tw = vfd_text(0, 0, text, dot)
+    return frame + f'<g transform="translate({f(x+12)},{f(y+(h-th)/2)})">{body}</g>' + glare
+
+
+def vfd_layout(x, y, w, h, dot=2.0):
+    """Where vfd(x, y, w, h, text, dot) puts its dots: origin of the first character and the dot pitch."""
+    th = 7*(dot+0.6)
+    return {'rect': [x, y, w, h], 'origin': [x+12, y+(h-th)/2], 'dot': dot, 'gap': 0.6, 'cell_w': 7*(dot+0.6),
+            'color': 'var(--aurora-400)', 'dim': 0.07}
 
 # ---------- VU meter (needle drawn upright, rotated: animatable) ----------
-def vu(x, y, w, h, v, label, cls='vu'):
+def vu(x, y, w, h, v, label, cls='vu', parts='all'):
+    """`parts` splits the meter for the plugin export: 'bezel' = the chrome frame, 'face' = the lit dial with its
+    scale and label, 'lip' = the dark lip over the needle's foot, 'all' = everything with the needle at `v`."""
     cx, cy, r = x+w/2, y+h+6, h*0.98
-    g = [f'<rect x="{x-3}" y="{y-3}" width="{w+6}" height="{h+6}" rx="4" fill="url(#chromeLin)"/>',
-         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2" style="fill:var(--gear-cream)"/>',
-         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2" fill="url(#vuLight)"/>']
+    g = []
+    if parts in ('all', 'bezel'):
+        g.append(f'<rect x="{x-3}" y="{y-3}" width="{w+6}" height="{h+6}" rx="4" fill="url(#chromeLin)"/>')
+    if parts == 'bezel':
+        return ''.join(g)
+    if parts in ('all', 'face'):
+        g += [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2" style="fill:var(--gear-cream)"/>',
+              f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2" fill="url(#vuLight)"/>']
     cid = f'vuc{int(x)}'
     g.append(f'<clipPath id="{cid}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2"/></clipPath><g clip-path="url(#{cid})">')
-    g.append(f'<path d="M{f(pt(cx,cy,r*0.86,-48)[0])} {f(pt(cx,cy,r*0.86,-48)[1])} A{f(r*0.86)} {f(r*0.86)} 0 0 1 {f(pt(cx,cy,r*0.86,48)[0])} {f(pt(cx,cy,r*0.86,48)[1])}" fill="none" stroke="#2a241a" stroke-width=".8"/>')
-    g.append(f'<path d="M{f(pt(cx,cy,r*0.86,26)[0])} {f(pt(cx,cy,r*0.86,26)[1])} A{f(r*0.86)} {f(r*0.86)} 0 0 1 {f(pt(cx,cy,r*0.86,48)[0])} {f(pt(cx,cy,r*0.86,48)[1])}" fill="none" stroke="#b3261e" stroke-width="2.4"/>')
-    for i in range(11):
-        a = -48 + i*96/10; x0,y0 = pt(cx,cy,r*0.86,a); x1,y1 = pt(cx,cy,r*(0.97 if i%5==0 else 0.93),a)
-        g.append(f'<line x1="{f(x0)}" y1="{f(y0)}" x2="{f(x1)}" y2="{f(y1)}" stroke="{"#b3261e" if a > 26 else "#2a241a"}" stroke-width="{1.2 if i%5==0 else .8}"/>')
-    a = -48 + v*96
-    g.append(f'<g class="{cls}" data-cx="{f(cx)}" data-cy="{f(cy)}" transform="rotate({f(a)} {f(cx)} {f(cy)})">'
-             f'<line x1="{f(cx)}" y1="{f(cy)}" x2="{f(cx)}" y2="{f(cy-r*1.02)}" stroke="#14110c" stroke-width="1.1"/></g>')
-    g.append(silk(x+w/2, y+h*0.62, label, 7, '#2a241a', weight=700))
-    sh = h*0.2
-    g.append(f'<path d="M{f(x)} {f(y+h)} L{f(x)} {f(y+h-sh*0.35)} Q{f(cx)} {f(y+h-sh*1.5)} {f(x+w)} {f(y+h-sh*0.35)} L{f(x+w)} {f(y+h)} Z" fill="#17130e"/>')
-    g.append(f'<path d="M{f(x)} {f(y+h-sh*0.35)} Q{f(cx)} {f(y+h-sh*1.5)} {f(x+w)} {f(y+h-sh*0.35)}" fill="none" stroke="#4a4136" stroke-width=".8"/>')
+    if parts in ('all', 'face'):
+        g.append(f'<path d="M{f(pt(cx,cy,r*0.86,-48)[0])} {f(pt(cx,cy,r*0.86,-48)[1])} A{f(r*0.86)} {f(r*0.86)} 0 0 1 {f(pt(cx,cy,r*0.86,48)[0])} {f(pt(cx,cy,r*0.86,48)[1])}" fill="none" stroke="#2a241a" stroke-width=".8"/>')
+        g.append(f'<path d="M{f(pt(cx,cy,r*0.86,26)[0])} {f(pt(cx,cy,r*0.86,26)[1])} A{f(r*0.86)} {f(r*0.86)} 0 0 1 {f(pt(cx,cy,r*0.86,48)[0])} {f(pt(cx,cy,r*0.86,48)[1])}" fill="none" stroke="#b3261e" stroke-width="2.4"/>')
+        for i in range(11):
+            a = -48 + i*96/10; x0,y0 = pt(cx,cy,r*0.86,a); x1,y1 = pt(cx,cy,r*(0.97 if i%5==0 else 0.93),a)
+            g.append(f'<line x1="{f(x0)}" y1="{f(y0)}" x2="{f(x1)}" y2="{f(y1)}" stroke="{"#b3261e" if a > 26 else "#2a241a"}" stroke-width="{1.2 if i%5==0 else .8}"/>')
+    if parts == 'all':
+        a = -48 + v*96
+        g.append(f'<g class="{cls}" data-cx="{f(cx)}" data-cy="{f(cy)}" transform="rotate({f(a)} {f(cx)} {f(cy)})">'
+                 f'<line x1="{f(cx)}" y1="{f(cy)}" x2="{f(cx)}" y2="{f(cy-r*1.02)}" stroke="#14110c" stroke-width="1.1"/></g>')
+    if parts in ('all', 'face'):
+        g.append(silk(x+w/2, y+h*0.62, label, 7, '#2a241a', weight=700))
+    if parts in ('all', 'lip'):
+        sh = h*0.2
+        g.append(f'<path d="M{f(x)} {f(y+h)} L{f(x)} {f(y+h-sh*0.35)} Q{f(cx)} {f(y+h-sh*1.5)} {f(x+w)} {f(y+h-sh*0.35)} L{f(x+w)} {f(y+h)} Z" fill="#17130e"/>')
+        g.append(f'<path d="M{f(x)} {f(y+h-sh*0.35)} Q{f(cx)} {f(y+h-sh*1.5)} {f(x+w)} {f(y+h-sh*0.35)}" fill="none" stroke="#4a4136" stroke-width=".8"/>')
     g.append('</g>')
     return ''.join(g)
+
+
+def vu_needle(x, y, w, h):
+    """Where the needle of vu(x, y, w, h) turns: pivot (cx, cy), length, and its sweep in degrees (0 = up)."""
+    r = h*0.98
+    return {'cx': x+w/2, 'cy': y+h+6, 'length': r*1.02, 'from_deg': -48, 'to_deg': 48, 'red_from_deg': 26}
+
 VU_DEF = '<radialGradient id="vuLight" cx="50%" cy="100%" r="90%"><stop offset="0" stop-color="#ffcf8a" stop-opacity=".35"/><stop offset="1" stop-color="#ffcf8a" stop-opacity="0"/></radialGradient>'
 DEFS = DEFS.replace('</defs>', VU_DEF + '</defs>')
 
@@ -266,33 +297,46 @@ def tube_glow(x, y, w, h, on=True):
     if not on: return ''
     return ''.join(f'<ellipse cx="{f(x+w*k)}" cy="{f(y+h*0.55)}" rx="{f(w*0.05)}" ry="{f(h*0.32)}" style="fill:var(--ember-500)" opacity=".45" filter="url(#tubeGlow)"/>' for k in (0.38, 0.5, 0.62, 0.74))
 
-def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)'):
+def slider_cap(sx, cy):
+    return (f'<rect x="{sx-5}" y="{f(cy-3)}" width="10" height="6" rx="1.5" fill="url(#chromeV)" stroke="#222" stroke-width=".4"/>'
+            f'<line x1="{sx-4}" y1="{f(cy)}" x2="{sx+4}" y2="{f(cy)}" stroke="#111" stroke-width="1"/>')
+
+def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)', parts='all'):
+    """`parts='fixed'` leaves out the caps (the plugin export draws them apart)."""
     g = []
     for i, v in enumerate(vals):
         sx = x + i*13
         g.append(f'<rect x="{sx-1.2}" y="{y}" width="2.4" height="{h}" rx="1.2" fill="#000"/>')
-        cy = y + h - v*h
-        g.append(f'<rect x="{sx-5}" y="{f(cy-3)}" width="10" height="6" rx="1.5" fill="url(#chromeV)" stroke="#222" stroke-width=".4"/>'
-                 f'<line x1="{sx-4}" y1="{f(cy)}" x2="{sx+4}" y2="{f(cy)}" stroke="#111" stroke-width="1"/>')
+        if parts != 'fixed':
+            g.append(slider_cap(sx, y + h - v*h))
     for k in range(5):
         yy = y + k*h/4
         g.append(f'<line x1="{x-9}" y1="{f(yy)}" x2="{x-6}" y2="{f(yy)}" style="stroke:{ink}" stroke-width=".7" opacity=".7"/>')
     return ''.join(g)
 
-def chan_buttons(x, y, active=2, ink='var(--ink-100)'):
+CHAN_COLORS = ['#5ff2c6', '#ffb14a', '#ff5a3d']
+
+def chan_lamp(cx, cy, i, on):
+    """The lamp above channel button i (0, 1, 2): aurora, amber, red."""
+    col = CHAN_COLORS[i]
+    return ((f'<circle cx="{cx}" cy="{cy}" r="5" fill="{col}" opacity=".6" filter="url(#glow)"/>' if on else '')
+            + f'<circle cx="{cx}" cy="{cy}" r="2.4" fill="{col if on else "#2a2420"}"/>')
+
+def chan_buttons(x, y, active=2, ink='var(--ink-100)', parts='all'):
+    """`parts='fixed'` leaves out the lamps (the plugin export draws them apart)."""
     g = []
     for i, lab in enumerate(['I', 'II', 'III']):
         bx = x + i*22
-        on = i == active
         g.append(f'<rect x="{bx-7}" y="{y-6}" width="14" height="12" rx="2" fill="url(#chromeV)" stroke="#222" stroke-width=".5"/>')
-        col = ['#5ff2c6', '#ffb14a', '#ff5a3d'][i]
-        if on: g.append(f'<circle cx="{bx}" cy="{y-16}" r="5" fill="{col}" opacity=".6" filter="url(#glow)"/>')
-        g.append(f'<circle cx="{bx}" cy="{y-16}" r="2.4" fill="{col if on else "#2a2420"}"/>')
+        if parts != 'fixed':
+            g.append(chan_lamp(bx, y-16, i, i == active))
         g.append(silk(bx, y+17, lab, 7, ink))
     return ''.join(g)
 
-def amp_forge(x, y, w, h, tag='A', on=True, hover=None):
-    """American high-gain head: diamond-plate front, chrome badge, black panel, three channels, 5-band graphic EQ."""
+def amp_forge(x, y, w, h, tag='A', on=True, hover=None, res_eq=False):
+    """American high-gain head: diamond-plate front, chrome badge, black panel, three channels, 5-band graphic EQ.
+    `res_eq` adds the step-3 controls (rule R33): a small chrome RES knob between POWER and the channel buttons,
+    and the EQ mini toggle between MASTER and the sliders. Off, the drawing is the design-system mockup."""
     g = [f'<g filter="url(#drop)"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="7" fill="#161514" filter="url(#tolex)"/></g>']
     g.append(handle(x+w/2, y))
     # diamond plate front
@@ -323,9 +367,25 @@ def amp_forge(x, y, w, h, tag='A', on=True, hover=None):
         if hover and hover[0] == i:
             g.append(f'<rect x="{f(kx-22)}" y="{f(ky+20)}" width="44" height="18" rx="3" fill="#050608" stroke="#000"/>' + vfd_text(kx-15, ky+24, '7.2', 1.4, 0.5)[0].replace('<g ', f'<g transform="translate(0,0)" ', 1))
     g.append(eq_sliders(px+pw-96, py+12, [0.7, 0.45, 0.25, 0.5, 0.75], ph-26))
+    if res_eq:
+        g.append(knob(px+66, ky, 9, .5, 'chrome', label='RES', label_color=ink, label_dy=14, label_size=7))
+        g.append(minitoggle(px+409, ky, True, label='EQ')); g.append(silk(px+409, py+13, 'EQ', 6, ink))
     g.append(f'<g>{jack_nut(px+pw-16, ky)}<circle cx="{px+pw-16}" cy="{ky}" r="5" fill="url(#chromeLin)"/><circle cx="{px+pw-16}" cy="{ky}" r="2.3" fill="#050505"/></g>')
     g.append(corners(x, y, w, h))
     return ''.join(g), (px+pw-16, ky)
+
+def forge_glow_mask(x, y, w, h, tag='A'):
+    """Black silhouettes of what amp_forge draws over its tube glow (plate frame, raised badge with its shadow,
+    tag, control panel). The plugin export masks the glow image with them so the glow stays behind.
+    The badge's underline is left out: its gradient stroke has a zero-height box, so no renderer paints it."""
+    fx, fy, fw, fh = x+12, y+12, w-24, h*0.44
+    bx, by = fx+22, fy+fh/2
+    px, py, pw, ph = x+12, y+h*0.44+20, w-24, h*0.56-30
+    badge = text_path('FORGE', bx, by+11, 32, 900, 125, italic=True, anchor='start', spacing=.02, style='fill:#000;stroke:#000;stroke-width:.8')
+    return (f'<rect x="{fx}" y="{fy}" width="{fw}" height="{f(fh)}" rx="2" fill="none" stroke="#000" stroke-width="1.2"/>'
+            f'<g filter="url(#dropsm)">{badge}</g>'
+            f'<rect x="{x+w-50}" y="{f(by-11)}" width="22" height="22" rx="4" fill="#000" stroke="#000"/>'
+            f'<rect x="{px}" y="{f(py)}" width="{pw}" height="{f(ph)}" rx="2" fill="#000"/>')
 
 def amp_sovereign(x, y, w, h, tag='B', on=True):
     """British head: piping, salt-and-pepper grille, cream script logo, brushed gold panel, two inputs, power and standby."""
