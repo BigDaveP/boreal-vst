@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal :** quand l'auteur ouvre Boréal dans Ableton, il voit la vraie fenêtre du design system (barre du haut, pédalier avec CLAMP et EMBER, FORGE et son cabinet) et joue avec : les knobs tournent, les pédales s'allument, les VU bougent comme de vraies aiguilles, l'accordeur s'ouvre par-dessus, et un panneau de réglages calibre l'entrée.
+**Goal :** quand l'auteur ouvre Boréal dans Ableton, il voit la vraie fenêtre du design system (barre du haut, pédalier avec l'accordeur TN-1 en tête puis CLAMP et EMBER, FORGE et son cabinet) et joue avec : les knobs tournent, les pédales s'allument, les VU bougent comme de vraies aiguilles, l'accordeur TN-1 s'ouvre en grand par-dessus, et un panneau de réglages calibre l'entrée.
 
 **Architecture :** les scripts Python de `tools/art/` exportent des calques SVG et un `manifest.json` (positions des contrôles) ; `cargo xtask art` les rastérise avec `resvg` en PNG 1x et 2x et en *filmstrips* de 128 images, dans `crates/boreal-gui/assets/gen/` (fichiers versionnés). La crate `boreal-gui` (egui via `nice-plug-egui`) pose ces images, dessine en direct ce qui bouge (aiguilles, points du VFD, bulles) et parle aux paramètres à travers un trait `Bridge` qu'on remplace par un faux dans les tests. Le fil audio publie les niveaux et la hauteur de l'accordeur dans des atomiques ; rien ne verrouille.
 
@@ -21,6 +21,7 @@
 - VU : ressort amorti **ωn = 16,7 rad/s, ζ = 0,8** ; aiguille de l'accordeur **ωn = 8 rad/s, ζ = 1,0** ; intégration **exacte** (solution analytique sur chaque pas), donc indépendante du nombre d'images par seconde. Échelle −20 à +3 VU, **0 VU = −18 dBFS** par défaut (réglable). « Réduire les animations » du système : les aiguilles sautent à leur valeur.
 - Le VU suit le **RMS** (constante de temps **300 ms**), jamais la crête.
 - Aucun texte que le vrai matériel n'aurait pas ; pas de valeur au repos (design system, principes 1 et 2). Le texte des menus et du panneau de réglages existe en **français et en anglais**, en Archivo (règle R31) ; aucune chaîne affichée n'est écrite en dur hors de `i18n.rs`.
+- Pédales : toutes dessinées avec le **kit commun** de `tools/art/kit.py` (règle R39) : peinture à grain fin et marbrure légère, graine différente par pédale ; chanfreins ; texte en tracés mesurés, sans chevauchement (le script échoue si deux textes se touchent) ; caoutchouc grenu ; boutons à jupe crantée. Aucune pédale n'est dessinée hors du kit.
 - Tout texte des images est **converti en tracés** à l'export ; aucun `<text>` ni `var(` ne reste dans un SVG exporté.
 - Images et polices : licences libres seulement, consignées dans `ASSETS.md` avec leur sha256.
 - Chaque nouveau dessin passe par l'auteur avant d'entrer dans l'interface (spec §6.4) : les changements de façade de cette étape (bouton RES et interrupteur EQ de FORGE) sont montrés à l'auteur avec le plan.
@@ -34,11 +35,14 @@
 | R31 | Interface bilingue français/anglais. La langue se choisit dans l'assistant d'installation Windows (qui l'écrit dans `C:\ProgramData\Boreal\install.toml`) et se change dans les réglages du plugin (`UserSettings::language`, prioritaire). Sans l'un ni l'autre (macOS, installation à la main) : la langue du système si c'est le français, sinon l'anglais. Les noms de paramètres vus par l'hôte restent en anglais. | Demande de l'auteur ; le projet est public. | Rien : les deux langues existent. |
 | R32 | Barre du haut de l'étape 3 : icône, plaque, VFD (« INIT »), diapason, VU IN/OUT, volume, réglages. A/B, ‹ › et looper n'apparaissent qu'avec leur fonction. | Pas de bouton mort. | Rien à défaire. |
 | R33 | FORGE gagne un petit knob chromé **RES** (Resonance) et un mini-interrupteur **EQ** (EQ graphique on/off) sur son panneau ; les six grands knobs montrent le canal choisi. | Ces deux paramètres existent sans place sur la façade. | Redessiner deux éléments. |
-| R34 | Accordeur de l'étape 3 : note, octave, lampes bémol/dièse, aiguille ±50 ¢, écart imprimé. Le choix d'accordage et les points des cordes arrivent à l'étape 4. | Garder l'étape centrée sur la fenêtre et les contrôles. | Ajouter une liste d'accordages. |
+| R34 | Accordeur : la pédale **TN-1** (« True North », CHROMATIC TUNER), toujours **en tête** du pédalier, hors des huit emplacements. Un clic sur sa pédale, le diapason ou `T` l'ouvre en grand ; ouverte, elle coupe la sortie comme une vraie pédale d'accordage. Fonctions : **14 modes** imprimés sur l'échelle (basse ♭3 ♭2 ♭1 ♭0, guitare ♭6 à ♭0, chromatique ♭2 ♭1 ♭0), afficheur **CENT** ou **STREAM**, signe de justesse (trois DEL centrales et les deux flèches), boutons PITCH. *(Remplace l'aiguille ±50 ¢ prévue d'abord.)* | Choix de l'auteur, sur le modèle d'un accordeur de pédalier qu'il utilise. | Revenir à l'aiguille : refaire la tâche 8. |
 | R35 | Les PNG générés sont versionnés ; la CI Linux les régénère et échoue s'ils diffèrent. | Ni Python ni police à installer pour compiler le plugin. | Le dépôt grossit d'environ 15 Mo. |
 | R37 | Installeur Windows **Inno Setup 6** (assistant en français et en anglais, langue choisie au premier écran), construit en CI à chaque push : installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP`, écrit la langue, avec désinstalleur. Les installeurs des versions publiées (tags `v*`) sont **signés par SignPath Foundation** (R38) ; ceux de chaque push restent non signés. | Demande de l'auteur ; Inno Setup est libre et sait faire un assistant bilingue. | Changer d'outil d'installation. |
 | R38 | Signature du code par **SignPath Foundation** (gratuit pour l'open source ; éditeur affiché : « SignPath Foundation »). La CI prépare tout et ne signe que si les secrets existent ; l'auteur fait la demande à SignPath (MFA GitHub, formulaire), approuve chaque signature, et publie d'abord une version non signée (condition de SignPath : projet déjà publié). | Choix de l'auteur : l'avertissement SmartScreen doit disparaître. Le certificat de la fondation a déjà sa réputation. | SignPath peut refuser un projet trop jeune : on garde alors l'installeur non signé et on réessaie plus tard. |
 | R36 | Les réglages globaux (`UserSettings`) passent dans `boreal-gui` (le plugin les réexporte) et gagnent `a4_hz`, `vu_ref_dbfs`, `ui_scale`, `language`. | L'interface les lit et les écrit ; `boreal-gui` ne peut pas dépendre de `boreal-plugin`. | Déplacer un fichier. |
+| R39 | Un seul **kit de pédales** (`tools/art/kit.py`) et des familles de boîtiers tirées des références de l'auteur, sans nom ni logo de marque : *compact à pédale basculante* (TN-1, CLAMP) ; *boîtier à grand pad rectangulaire* (EMBER ; plus tard chorus, phaser, flanger avec pad strié) ; *pédale d'expression* avec panneau (WARP, HOWL) ; *grand boîtier noir* (ANVIL) ; *petit boîtier en fonte à interrupteur chromé* (fuzz, octaver) ; *petit boîtier noir à rangée de DEL* (compresseur, DEL de compression en direct). | L'auteur veut le même standard pour toutes les pédales. | Redessiner une famille. |
+| R40 | Le La de référence est **une seule valeur** (`UserSettings::a4_hz`, 432–446 Hz). Les boutons PITCH de la TN-1 la changent de 1 Hz ; l'afficheur 7 segments montre le dernier chiffre et le VFD de la barre du haut montre la valeur entière (`A4 441HZ`) pendant 1,5 s. | Un afficheur d'un chiffre ne distingue pas 432 de 442 ; le VFD existe déjà. | Rien de plus que le texte du VFD. |
+| R41 | Le mode de la TN-1 (`tuner_mode`, indice 0–13 dans l'ordre imprimé) et l'afficheur (`tuner_meter` : `cent` ou `stream`) sont enregistrés dans `UserSettings` ; valeur inconnue → défaut (chromatique ♭0, cent), comme pour la langue. | Un accordeur garde son mode entre deux sessions. | Deux champs à retirer. |
 
 ## Review Focus
 
@@ -59,7 +63,8 @@ tools/art/
   textpath.py                   texte → tracés (instances d'Archivo par graisse/largeur, cache)
   tokens.py                     remplace var(--x) par la valeur « stage » de design/project/tokens.json
   export.py                     écrit les calques SVG et manifest.json pour le plugin
-  tuner.py                      façade de l'accordeur (calques), reprise de components/Tuner/preview.html
+  kit.py                        kit de pédales commun (fonte, chanfreins, caoutchouc, boutons, DEL, interrupteurs) — R39
+  tn1.py                        accordeur TN-1 (calques du pédalier et de la vue en grand) — R34
 xtask/src/main.rs               sous-commande `art`, sinon nice_plug_xtask::main()
 xtask/src/art.rs                rastérisation resvg 1x/2x, filmstrips, contrôles
 crates/boreal-gui/
@@ -343,30 +348,81 @@ pub struct Shared {
 
 - [ ] **Step 5 : Commit** `git commit -m "GUI: IN/OUT VU meters with spring ballistics and reduced motion"`
 
-### Task 8 : L'accordeur
+### Task 12 : Kit de pédales, TN-1, CLAMP et EMBER (images) — *exécutée après la tâche 7, avant la tâche 8*
 
 **Files :**
-- Create : `crates/boreal-gui/src/views/tuner.rs`, `crates/boreal-gui/tests/tuner.rs`
-- Modify : `crates/boreal-gui/src/views/topbar.rs`, `crates/boreal-gui/src/app.rs`
+- Create : `tools/art/kit.py`, `tools/art/tn1.py`, `tools/art/tests/test_kit.py`
+- Modify : `tools/art/gear2.py`, `tools/art/window3.py`, `tools/art/export.py`, `tools/art/README.md`, `crates/boreal-gui/assets/gen/**` (régénérés), `crates/boreal-gui/src/views/{mod,floor}.rs`, `crates/boreal-gui/tests/scene.rs`, `crates/boreal-gui/tests/snapshots/*.png` (régénérées)
+- Delete : `tools/art/tuner.py` et l'objet `tuner` du manifest (l'aiguille de R34 n'existe plus)
+
+**Référence :** les maquettes validées par l'auteur et leur code sont dans l'espace de travail SDD de ce plan, dossier `ref-kit/` (`kit.py`, `pedal.py`, `kit.png`, `floor.png`, `zoom.png`). Les dessins doivent leur être fidèles ; le code y est un prototype à porter dans les conventions de `tools/art` (couleurs par `tokens.value()` quand le jeton existe, texte par `textpath`, export par calques).
 
 **Interfaces :**
-- Consumes : `nearest_note` (tâche 3), `Needle::tuner()` (tâche 5), `shared.tuner_open`, `shared.tuner_hz`, `UserSettings::a4_hz`.
-- Produces : `pub struct TunerDisplay { name: &'static str, octave: i32, cents: f32, flat: bool, sharp: bool, in_tune: bool }` ; `pub struct TunerHold` avec `update(&mut self, hz: f32, a4: f32, now_s: f64) -> Option<TunerDisplay>` : garde la dernière note **1,0 s** après la fin du signal, puis `None`. Juste = |écart| ≤ 2 ¢ (lampes éteintes, note en `tune-ok`) ; sinon lampe bémol si écart < 0, dièse si > 0.
+- Consumes : pipeline et manifest (tâches 1–2) ; `views::param` et les widgets (tâches 5–6), qui lisent positions et zones dans le manifest.
+- Produces :
+  - `kit.py` : `finish(id, seed, …)` (grain fin + marbrure, graine par pédale), `compact_shell`, `rubber_pad`, `plate_box` (boîtier à grand pad), `knob(cx, cy, r, v, style)`, `led`, `footswitch`, `jacks`, et `check_text_gaps(items, min_gap=4)` qui lève une erreur si deux textes posés sont à moins de 4 unités.
+  - Pédalier : `pedal_rects` met `tn1` en premier ; tailles au 1x : `tn1` 100 × 177, `clamp` 100 × 177, `ember` 100 × 177 ; mêmes écarts entre pédales qu'avant, câbles recalculés.
+  - Manifest : objets `tn1` (pédalier : corps, zone de la pédale, DEL CHECK on), `tn1_big` (vue en grand, **440 × 778** logiques au 1x : corps éteint ; sprites allumés pour les 21 DEL par couleur, les deux flèches, la DEL CHECK, le point dièse et les 7 segments, avec leur halo ; positions des 21 DEL dans l'ordre −10…+10 ; position de chaque mode sur l'échelle, mêmes décalages que `MODES` du prototype ; zones des boutons `stream_cent`, `mode`, `pitch_down`, `pitch_up` et de la pédale). `clamp` et `ember` gardent leurs noms d'objet, leurs étiquettes de contrôles et leurs identifiants ; la plaque à bascule de CLAMP et le grand pad d'EMBER sont les zones de `clamp_on` et `ember_on`. Nouvelles filmstrips `knob_skirt_black_*` et `knob_skirt_cream_*` (128 images).
 
 - [ ] **Step 1 : Tests qui échouent.**
-  - `tuner_display_rejects_invalid` : `hz` = 0, NaN, −5, inf → `None` dès le départ.
-  - `tuner_display_note` : 82,41 Hz, La 440 → E, octave 2, |écart| < 0,5 ¢, juste ; 83,0 Hz → dièse, environ +12 ¢ ; 81,5 Hz → bémol.
-  - `tuner_holds_one_second` : une note à t = 0, puis `hz = 0` : affichée à t = 0,9 s, `None` à t = 1,1 s.
-  - `tuner_opens_and_mutes` : clic sur le diapason → `shared.tuner_open` vrai ; touche `T` → faux ; `Échap` ferme aussi ; clic hors de la façade de l'accordeur ferme.
-  - `snapshot_tuner_open` (feature `snapshots`) : accordeur ouvert sur 83,0 Hz.
+  - `tools/art/tests/test_kit.py` : `test_text_never_overlaps` (chaque pédale du kit passe `check_text_gaps`) ; `test_seeds_differ` (deux pédales n'ont jamais la même graine de fonte) ; `test_tn1_led_order` (21 DEL, x croissant, symétriques autour de x = 220 à 0,01 près).
+  - `crates/boreal-gui/tests/scene.rs` : `manifest_matches_files` couvre `tn1`, `tn1_big` et leurs sprites en 1x et 2x ; `floor_order` : `tn1` est à gauche de `clamp`, lui-même à gauche d'`ember`, sans chevauchement.
+
+- [ ] **Step 2 : Lancer** `python -m pytest tools/art/tests` et `cargo test -p boreal-gui`. Expected : échec.
+
+- [ ] **Step 3 : Implémenter.** Porter le prototype ; `gear2.py` dessine CLAMP (compact acier, THRESH/DECAY, DEL CHECK, `NOISE GATE`, `CL-1`) et EMBER (boîtier à grand pad orange, DRIVE/LEVEL/TONE, `OVERDRIVE`) avec le kit ; les dessins de WARP et des autres familles restent dans `kit.py` pour l'étape 7, sans être exportés. `cargo xtask art` régénère tout.
+
+- [ ] **Step 4 : Captures.** Régénérer les images de référence des tâches 5 et 6 (`UPDATE_SNAPSHOTS=1 cargo test -p boreal-gui --features snapshots`), les relire, puis relancer sans la variable. Joindre `snapshot_window_at_rest.png` au rapport ; le contrôleur la montre à l'auteur.
+
+- [ ] **Step 5 : Lancer** `cargo xtask art --check`, `cargo test --workspace --release`, `cargo test -p boreal-gui --features snapshots`, `cargo clippy --workspace --all-targets -- -D warnings`. Expected : tout passe.
+
+- [ ] **Step 6 : Commit** `git commit -m "Art: shared pedal kit, TN-1 tuner pedal, CLAMP and EMBER redrawn"`
+
+### Task 8 : L'accordeur TN-1
+
+**Files :**
+- Create : `crates/boreal-gui/src/tuner_logic.rs`, `crates/boreal-gui/src/views/tuner.rs`, `crates/boreal-gui/tests/tuner.rs`
+- Modify : `crates/boreal-gui/src/views/{topbar,floor}.rs`, `crates/boreal-gui/src/app.rs`, `crates/boreal-gui/src/settings.rs`, `crates/boreal-gui/tests/settings.rs`
+
+**Interfaces :**
+- Consumes : `nearest_note` (tâche 3), `Needle::tuner()` (tâche 5), `shared.tuner_open`, `shared.tuner_hz`, `UserSettings::{a4_hz, save_to}`, objets `tn1` et `tn1_big` (tâche 12), `vfd::draw` (tâche 5).
+- Produces :
+  - `pub enum ModeKind { Bass, Guitar, Chromatic }` ; `pub struct TunerMode { pub kind: ModeKind, pub flats: u8 }` ; `TunerMode::ALL: [TunerMode; 14]` dans l'ordre imprimé de gauche à droite (Bass ♭3, ♭2, ♭1, ♭0, Guitar ♭6 … ♭0, Chromatic ♭2, ♭1, ♭0) ; défaut : Chromatic ♭0.
+  - `pub enum Meter { Cent, Stream }` (défaut `Cent`).
+  - `pub struct TunerReading { pub glyph: char, pub sharp: bool, pub cents: f32, pub in_tune: bool }` ; `pub fn read(hz: f32, a4: f32, mode: TunerMode) -> Option<TunerReading>`.
+    - Chromatique ♭k : la note affichée est celle de `hz · 2^(k/12)` (une guitare accordée k demi-tons plus bas s'affiche avec les noms standard) ; `glyph` est la lettre, `sharp` le dièse.
+    - Guitare ♭k : cordes E2 A2 D3 G3 B3 E4 baissées de k demi-tons ; la corde la plus proche en cents donne `glyph` = son numéro (`'6'` … `'1'`) et `cents` = l'écart à cette corde. Basse ♭k : E1 A1 D2 G2 (`'4'` … `'1'`).
+    - Juste = |écart| ≤ 2 ¢.
+  - `pub struct TunerHold` : `update(&mut self, hz, a4, mode, now_s: f64) -> Option<TunerReading>`, garde la dernière lecture **1,0 s**.
+  - `pub struct MeterState` : `update(&mut self, reading: Option<&TunerReading>, meter: Meter, dt: f32)`, `lit(&self) -> &[i8]` (DEL allumées, −10…+10), `arrows(&self) -> (bool, bool)` (flèche « trop bas », flèche « trop haut »).
+    - **Cent** : l'écart passe par `Needle::tuner()` puis s'arrondit à une DEL tous les **5 ¢** (±50 ¢ = ±10), bornée. Juste : DEL −1, 0, +1 et les deux flèches. Sinon une seule DEL, avec la flèche « trop bas » si écart < 0 et « trop haut » si > 0.
+    - **Stream** : une DEL défile vers la gauche (trop bas) ou la droite (trop haut), à **|écart| / 5 DEL par seconde** (20 ¢ → 4 DEL/s), en boucle sur les 21. Juste : arrêt sur −1, 0, +1.
+    - Sans lecture : tout est éteint.
+  - `UserSettings` gagne `tuner_mode: u8` (0–13) et `tuner_meter: Meter`, enregistrés en `tuner_mode = 13` et `tuner_meter = "cent"` ; une valeur hors bornes ou inconnue revient au défaut sans rejeter le fichier (R41).
+
+- [ ] **Step 1 : Tests qui échouent.**
+  - `tuner_display_rejects_invalid` : `hz` = 0, NaN, −5, inf → `None` dès le départ, dans les 14 modes.
+  - `chromatic_reading` : La 440, mode chromatique ♭0 : 82,41 Hz → `E`, pas de dièse, |écart| < 0,5 ¢, juste ; 83,0 Hz → `E`, environ +12 ¢ ; 81,5 Hz → `E`, environ −19 ¢ ; 92,50 Hz → `F` dièse.
+  - `chromatic_flat_modes` : chromatique ♭1, 77,78 Hz (E♭2) → `E`, juste ; chromatique ♭2, 73,42 Hz → `E`, juste.
+  - `guitar_strings` : guitare ♭0 : 110,0 Hz → `5`, juste ; 196,0 Hz → `3` ; 329,63 Hz → `1` ; 85,0 Hz → `6`, environ +54 ¢. Guitare ♭1 : 77,78 Hz → `6`, juste. Guitare ♭6 : 58,27 Hz → `6`, juste.
+  - `bass_strings` : basse ♭0 : 41,20 Hz → `4`, juste ; 98,0 Hz → `1`. Basse ♭3 : 34,65 Hz → `4`, juste.
+  - `meter_cent_leds` : après stabilisation (3 s à 60 images/s) : −14 ¢ → DEL {−3}, flèche « trop bas » seule ; +23 ¢ → {+5}, « trop haut » ; −1,5 ¢ → {−1, 0, +1}, deux flèches ; +80 ¢ → {+10}.
+  - `meter_stream_moves` : −20 ¢ pendant 1 s → la DEL allumée a reculé de 4 positions (±1) ; −40 ¢ → 8 ; juste → arrêtée sur {−1, 0, +1}.
+  - `tuner_holds_one_second` : une note à t = 0, puis `hz = 0` : affichée à t = 0,9 s, `None` à t = 1,1 s ; puis toutes les DEL éteintes.
+  - `mode_button_cycles` : chaque clic sur MODE passe au mode suivant de `ALL` et revient au premier après le quatorzième ; `tuner_mode` est enregistré ; pendant 1,0 s la DEL du mode choisi (position de l'échelle) s'allume seule.
+  - `meter_button_toggles` : clic sur STREAM/CENT → `Stream`, enregistré ; second clic → `Cent`.
+  - `pitch_buttons` : ▲ depuis 440 → 441, enregistré, le VFD affiche `A4 441HZ` puis revient à son texte après 1,5 s, le 7 segments montre `1` pendant ce temps ; ▲ depuis 446 reste 446 ; ▼ depuis 432 reste 432.
+  - `tuner_opens_and_mutes` : clic sur la pédale de la TN-1 du pédalier → `shared.tuner_open` vrai, DEL CHECK du pédalier allumée ; clic sur la pédale de la vue en grand → faux ; diapason et `T` basculent ; `Échap` ferme ; un clic hors de la pédale en grand ferme ; `editor_closed` remet `tuner_open` à faux (la sortie ne reste jamais coupée sans fenêtre).
+  - `settings_tuner_fields` (dans `tests/settings.rs`) : aller-retour de `tuner_mode` et `tuner_meter` ; `tuner_mode = 99` ou `tuner_meter = "x"` → défauts, le reste du fichier est gardé.
+  - `snapshot_tuner_cent` (feature `snapshots`) : ouverte, chromatique ♭0, 81,9 Hz (E, environ −10 ¢) ; `snapshot_tuner_in_tune` : 82,41 Hz ; `snapshot_tuner_guitar` : mode guitare ♭0, 110,6 Hz (`5`, environ +9 ¢).
 
 - [ ] **Step 2 : Lancer** `cargo test -p boreal-gui`. Expected : échec.
 
-- [ ] **Step 3 : Implémenter.** Façade de 640 × 330 centrée sur la fenêtre, par-dessus la scène (la scène reste visible autour, assombrie à 60 %). Note en Archivo Expanded Black, couleur ambre (ou `tune-ok` si juste), octave à côté ; aiguille avec `Needle::tuner()` sur ±50 ¢ ; écart imprimé sous l'aiguille au format `+12 ¢` / `−3 ¢` / `0 ¢` (entier arrondi, signe moins typographique).
+- [ ] **Step 3 : Implémenter.** `tuner_logic.rs` ne dépend pas d'egui. La vue en grand pose `tn1_big` au centre de la fenêtre, par-dessus la scène assombrie à 60 %, et allume les sprites d'après `MeterState`, `TunerReading` et le mode ; le 7 segments affiche `glyph` (lettres A–G et chiffres 0–9 ; table des segments dans `views/tuner.rs`), le point dièse suit `sharp`. La DEL CHECK est allumée tant que l'accordeur est ouvert. « Réduire les animations » : l'écart saute à sa valeur et le stream est remplacé par l'afficheur cent.
 
-- [ ] **Step 4 : Lancer** `cargo test -p boreal-gui --features snapshots`. Expected : tout passe.
+- [ ] **Step 4 : Lancer** `cargo test --workspace --release`, `cargo test -p boreal-gui --features snapshots` et `cargo clippy --workspace --all-targets -- -D warnings`. Expected : tout passe.
 
-- [ ] **Step 5 : Commit** `git commit -m "GUI: tuner overlay with note, lamps, needle and hold"`
+- [ ] **Step 5 : Commit** `git commit -m "GUI: TN-1 tuner pedal with modes, cent and stream meters, pitch and hold"`
 
 ### Task 9 : Le panneau de réglages (calibration, La, VU, taille)
 
@@ -378,7 +434,7 @@ pub struct Shared {
 - Consumes : `Shared` (champs `cal_*`), `UserSettings::save_to` (tâche 4), styles `Button` et `Toggle` du design system.
 - Produces : un panneau ouvert par l'icône réglages, avec quatre lignes :
   1. **Calibration** : valeur actuelle (`−12,0 dBFS`) ; bouton « Mesurer 5 s » → barre de progression (`cal_progress`) → « Joue fort pendant 5 secondes » pendant la mesure → à la fin, la suggestion et les boutons « Appliquer » (primaire) et « Annuler », ou « Aucun signal clair » si `cal_suggest` vaut NaN.
-  2. **La de référence** : 432 à 446 Hz, pas de 1.
+  2. **La de référence** : 432 à 446 Hz, pas de 1 (la même valeur que les boutons PITCH de la TN-1, R40).
   3. **0 VU** : −24 à −6 dBFS, pas de 1.
   4. **Taille de la fenêtre** : segmenté 75 % / 100 % / 125 % / 150 %.
   5. **Langue** : segmenté Français / English ; le changement s'applique à l'image suivante.
