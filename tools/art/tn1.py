@@ -12,7 +12,8 @@ offset from the centre LED), the 14 tuning modes in the order they are printed.
 Two outputs on the right flank, as on the real pedal (rule R42): OUTPUT (muted
 while tuning) above BYPASS (always heard), at heights JACK_Y. Each has a click
 zone (`jack_output`, `jack_bypass`) and a lamp (`plug_output`, `plug_bypass`)
-whose lit sprite is the board's plug in that jack, drawn at the face's scale; the
+whose lit sprite is the board's plug in that jack, drawn at the face's scale, with
+its cable falling out of the window's bottom (WINDOW_BOTTOM); the
 bare jack nuts are part of the body, out of the box (OUTSIDE_W units wide).
 """
 import math
@@ -58,6 +59,7 @@ SCREWS = ((44, 42, 20), (396, 42, -35), (44, 240, 65), (396, 240, 5))
 JACK_Y = {'output': 303, 'bypass': 425}
 PLUG_SCALE = W / 100
 OUTSIDE_W = 28
+WINDOW_BOTTOM = H + (870 - H) // 2   # the bottom of the window, with the face centred in it
 
 
 def polar(r, deg):
@@ -150,9 +152,21 @@ def mode_scale(f):
         f.add(svg)
 
 
-def output_jack(name, on):
-    """The bare nut of output jack `name` ('output' or 'bypass'), with the plug in it when `on`."""
-    plug = gear2.plug(0, 0, 'r')[0] if on else ''
+def cable_end(name):
+    """Where the cable from output jack `name` ends, out of the window: the board's units, from the jack."""
+    return 42, (WINDOW_BOTTOM + 60 - JACK_Y[name]) / PLUG_SCALE
+
+
+def output_jack(name, on, cable=False):
+    """The bare nut of output jack `name` ('output' or 'bypass'), with the plug in it when `on`. `cable`: and
+    the board's cable from it, which hangs straight down from the plug, then drifts right."""
+    plug = ''
+    if on:
+        plug, (x, y) = gear2.plug(0, 0, 'r')
+        if cable:
+            ex, ey = cable_end(name)
+            fall = ey - y
+            plug = gear2.cable(f'M{x} {y} C {x} {y + fall * .5:.2f}, {x + 5} {y + fall * .72:.2f}, {ex} {ey:.2f}') + plug
     return f'<g transform="translate({W} {JACK_Y[name]}) scale({PLUG_SCALE:g})">{gear2.jack_nut(3, 0)}{plug}</g>'
 
 
@@ -225,11 +239,12 @@ def face(state=None, parts='all', outside=False):
     if outside:
         f.add(kit.jacks(W, JACK_Y['output'] - 13, sides='l'))
     # the two outputs: the bare nuts (body) and the plug in the chosen one (lamps; the sprite holds the plug's
-    # drop shadow)
+    # drop shadow and its cable, down to the window's bottom). On the board, window3 draws the cable.
     chosen = st.get('output', 'output')
     for name, y in JACK_Y.items():
-        f.lamp(f'plug_{name}', W + 46, y + 30, 100, lambda on, n=name: output_jack(n, on), chosen == name,
-               body_off=True)
+        top, bottom = y - 70, WINDOW_BOTTOM + 6
+        f.lamp(f'plug_{name}', W + 80, (top + bottom) / 2, (134, (bottom - top) / 2),
+               lambda on, n=name: output_jack(n, on, cable=outside or parts == 'fixed'), chosen == name, body_off=True)
         f.hit(f'jack_{name}', W, y - 50, 100, 110)
     # silkscreen
     f.text('→ INPUT', 26, 316, 19, 800, 112, anchor='start', fill=silk)

@@ -109,6 +109,12 @@ fn tn1_in_the_manifest() {
     ] {
         assert!(names.contains(&name), "tn1_big: {name}");
     }
+    // The plugs' cables run out of the window's bottom.
+    for lamp in big.lamps.iter().filter(|l| l.name.starts_with("plug_")) {
+        let sprite = manifest.images[&lamp.on];
+        let bottom = big.origin().y + lamp.cy + sprite.h as f32 / 2.0;
+        assert!(bottom >= 870.0, "{}: {bottom}", lamp.name);
+    }
     let xs: Vec<f32> = big
         .lamps
         .iter()

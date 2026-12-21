@@ -12,9 +12,9 @@ pub mod tuner;
 use crate::assets::{Assets, Object};
 use crate::bridge::Bridge;
 use crate::shared::Shared;
-use crate::tuner_logic::TunerOutput;
+use crate::tuner_logic::{Press, TunerOutput};
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
-use egui::{CursorIcon, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use egui::{CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
 /// Every object of the scene, in painting order. The TN-1 is on the floor,
 /// at the head of the board; its big view ([`VIEWS`]) is not part of the
@@ -178,16 +178,27 @@ impl Placed<'_> {
         Id::unique((self.name, kind, name))
     }
 
-    /// The primary button is held down in the click zone `name` (pressed
-    /// there) this frame.
-    pub fn held(&self, name: &str) -> bool {
-        self.hit(name).is_some_and(|rect| {
-            self.scene
-                .ui
-                .interact(rect, self.id("zone", name), Sense::click_and_drag())
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .is_pointer_button_down_on()
-        })
+    /// The primary button's press on the click zone `name` this frame.
+    pub fn press(&self, name: &str) -> Press {
+        let Some(rect) = self.hit(name) else {
+            return Press::default();
+        };
+        let ui = self.scene.ui;
+        let r = ui
+            .interact(rect, self.id("zone", name), Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let (down, released) = ui.input(|i| {
+            (
+                i.pointer.button_down(PointerButton::Primary),
+                i.pointer.button_released(PointerButton::Primary),
+            )
+        });
+        Press {
+            down: down && r.is_pointer_button_down_on(),
+            over: r.contains_pointer(),
+            released_over: released && r.contains_pointer(),
+            clicked: r.clicked(),
+        }
     }
 
     /// A click (primary button) in the click zone `name` this frame.

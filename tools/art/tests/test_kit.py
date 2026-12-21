@@ -105,6 +105,15 @@ def test_tn1_has_two_output_jacks():
     assert jy['output'] < jy['bypass']
     for name, rect in (('output', out), ('bypass', byp)):
         assert rect[1] < jy[name] < rect[1] + rect[3], name
+    assert out[2:] == byp[2:] == [100, 110], 'the zones hold the jack and its plug, not the cable'
+    # a cable leaves the plug and runs out of the window, inside its sprite; the bare jack has none
+    for name in ('output', 'bypass'):
+        lamp = lamps[f'plug_{name}']
+        assert 'cableShadow' in lamp['draw'](True) and 'cableShadow' not in lamp['draw'](False)
+        assert lamp['cy'] + lamp['reach'][1] >= tn1.WINDOW_BOTTOM, name
+        assert jy[name] + tn1.PLUG_SCALE * tn1.cable_end(name)[1] > lamp['cy'] + lamp['reach'][1], name
+    # on the board the cables are window3's
+    assert 'cableShadow' not in tn1.face().svg
     labels = dict(face.silk.items)
     o, b = _span(labels['OUTPUT →']), _span(labels['BYPASS →'])
     assert o[3] < b[1], 'OUTPUT is printed above BYPASS'

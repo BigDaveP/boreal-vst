@@ -6,7 +6,7 @@
 //! tuner is open (rule R40).
 
 use super::Scene;
-use crate::tuner_logic::{Lights, TunerOutput};
+use crate::tuner_logic::{Lights, Press, TunerOutput};
 use egui::{Color32, Id, Mesh, Painter, Rect, Sense, Shape, pos2, vec2};
 
 /// The big view's object in the manifest.
@@ -23,7 +23,7 @@ const BRIGHT_HALO_TINT: Color32 = Color32::from_rgba_premultiplied(110, 110, 110
 const BRIGHT_UNLIT_TINT: Color32 = Color32::from_rgba_premultiplied(36, 36, 36, 36);
 
 /// What a click on the open tuner asks for. STREAM / CENT is not a click:
-/// it acts on release or after a long press ([`Shown::meter_held`]).
+/// it acts on release or after a long press ([`Shown::meter`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
     Mode,
@@ -59,8 +59,8 @@ pub struct Look<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shown {
     pub click: Option<Click>,
-    /// STREAM / CENT is held down.
-    pub meter_held: bool,
+    /// The press on STREAM / CENT.
+    pub meter: Press,
 }
 
 /// The 7-segment display's segments for `glyph`: bit 0 is segment `a`
@@ -125,7 +125,7 @@ fn lit(name: &str, lights: &Lights, segs: u8, output: TunerOutput) -> bool {
 
 /// The open tuner, painted over the scene with `scene.ui` on a layer above
 /// it, so that nothing below takes a click. Returns the click of this
-/// frame, if any, and whether STREAM / CENT is held.
+/// frame, if any, and the press on STREAM / CENT.
 pub fn show(scene: &Scene, look: &Look) -> Shown {
     let window = scene.painter.clip_rect();
     let big = scene.object(OBJECT);
@@ -151,7 +151,7 @@ pub fn show(scene: &Scene, look: &Look) -> Shown {
             click = Some(what);
         }
     }
-    let meter_held = big.held("stream_cent");
+    let meter = big.press("stream_cent");
 
     let bar = scene.object("topbar");
     let display = bar.object.vfd.as_ref().map(|vfd| {
@@ -182,7 +182,7 @@ pub fn show(scene: &Scene, look: &Look) -> Shown {
         }
     }
     big.lamps(on);
-    Shown { click, meter_held }
+    Shown { click, meter }
 }
 
 /// [`SHADE`] over `window`, except over `hole`: four quads around it, in

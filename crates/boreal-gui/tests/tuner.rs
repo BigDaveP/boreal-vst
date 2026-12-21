@@ -10,7 +10,7 @@ use boreal_gui::tuner_logic::{
 };
 use boreal_gui::views::tuner::{SHADE, segments};
 use boreal_gui::{BorealApp, BorealUi, Shared};
-use egui::{Color32, Key, Pos2, Shape, pos2, vec2};
+use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
 use egui_kittest::Harness;
 use nice_plug_core::params::Params;
 use nice_plug_core::params::internals::ParamPtr;
@@ -359,7 +359,7 @@ fn sweeps(seen: &[Vec<i8>]) -> Vec<(usize, Vec<i8>)> {
 /// display; the next sweep needs the note to leave the in-tune zone or to
 /// go.
 #[test]
-fn accu_pitch_sweeps_once() {
+fn in_tune_sweeps_once() {
     let mut s = MeterState::default();
     let tune = off_by(0.5);
     let mut seen = Vec::new();
@@ -428,9 +428,56 @@ fn accu_pitch_sweeps_once() {
     assert_eq!(sweeps(&seen).len(), 1);
 }
 
+/// Straight from one in-tune note to another, with no gap between them:
+/// each sweeps, half a second after it came.
+#[test]
+fn in_tune_sweeps_for_each_note() {
+    let note = |glyph, sharp| TunerReading {
+        glyph,
+        sharp,
+        ..off_by(0.5)
+    };
+    let swept = |s: &mut MeterState, r: TunerReading, frames: usize| {
+        let seen: Vec<_> = (0..frames)
+            .map(|_| {
+                s.update(Some(&r), Meter::Cent, DT);
+                s.lit().to_vec()
+            })
+            .collect();
+        sweeps(&seen)
+    };
+    let mut s = MeterState::default();
+    // Another letter or string, then the same letter with its sharp.
+    for (glyph, sharp) in [('E', false), ('A', false), ('A', true), ('6', false)] {
+        let found = swept(&mut s, note(glyph, sharp), 90);
+        assert_eq!(found.len(), 1, "{glyph} {sharp}: {found:?}");
+        assert!((29..=30).contains(&found[0].0), "{found:?}");
+    }
+
+    // The half second is each note's own: 0.4 s on E do not count for A.
+    let mut s = MeterState::default();
+    assert!(swept(&mut s, note('E', false), 24).is_empty());
+    assert!(swept(&mut s, note('A', false), 24).is_empty());
+    // A note that comes during a sweep stops it.
+    assert_eq!(swept(&mut s, note('A', false), 15).len(), 1);
+    assert!(swept(&mut s, note('D', false), 24).is_empty());
+
+    // On the pedal: E2, then A2 at once.
+    let settings = UserSettings::default();
+    let mut panel = TunerPanel::default();
+    let seen: Vec<_> = (0..180)
+        .map(|i| {
+            let hz = if i < 90 { 82.41 } else { 110.0 };
+            let now = f64::from(i) / 60.0;
+            panel.frame(hz, &settings, 0, now, DT, false).leds.clone()
+        })
+        .collect();
+    assert_eq!(sweeps(&seen).len(), 2);
+}
+
 /// Reduced motion: no sweep, on the meter or the pedal.
 #[test]
-fn accu_pitch_skipped_when_reduced() {
+fn in_tune_sweep_skipped_when_reduced() {
     let mut s = MeterState::default();
     for _ in 0..120 {
         s.jump(Some(&off_by(0.5)));
@@ -586,6 +633,22 @@ impl Rig {
         self.h.drop_at(at);
         self.h.step();
         self.frames(2);
+    }
+
+    /// The pointer moves to `pos`, in the next frame's input. The
+    /// harness's own events take a frame each; these share it.
+    fn move_to(&mut self, pos: Pos2) {
+        self.h.input_mut().events.push(Event::PointerMoved(pos));
+    }
+
+    /// A button goes down or up at `pos`, in the next frame's input.
+    fn button(&mut self, pos: Pos2, button: PointerButton, pressed: bool) {
+        self.h.input_mut().events.push(Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
     }
 
     fn key(&mut self, key: Key) {
@@ -759,6 +822,97 @@ fn meter_button_toggles() {
     r.click(hit_at("tn1_big", "stream_cent"));
     assert_eq!(r.h.state().settings().tuner_meter, Meter::Cent);
     assert_eq!(r.saved().tuner_meter, Meter::Cent);
+}
+
+/// A press and its release in one frame (a fast click, or a slow frame).
+#[test]
+fn meter_button_takes_a_click_within_one_frame() {
+    let mut r = rig("meter_fast");
+    r.shared.tuner_open.store(true, Ordering::Relaxed);
+    r.frames(2);
+    let at = hit_at("tn1_big", "stream_cent");
+    r.move_to(at);
+    r.h.step();
+    for want in [Meter::Stream, Meter::Cent] {
+        r.button(at, PointerButton::Primary, true);
+        r.button(at, PointerButton::Primary, false);
+        r.h.step();
+        r.frames(3);
+        assert_eq!(r.h.state().settings().tuner_meter, want);
+        assert_eq!(r.saved().tuner_meter, want);
+    }
+    assert!(!r.h.state().tuner_bright());
+}
+
+/// Only the primary button acts, as on the other buttons.
+#[test]
+fn meter_button_ignores_the_other_buttons() {
+    let mut r = rig("meter_right");
+    r.shared.tuner_open.store(true, Ordering::Relaxed);
+    r.frames(2);
+    let at = hit_at("tn1_big", "stream_cent");
+    r.move_to(at);
+    r.h.step();
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for held in [0, 1, 130] {
+            r.button(at, button, true);
+            r.frames(held);
+            r.button(at, button, false);
+            r.h.step();
+            r.frames(2);
+            assert_eq!(
+                r.h.state().settings().tuner_meter,
+                Meter::Cent,
+                "{button:?} {held}"
+            );
+            assert!(!r.h.state().tuner_bright(), "{button:?} {held}");
+        }
+    }
+}
+
+/// A press that leaves the button is given up: neither the display nor the
+/// brightness, even if it comes back.
+#[test]
+fn meter_button_gives_up_a_press_dragged_off() {
+    let mut r = rig("meter_off");
+    r.shared.tuner_open.store(true, Ordering::Relaxed);
+    r.frames(2);
+    let at = hit_at("tn1_big", "stream_cent");
+    let off = at + vec2(0.0, 120.0);
+    for (back, wait) in [(false, 3), (false, 130), (true, 3), (true, 130)] {
+        r.move_to(at);
+        r.h.step();
+        r.button(at, PointerButton::Primary, true);
+        r.frames(3);
+        r.move_to(off);
+        r.frames(3);
+        let end = if back { at } else { off };
+        r.move_to(end);
+        r.frames(wait);
+        r.button(end, PointerButton::Primary, false);
+        r.h.step();
+        r.frames(2);
+        assert_eq!(
+            r.h.state().settings().tuner_meter,
+            Meter::Cent,
+            "{back} {wait}"
+        );
+        assert!(!r.h.state().tuner_bright(), "{back} {wait}");
+        assert!(r.open());
+    }
+    // Moved off and released within one frame.
+    r.move_to(at);
+    r.h.step();
+    r.button(at, PointerButton::Primary, true);
+    r.frames(3);
+    r.move_to(off);
+    r.button(off, PointerButton::Primary, false);
+    r.h.step();
+    r.frames(2);
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Cent);
+    // The next click acts.
+    r.click(at);
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Stream);
 }
 
 #[test]
@@ -1223,9 +1377,9 @@ fn snapshot_tuner_bypass() {
 /// centre.
 #[cfg(feature = "snapshots")]
 #[test]
-fn snapshot_tuner_accu_pitch() {
+fn snapshot_tuner_in_tune_sweep() {
     snapshot_after(
-        "snapshot_tuner_accu_pitch",
+        "snapshot_tuner_in_tune_sweep",
         82.41,
         UserSettings::default(),
         42,

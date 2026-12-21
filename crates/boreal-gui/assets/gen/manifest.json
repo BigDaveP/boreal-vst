@@ -233,12 +233,12 @@
       "w": 38
     },
     "tn1_big_plug_bypass_on": {
-      "h": 202,
-      "w": 202
+      "h": 478,
+      "w": 270
     },
     "tn1_big_plug_output_on": {
-      "h": 202,
-      "w": 202
+      "h": 600,
+      "w": 270
     },
     "tn1_big_seg_a_on": {
       "h": 44,
@@ -961,15 +961,15 @@
           "on": "tn1_big_sharp_on"
         },
         {
-          "cx": 486,
-          "cy": 333,
+          "cx": 520,
+          "cy": 532,
           "name": "plug_output",
           "off": null,
           "on": "tn1_big_plug_output_on"
         },
         {
-          "cx": 486,
-          "cy": 455,
+          "cx": 520,
+          "cy": 592,
           "name": "plug_bypass",
           "off": null,
           "on": "tn1_big_plug_bypass_on"

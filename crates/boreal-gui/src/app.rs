@@ -9,7 +9,7 @@ use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::{UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
-use crate::tuner_logic::{Lights, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
+use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
@@ -349,10 +349,10 @@ impl BorealUi {
         }
     }
 
-    /// The STREAM / CENT button, `held` or not this frame: a short press
+    /// The STREAM / CENT button's `press` this frame: a short one
     /// switches the display on release (saved); a long one the brightness.
-    fn meter_button(&mut self, held: bool, now: f64) {
-        if self.tuner.meter_button(held, now) {
+    fn meter_button(&mut self, press: Press, now: f64) {
+        if self.tuner.meter_button(press, now) {
             self.settings.tuner_meter = self.settings.tuner_meter.toggled();
             self.save_settings(None);
         }
@@ -532,7 +532,7 @@ impl BorealUi {
                     .inner
             });
             let shown = shown.unwrap_or_default();
-            self.meter_button(shown.meter_held, now);
+            self.meter_button(shown.meter, now);
             if let Some(click) = shown.click {
                 self.tuner_click(click, now);
             }

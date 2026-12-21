@@ -146,7 +146,8 @@ class Face:
 
     def lamp(self, name, cx, cy, reach, draw, on, body_off=False):
         """A lamp the plugin lights. `body_off`: the unlit lamp is part of the body (only the lit
-        sprite is exported); otherwise the whole lamp is a sprite, lit and unlit."""
+        sprite is exported); otherwise the whole lamp is a sprite, lit and unlit. `reach`: how far the
+        sprite goes from its centre, or (across, down)."""
         self.lamps.append(dict(name=name, cx=cx, cy=cy, reach=reach, draw=draw, body_off=body_off))
         if self.parts == 'all':
             self.add(draw(on))

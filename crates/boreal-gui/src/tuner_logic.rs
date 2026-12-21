@@ -299,7 +299,7 @@ enum InTune {
     /// Sweeping, for this long, seconds.
     Sweep(f32),
     /// Swept for this note (or reduced motion): nothing more until it
-    /// leaves the in-tune zone or goes.
+    /// leaves the in-tune zone, goes or gives way to another.
     Done,
 }
 
@@ -311,6 +311,8 @@ pub struct MeterState {
     /// The stream's LED, −10.5 … 10.5 before rounding.
     stream: f32,
     sweep: InTune,
+    /// The note shown: its glyph and sharp dot.
+    note: Option<(char, bool)>,
     lit: [i8; 3],
     n_lit: usize,
     arrows: (bool, bool),
@@ -322,6 +324,7 @@ impl Default for MeterState {
             needle: Needle::tuner(),
             stream: 0.0,
             sweep: InTune::Waiting,
+            note: None,
             lit: [0; 3],
             n_lit: 0,
             arrows: (false, false),
@@ -339,7 +342,8 @@ fn sweep_leds(elapsed: f32) -> [i8; 2] {
 
 impl MeterState {
     /// One frame of `dt` seconds showing `reading` on `meter`. A note in
-    /// tune for [`SWEEP_STEADY_S`] without a break sweeps once.
+    /// tune for [`SWEEP_STEADY_S`] without a break sweeps once; another
+    /// note starts again.
     pub fn update(&mut self, reading: Option<&TunerReading>, meter: Meter, dt: f32) {
         self.show(reading, meter, dt, false);
     }
@@ -391,10 +395,16 @@ impl MeterState {
             self.needle.jump(0.0);
             self.stream = 0.0;
             self.sweep = InTune::Waiting;
+            self.note = None;
             self.light(&[]);
             self.arrows = (false, false);
             return;
         };
+        let note = Some((r.glyph, r.sharp));
+        if self.note != note {
+            self.note = note;
+            self.sweep = InTune::Waiting;
+        }
         let cents = r.cents.clamp(-SCALE_CENTS, SCALE_CENTS);
         if jump {
             self.needle.jump(cents);
@@ -457,6 +467,21 @@ pub const PITCH_BLINK_S: f64 = 0.25;
 /// STREAM / CENT held this long switches the brightness, seconds.
 pub const BRIGHT_HOLD_S: f64 = 2.0;
 
+/// A button that acts on release or after a long press, this frame. Only
+/// the primary button counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Press {
+    /// Held down since a press on it.
+    pub down: bool,
+    /// The pointer is on it.
+    pub over: bool,
+    /// Released on it this frame, however long the press was.
+    pub released_over: bool,
+    /// Clicked this frame. A press and its release within one frame show
+    /// only here.
+    pub clicked: bool,
+}
+
 /// The big pedal's state between frames: the hold, the meter, what a
 /// button click shows for a moment, the STREAM / CENT press and the
 /// brightness.
@@ -467,8 +492,8 @@ pub struct TunerPanel {
     mode_until: Option<f64>,
     /// When the PITCH display started.
     pitch_at: Option<f64>,
-    /// STREAM / CENT is held: since when, and whether it already switched
-    /// the brightness.
+    /// STREAM / CENT is held: since when, and whether the press is spent
+    /// (it switched the brightness, or left the button).
     meter_press: Option<(f64, bool)>,
     /// High brightness (rule R42). Not saved.
     bright: bool,
@@ -510,26 +535,25 @@ impl TunerPanel {
         self.bright
     }
 
-    /// The STREAM / CENT button at `now`, `held` or not this frame. Held
-    /// [`BRIGHT_HOLD_S`], it switches the brightness at once; released
-    /// sooner, it returns `true`: switch the display. Never both.
-    pub fn meter_button(&mut self, held: bool, now: f64) -> bool {
-        match (held, self.meter_press) {
-            (true, None) => {
-                self.meter_press = Some((now, false));
-                false
-            }
-            (true, Some((at, false))) if now - at >= BRIGHT_HOLD_S => {
-                self.bright = !self.bright;
-                self.meter_press = Some((at, true));
-                false
-            }
-            (true, Some(_)) => false,
-            (false, press) => {
-                self.meter_press = None;
-                press.is_some_and(|(_, switched)| !switched)
-            }
+    /// The STREAM / CENT button at `now`. Held [`BRIGHT_HOLD_S`], it
+    /// switches the brightness at once; released sooner on the button, it
+    /// returns `true`: switch the display. Never both. A press that leaves
+    /// the button is given up.
+    pub fn meter_button(&mut self, press: Press, now: f64) -> bool {
+        let start = match (press.down, self.meter_press) {
+            // Pressed and released since the last frame.
+            (false, None) => return press.clicked,
+            (_, start) => start.unwrap_or((now, false)),
+        };
+        let (at, mut spent) = start;
+        spent |= press.down && !press.over;
+        let released = !press.down && (press.released_over || press.clicked);
+        if !spent && now - at >= BRIGHT_HOLD_S && (press.down || released) {
+            self.bright = !self.bright;
+            spent = true;
         }
+        self.meter_press = press.down.then_some((at, spent));
+        released && !spent
     }
 
     /// The new A4 is shown at `now`.

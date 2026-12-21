@@ -115,12 +115,13 @@ class Export:
     def sprite(self, name, cx, cy, reach, scale, svg):
         """`svg` (face units) around (cx, cy), drawn at `scale` in an image centred on the whole pixel
         nearest to (cx, cy) · scale; the fraction is kept inside the image, so the sprite lands exactly
-        where the face has it. Returns (name, pixel centre x, y)."""
+        where the face has it. `reach`: from the centre, or (across, down). Returns (name, pixel centre
+        x, y)."""
         px, py = cx * scale, cy * scale
         rx, ry = round(px), round(py)
-        cell = 2 * math.ceil(reach * scale + 1)
-        self.centred(name, cell, cell, f'<g transform="translate({px - rx:.3f} {py - ry:.3f}) scale({scale:.6f}) '
-                                       f'translate({-cx:.3f} {-cy:.3f})">{svg}</g>')
+        w, h = (2 * math.ceil(r * scale + 1) for r in (reach if isinstance(reach, tuple) else (reach, reach)))
+        self.centred(name, w, h, f'<g transform="translate({px - rx:.3f} {py - ry:.3f}) scale({scale:.6f}) '
+                                    f'translate({-cx:.3f} {-cy:.3f})">{svg}</g>')
         return name, rx, ry
 
     def on_off(self, base, cell, draw):
