@@ -14,6 +14,9 @@
 //!
 //! The tuner runs only while it is on; turning it on mutes the output with a
 //! 5 ms fade while the analysis goes on.
+//!
+//! Two RMS meters feed the VU needles: the input after calibration, and the
+//! left output after the volume and the tuner mute.
 
 use crate::Mono;
 use crate::amp::{Forge, ForgeSettings};
@@ -21,6 +24,7 @@ use crate::cab::{Cab, CabSettings};
 use crate::calibration::{REFERENCE_PEAK_DBFS, calibration_gain};
 use crate::clamp::{Clamp, ClampSettings};
 use crate::ember::{Ember, EmberSettings};
+use crate::meter::RmsMeter;
 use crate::tuner::{Reading, Tuner};
 use crate::util::{Smoother, db_to_gain};
 
@@ -160,6 +164,8 @@ pub struct Chain {
     volume: Smoother,
     /// 1 when the tuner is off, 0 when it mutes the output.
     mute: Smoother,
+    in_meter: RmsMeter,
+    out_meter: RmsMeter,
     /// Working buffer and the bypasses' dry copy, `max_block` long.
     buf: Vec<f32>,
     dry: Vec<f32>,
@@ -201,6 +207,8 @@ impl Chain {
             cab: Cab::new(),
             volume: Smoother::new(SMOOTH_MS),
             mute: Smoother::new(FADE_MS),
+            in_meter: RmsMeter::new(),
+            out_meter: RmsMeter::new(),
             buf: Vec::new(),
             dry: Vec::new(),
         };
@@ -230,6 +238,8 @@ impl Chain {
         self.ember_bypass
             .prepare(sr, self.ember.latency(), s.ember_on);
         self.tuner = Tuner::new(sr);
+        self.in_meter.prepare(sr);
+        self.out_meter.prepare(sr);
         for (sm, v) in [
             (&mut self.cal, cal_gain(s.cal_dbfs)),
             (&mut self.volume, volume_gain(s.out_db)),
@@ -263,6 +273,8 @@ impl Chain {
     /// Clears the internal state (no allocation); settings jump to their targets.
     pub fn reset(&mut self) {
         self.tuner.reset();
+        self.in_meter.reset();
+        self.out_meter.reset();
         self.clamp.reset();
         self.ember.reset();
         self.forge.reset();
@@ -302,6 +314,7 @@ impl Chain {
             let x = if x.is_finite() { x } else { 0.0 };
             *b = x * self.cal.next();
         }
+        self.in_meter.push(buf);
         if self.settings.tuner_on {
             self.tuner.push(buf);
         }
@@ -315,6 +328,7 @@ impl Chain {
             *l = y;
             *r = y;
         }
+        self.out_meter.push(out_l);
     }
 
     /// Added latency in samples at the `prepare` rate: EMBER's and FORGE's
@@ -327,6 +341,12 @@ impl Chain {
     /// clear pitch.
     pub fn tuner(&self) -> Option<Reading> {
         self.tuner.reading()
+    }
+
+    /// RMS levels, linear: (input after calibration, left output after the
+    /// volume and the tuner mute). 300 ms average; 0 after `reset`.
+    pub fn levels(&self) -> (f32, f32) {
+        (self.in_meter.rms(), self.out_meter.rms())
     }
 }
 

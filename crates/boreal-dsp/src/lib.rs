@@ -6,6 +6,7 @@ pub mod calibration;
 pub mod chain;
 pub mod clamp;
 pub mod ember;
+pub mod meter;
 pub mod oversample;
 pub mod tuner;
 pub mod util;

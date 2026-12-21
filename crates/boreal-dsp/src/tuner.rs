@@ -20,7 +20,21 @@
 //!    3rd harmonic; the reading moves down to `f / m` when that period is as
 //!    clear and the spectrum holds partials of `f / m` that are not partials
 //!    of `f`, clear of the noise floor;
-//! 5. clarity gate (below 0.9 gives no reading) and range gate (25-1500 Hz).
+//! 5. polyphony filter: a single string always sounds its fundamental, even
+//!    when it is 40 dB under the harmonics. A chord does not sound its common
+//!    subharmonic: the notes of an open E major (E2 B2 E3 G#3 B3 E4) are
+//!    nearly harmonics 2, 3, 4, 5, 6 and 8 of E1, so MPM finds the E1 period
+//!    clear, or the octave check moves down to it from E2 on the strength of
+//!    B2 (harmonic 3). The reading is dropped unless the spectrum holds a
+//!    partial at the reading itself: a peak no more than 50 dB under the
+//!    strongest bin, whose own phase-derived frequency is within a quarter
+//!    of a bin of the reading (so that 50 or 60 Hz mains hum cannot stand in
+//!    for it). The test chords (synthetic and recorded) then read nothing.
+//!    Chosen over a share-of-energy rule on the partials at `f` and `2 f`:
+//!    on the test signals the partial at `2 f` of the E1 reading (E2) holds
+//!    up to 9 % of the energy, more than the partials at `f` and `2 f` of
+//!    some single plucked strings (0.1 %), so no threshold separated them;
+//! 6. clarity gate (below 0.9 gives no reading) and range gate (25-1500 Hz).
 //!
 //! `push` never allocates: every buffer and FFT plan is made in `new`.
 
@@ -88,8 +102,13 @@ const NOISE_MARGIN: f32 = 6.0;
 /// Bins this close to a partial of the coarse pitch are left out of the
 /// noise estimate (the Blackman-Harris main lobe spans 4 bins each side).
 const NOISE_CLEARANCE_BINS: f32 = 3.0;
-/// The measured partial must be within this of the strongest spectral bin.
+/// The measured partial must be within this of the strongest spectral bin
+/// (in `refine`, and for the fundamental in the polyphony filter).
 const PARTIAL_MIN: f32 = 0.003_16; // -50 dB
+/// Polyphony filter: largest distance between the fundamental's own
+/// phase-derived frequency and the reading. On the test strings it stays
+/// within 0.11 bin (the weakest fundamentals, 40 dB down, at 31 Hz).
+const FUNDAMENTAL_TOLERANCE_BINS: f32 = 0.25;
 
 /// One pitch measurement.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,18 +128,28 @@ pub struct NoteReading {
     pub cents: f32,
 }
 
-/// Nearest note to `freq_hz` (> 0) with A4 tuned to `a4_hz`.
-pub fn nearest_note(freq_hz: f32, a4_hz: f32) -> NoteReading {
-    let semis = 69.0 + 12.0 * (freq_hz.max(1e-3) as f64 / a4_hz.max(1e-3) as f64).log2();
+/// Nearest note to `freq_hz` with A4 tuned to `a4_hz`, brought into
+/// `A4_RANGE_HZ` (440 Hz if it is not finite). `None` when `freq_hz` is not
+/// a finite, positive frequency.
+pub fn nearest_note(freq_hz: f32, a4_hz: f32) -> Option<NoteReading> {
+    if !freq_hz.is_finite() || freq_hz <= 0.0 {
+        return None;
+    }
+    let a4 = if a4_hz.is_finite() {
+        a4_hz.clamp(A4_RANGE_HZ.0, A4_RANGE_HZ.1)
+    } else {
+        440.0
+    };
+    let semis = 69.0 + 12.0 * (freq_hz as f64 / a4 as f64).log2();
     let midi = semis.round();
     let cents = (100.0 * (semis - midi)) as f32;
     let midi = midi as i32;
-    NoteReading {
+    Some(NoteReading {
         midi,
         name: NOTE_NAMES[midi.rem_euclid(12) as usize],
         octave: midi.div_euclid(12) - 1,
         cents,
-    }
+    })
 }
 
 /// Polyphase FIR decimator (symmetric taps, so the history order is irrelevant).
@@ -395,6 +424,9 @@ impl Tuner {
         self.sigma = self.noise_sigma(self.rate / tau);
         let fine = self.refine(self.rate / tau)?;
         let (fine, clarity) = self.octave_down(fine, tau, clarity)?;
+        if !self.has_fundamental(fine) {
+            return None; // A chord's common subharmonic, not a string.
+        }
         if clarity < MIN_CLARITY || !(MIN_HZ..=MAX_HZ).contains(&fine) {
             return None;
         }
@@ -638,6 +670,34 @@ impl Tuner {
         best
     }
 
+    /// Frequency (Hz) of the partial whose peak is bin `k`, from its phase
+    /// advance between the two frames.
+    fn bin_frequency(&self, k: usize) -> f32 {
+        let advance = self.spec_new[k].arg() - self.spec_old[k].arg();
+        let expected = 2.0 * PI * ((k * PHASE_HOP) % FRAME) as f32 / FRAME as f32;
+        let dev = (advance - expected + PI).rem_euclid(2.0 * PI) - PI;
+        let bins = k as f32 + dev * FRAME as f32 / (2.0 * PI * PHASE_HOP as f32);
+        bins * self.rate / FRAME as f32
+    }
+
+    /// Polyphony filter: whether the spectrum holds the fundamental of a
+    /// reading at `f`. Its peak (the strongest bin within one bin of `f`)
+    /// must be a local maximum no more than 50 dB below the strongest bin,
+    /// whose phase-derived frequency is within a quarter of a bin of `f`.
+    /// The frequency test keeps mains hum (50 or 60 Hz, often 50 dB under the
+    /// notes of a DI) from passing for the missing fundamental of a chord.
+    fn has_fundamental(&self, f: f32) -> bool {
+        let bin_hz = self.rate / FRAME as f32;
+        let k = self.peak_bin(f / bin_hz, 1);
+        let mag = |k: usize| self.spec_new[k].norm();
+        let strongest = (1..FRAME / 2).map(mag).fold(0.0f32, f32::max);
+        let m = mag(k);
+        m >= mag(k - 1)
+            && m >= mag(k + 1)
+            && m >= PARTIAL_MIN * strongest
+            && (self.bin_frequency(k) - f).abs() <= FUNDAMENTAL_TOLERANCE_BINS * bin_hz
+    }
+
     /// Fine frequency of the fundamental near `coarse`. Each of the first
     /// three partials gives `f_n / n` from its phase advance over `PHASE_HOP`;
     /// they are averaged with inverse-variance weights, where the variance is
@@ -671,11 +731,7 @@ impl Tuner {
             {
                 continue;
             }
-            let advance = self.spec_new[k].arg() - self.spec_old[k].arg();
-            let expected = 2.0 * PI * ((k * PHASE_HOP) % FRAME) as f32 / FRAME as f32;
-            let dev = (advance - expected + PI).rem_euclid(2.0 * PI) - PI;
-            let bins = k as f32 + dev * FRAME as f32 / (2.0 * PI * PHASE_HOP as f32);
-            let est = bins * bin_hz / n as f32;
+            let est = self.bin_frequency(k) / n as f32;
             if (est / coarse - 1.0).abs() > 0.1 {
                 continue;
             }

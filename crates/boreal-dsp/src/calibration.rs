@@ -62,6 +62,19 @@ impl CalibrationMeter {
         self.seen >= self.total
     }
 
+    /// Share of the 5 s measured so far, 0..=1.
+    pub fn progress(&self) -> f32 {
+        (self.seen as f64 / self.total as f64) as f32
+    }
+
+    /// Restarts the measure from zero. Does not allocate (keeps the capacity).
+    pub fn reset(&mut self) {
+        self.seen = 0;
+        self.in_window = 0;
+        self.cur_peak = 0.0;
+        self.peaks.clear();
+    }
+
     /// Suggested card peak in dBFS (0.5 dB steps, within `CAL_RANGE_DBFS`).
     ///
     /// The loudest 50 ms window is discarded so one isolated click doesn't count.

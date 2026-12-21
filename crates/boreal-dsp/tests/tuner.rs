@@ -281,13 +281,13 @@ fn normalize(x: &mut [f32], peak_dbfs: f32) {
 
 #[test]
 fn nearest_note_names() {
-    let n = nearest_note(440.0, 440.0);
+    let n = nearest_note(440.0, 440.0).unwrap();
     assert_eq!((n.midi, n.name, n.octave), (69, "A", 4));
     assert!(n.cents.abs() < 1e-3, "{n:?}");
-    let n = nearest_note(82.41, 440.0);
+    let n = nearest_note(82.41, 440.0).unwrap();
     assert_eq!((n.midi, n.name, n.octave), (40, "E", 2));
     assert!(n.cents.abs() <= 0.1, "{n:?}");
-    let n = nearest_note(440.0, 432.0);
+    let n = nearest_note(440.0, 432.0).unwrap();
     assert_eq!((n.name, n.octave), ("A", 4));
     assert!((n.cents - 31.8).abs() <= 0.1, "{n:?}");
     // Every name, and octaves below and above.
@@ -295,14 +295,33 @@ fn nearest_note_names() {
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
     ];
     for midi in 12..=108 {
-        let n = nearest_note(midi_hz(midi), 440.0);
+        let n = nearest_note(midi_hz(midi), 440.0).unwrap();
         assert_eq!(n.midi, midi);
         assert_eq!(n.name, names[(midi % 12) as usize]);
         assert_eq!(n.octave, midi / 12 - 1);
         assert!(n.cents.abs() < 0.01);
     }
-    assert_eq!(nearest_note(30.87, 440.0).octave, 0);
+    assert_eq!(nearest_note(30.87, 440.0).unwrap().octave, 0);
     assert_eq!(A4_RANGE_HZ, (432.0, 446.0));
+}
+
+#[test]
+fn nearest_note_rejects_invalid() {
+    for f in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(nearest_note(f, 440.0), None, "{f}");
+    }
+    // A4 outside the offered range is brought back into it.
+    let n = nearest_note(440.0, 500.0).unwrap();
+    assert_eq!((n.name, n.octave), ("A", 4));
+    assert!((n.cents - cents(440.0 / 446.0)).abs() <= 0.01, "{n:?}");
+    let n = nearest_note(440.0, 400.0).unwrap();
+    assert!((n.cents - cents(440.0 / 432.0)).abs() <= 0.01, "{n:?}");
+    // A4 not finite: 440 Hz.
+    for a4 in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let n = nearest_note(440.0, a4).unwrap();
+        assert_eq!((n.midi, n.name, n.octave), (69, "A", 4));
+        assert!(n.cents.abs() < 1e-3, "A4 {a4}: {n:?}");
+    }
 }
 
 #[test]
@@ -363,7 +382,7 @@ fn check_strings(excitation: Excitation) {
                     failures.push(format!("sr {sr}, midi {midi}: no reading"));
                     break;
                 };
-                let n = nearest_note(r.freq_hz, 440.0).midi;
+                let n = nearest_note(r.freq_hz, 440.0).unwrap().midi;
                 if n != midi {
                     failures.push(format!("sr {sr}, midi {midi}: read midi {n}"));
                     break;
@@ -447,7 +466,7 @@ fn tuner_rejects_noise_and_silence() {
         let midis: Vec<i32> = rs
             .iter()
             .flatten()
-            .map(|r| nearest_note(r.freq_hz, 440.0).midi)
+            .map(|r| nearest_note(r.freq_hz, 440.0).unwrap().midi)
             .collect();
         assert!(
             midis.windows(2).all(|w| w[0] == w[1]),
@@ -529,9 +548,39 @@ fn parse_note(stem: &str) -> Option<i32> {
     Some((octave + 1) * 12 + base + acc)
 }
 
+/// First channel of a WAV file, as floats: (samples, sample rate).
+fn read_wav_mono(path: &std::path::Path) -> (Vec<f32>, f32) {
+    let mut reader =
+        hound::WavReader::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let spec = reader.spec();
+    let ch = spec.channels as usize;
+    let samples: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => reader.samples::<f32>().map(Result::unwrap).collect(),
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1i64 << (spec.bits_per_sample - 1)) as f32;
+            reader
+                .samples::<i32>()
+                .map(|s| s.unwrap() as f32 * scale)
+                .collect()
+        }
+    };
+    let x = samples.chunks(ch).map(|f| f[0]).collect();
+    (x, spec.sample_rate as f32)
+}
+
+/// First sample reaching a tenth of the peak.
+fn attack_index(x: &[f32]) -> usize {
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    x.iter().position(|v| v.abs() >= 0.1 * peak).unwrap()
+}
+
+fn di_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/di/notes")
+}
+
 #[test]
 fn tuner_real_notes() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/di/notes");
+    let dir = di_dir();
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap().path())
@@ -542,23 +591,8 @@ fn tuner_real_notes() {
     for path in files {
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
         let midi = parse_note(&stem).unwrap_or_else(|| panic!("bad note name {stem}"));
-        let mut reader = hound::WavReader::open(&path).unwrap();
-        let spec = reader.spec();
-        let ch = spec.channels as usize;
-        let samples: Vec<f32> = match spec.sample_format {
-            hound::SampleFormat::Float => reader.samples::<f32>().map(Result::unwrap).collect(),
-            hound::SampleFormat::Int => {
-                let scale = 1.0 / (1i64 << (spec.bits_per_sample - 1)) as f32;
-                reader
-                    .samples::<i32>()
-                    .map(|s| s.unwrap() as f32 * scale)
-                    .collect()
-            }
-        };
-        let x: Vec<f32> = samples.chunks(ch).map(|f| f[0]).collect();
-        let sr = spec.sample_rate as f32;
-        let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        let attack = x.iter().position(|v| v.abs() >= 0.1 * peak).unwrap();
+        let (x, sr) = read_wav_mono(&path);
+        let attack = attack_index(&x);
         let mut t = Tuner::new(sr);
         t.push(&x[..attack]);
         let rs = readings_between(&mut t, &x[attack..], sr, 0.3, 1.0);
@@ -566,7 +600,7 @@ fn tuner_real_notes() {
         let mut c = Vec::new();
         for r in rs {
             let r = r.unwrap_or_else(|| panic!("{stem}: no reading"));
-            let n = nearest_note(r.freq_hz, 440.0);
+            let n = nearest_note(r.freq_hz, 440.0).unwrap();
             assert_eq!(n.midi, midi, "{stem}: read {}{}", n.name, n.octave);
             c.push(cents(r.freq_hz / midi_hz(midi)));
         }
@@ -575,4 +609,161 @@ fn tuner_real_notes() {
             .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
         assert!(hi - lo <= 1.0, "{stem}: unstable reading, {lo}..{hi} cents");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Polyphony: an open E major chord must never read as E1, the common
+// subharmonic of its notes (E2, B2, E3, G#3, B3, E4 are nearly harmonics
+// 2, 3, 4, 5, 6 and 8 of E1).
+// ---------------------------------------------------------------------------
+
+const E_MAJOR: [i32; 6] = [40, 47, 52, 56, 59, 64];
+/// Delay between two strings of a downstroke.
+const STRUM_SECS: f32 = 0.012;
+const CHORD_SECS: f32 = 1.2;
+
+/// Additive note: harmonics at 1/k amplitude, random phases, each decaying
+/// faster than the one below.
+fn additive_note(sr: f32, f1: f32, secs: f32, seed: u64) -> Vec<f32> {
+    let n = (sr * secs).round() as usize;
+    let phases = noise(seed, 0.0, 64);
+    let mut x = vec![0.0f32; n];
+    for k in 1..=64usize {
+        let fk = f1 as f64 * k as f64;
+        if fk > 5000.0 {
+            break;
+        }
+        let amp = 1.0 / k as f64;
+        let decay = 0.5 + 0.4 * k as f64; // 1/s
+        let ph = PI * phases[k - 1] as f64;
+        for (i, v) in x.iter_mut().enumerate() {
+            let t = i as f64 / sr as f64;
+            *v += (amp * (-decay * t).exp() * (2.0 * PI * fk * t + ph).sin()) as f32;
+        }
+    }
+    x
+}
+
+/// Cubic (Catmull-Rom) interpolation of `x` read at `step` samples per
+/// output sample, `n` samples long (zero past the end of `x`).
+fn resample(x: &[f32], step: f64, n: usize) -> Vec<f32> {
+    let at = |i: isize| -> f32 {
+        if i < 0 || i as usize >= x.len() {
+            0.0
+        } else {
+            x[i as usize]
+        }
+    };
+    (0..n)
+        .map(|j| {
+            let pos = j as f64 * step;
+            let i = pos.floor() as isize;
+            let t = (pos - i as f64) as f32;
+            let (p0, p1, p2, p3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+            p1 + 0.5
+                * t
+                * (p2 - p0
+                    + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
+        })
+        .collect()
+}
+
+/// A recorded DI note at `sr`, transposed by `semitones` (by resampling),
+/// starting at its attack, `secs` long, at -12 dBFS peak.
+fn di_note(stem: &str, semitones: i32, sr: f32, secs: f32) -> Vec<f32> {
+    let (x, file_sr) = read_wav_mono(&di_dir().join(format!("{stem}.wav")));
+    let mut x = x[attack_index(&x)..].to_vec();
+    // Two one-pole low-passes at 5 kHz: nothing above matters to the tuner,
+    // and nothing is left to fold down when the note is read faster.
+    let a = (-2.0 * std::f32::consts::PI * 5000.0 / file_sr).exp();
+    for _ in 0..2 {
+        let mut z = 0.0f32;
+        for v in x.iter_mut() {
+            z = (1.0 - a) * *v + a * z;
+            *v = z;
+        }
+    }
+    let ratio = 2f64.powf(semitones as f64 / 12.0);
+    let mut y = resample(
+        &x,
+        ratio * file_sr as f64 / sr as f64,
+        (sr * secs).round() as usize,
+    );
+    normalize(&mut y, -12.0);
+    y
+}
+
+/// Sums the notes, each delayed by `STRUM_SECS` more than the one before,
+/// and brings the chord to -12 dBFS peak.
+fn strum(sr: f32, notes: &[Vec<f32>]) -> Vec<f32> {
+    let n = (sr * CHORD_SECS).round() as usize;
+    let mut chord = vec![0.0f32; n];
+    for (i, note) in notes.iter().enumerate() {
+        let start = (i as f32 * STRUM_SECS * sr).round() as usize;
+        for (c, v) in chord[start..].iter_mut().zip(note) {
+            *c += v;
+        }
+    }
+    normalize(&mut chord, -12.0);
+    chord
+}
+
+fn e_major_chords(sr: f32) -> Vec<(&'static str, Vec<f32>)> {
+    let additive: Vec<Vec<f32>> = E_MAJOR
+        .iter()
+        .map(|&m| additive_note(sr, midi_hz(m), CHORD_SECS, 200 + m as u64))
+        .collect();
+    let plucked: Vec<Vec<f32>> = E_MAJOR
+        .iter()
+        .map(|&m| plucked_string(sr, midi_hz(m), CHORD_SECS, 300 + m as u64))
+        .collect();
+    // E2, B2 (B3 an octave down), E3 (E2 an octave up), G#3 (G3 a semitone
+    // up), B3, E4.
+    let di: Vec<Vec<f32>> = [
+        ("E2", 0),
+        ("B3", -12),
+        ("E2", 12),
+        ("G3", 1),
+        ("B3", 0),
+        ("E4", 0),
+    ]
+    .iter()
+    .map(|&(stem, st)| di_note(stem, st, sr, CHORD_SECS))
+    .collect();
+    vec![
+        ("additive", strum(sr, &additive)),
+        ("plucked", strum(sr, &plucked)),
+        ("DI", strum(sr, &di)),
+    ]
+}
+
+#[test]
+fn tuner_chord_shows_no_note() {
+    let e1 = midi_hz(28);
+    let mut failures = Vec::new();
+    for sr in RATES {
+        for (name, chord) in e_major_chords(sr) {
+            let mut t = Tuner::new(sr);
+            let rs = readings_between(&mut t, &chord, sr, 0.0, CHORD_SECS);
+            let read: Vec<String> = rs
+                .iter()
+                .map(|r| match r {
+                    Some(r) => {
+                        let n = nearest_note(r.freq_hz, 440.0).unwrap();
+                        format!("{}{}", n.name, n.octave)
+                    }
+                    None => "-".into(),
+                })
+                .collect();
+            println!("sr {sr}, {name} chord: {}", read.join(" "));
+            if rs
+                .iter()
+                .flatten()
+                .any(|r| cents(r.freq_hz / e1).abs() <= 50.0)
+            {
+                failures.push(format!("sr {sr}, {name} chord reads E1: {read:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -412,14 +412,14 @@ fn cmd_tune(args: &[String]) -> Result<()> {
     for (i, chunk) in x.chunks_exact(step).enumerate() {
         tuner.push(chunk);
         let t = ((i + 1) * step) as f64 / rate as f64;
-        match tuner.reading() {
-            Some(r) => {
-                let n = nearest_note(r.freq_hz, A4_HZ);
-                println!(
-                    "t={t:.2}s {}{} {:+.1}c {:.2}Hz",
-                    n.name, n.octave, n.cents, r.freq_hz
-                );
-            }
+        match tuner
+            .reading()
+            .and_then(|r| Some((r, nearest_note(r.freq_hz, A4_HZ)?)))
+        {
+            Some((r, n)) => println!(
+                "t={t:.2}s {}{} {:+.1}c {:.2}Hz",
+                n.name, n.octave, n.cents, r.freq_hz
+            ),
             None => println!("t={t:.2}s -"),
         }
     }

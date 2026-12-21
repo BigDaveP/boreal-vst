@@ -425,6 +425,7 @@ fn chain_process_no_alloc() {
         }
         c.reset();
         let _ = c.tuner();
+        let _ = c.levels();
     });
     assert_clean(&l);
 }
@@ -524,5 +525,100 @@ fn chain_level_report() {
     for (name, s) in cases {
         let (q, l) = note_peaks(&s, false);
         println!("{name}: output peak {q:.1} to {l:.1} dBFS");
+    }
+}
+
+fn level_db(v: f32) -> f32 {
+    20.0 * v.max(1e-30).log10()
+}
+
+#[test]
+fn chain_levels_follow_signal() {
+    for sr in RATES {
+        // The reference: a -12 dBFS peak sine with the calibration at -12
+        // (unity gain), i.e. -15 dB RMS at the input.
+        let x = sine(sr, 220.0, -12.0, 2.0);
+        let mut c = make(sr, &ChainSettings::default(), 256);
+        assert_eq!(c.levels(), (0.0, 0.0), "sr {sr}: levels before any signal");
+        let (l, _) = run(&mut c, &x, &[256]);
+        let (input, output) = c.levels();
+        println!(
+            "sr {sr}: input {:.2} dB, output {:.2} dB RMS",
+            level_db(input),
+            level_db(output)
+        );
+        assert!(
+            (level_db(input) + 15.0).abs() <= 0.2,
+            "sr {sr}: input level {} dB",
+            level_db(input)
+        );
+        // The output level is the left output's RMS.
+        let tail = &l[(1.0 * sr) as usize..];
+        assert!(
+            (level_db(output) - rms_db(tail)).abs() <= 0.3,
+            "sr {sr}: output level {} dB, output RMS {} dB",
+            level_db(output),
+            rms_db(tail)
+        );
+
+        // The input level is taken after the calibration gain.
+        let s = ChainSettings {
+            cal_dbfs: -24.0, // +12 dB
+            ..ChainSettings::default()
+        };
+        let mut c = make(sr, &s, 256);
+        run(&mut c, &x, &[256]);
+        let input = level_db(c.levels().0);
+        assert!(
+            (input + 3.0).abs() <= 0.2,
+            "sr {sr}: calibrated input {input} dB"
+        );
+
+        // The output level is taken after the volume.
+        let quiet = ChainSettings {
+            out_db: -20.0,
+            ..ChainSettings::default()
+        };
+        let mut q = make(sr, &quiet, 256);
+        run(&mut q, &x, &[256]);
+        let drop = level_db(q.levels().1) - level_db(output);
+        assert!(
+            (drop + 20.0).abs() <= 0.2,
+            "sr {sr}: volume -20 dB moves the output level {drop} dB"
+        );
+
+        // Tuner open: the output is muted, and so is its level; the input
+        // level still follows the signal.
+        let tuner = ChainSettings {
+            tuner_on: true,
+            ..ChainSettings::default()
+        };
+        let mut c = make(sr, &tuner, 256);
+        run(&mut c, &x[..(0.1 * sr) as usize], &[256]);
+        let (input, output) = c.levels();
+        assert!(
+            level_db(output) < -80.0,
+            "sr {sr}: tuner open, output level {} dB",
+            level_db(output)
+        );
+        assert!(
+            level_db(input) > -25.0,
+            "sr {sr}: tuner open, input level {} dB",
+            level_db(input)
+        );
+
+        // Block sizes do not change the levels; `reset` clears them.
+        let mut a = make(sr, &ChainSettings::default(), 4096);
+        run(&mut a, &x, &[1, 17, 4096, 300]);
+        let (ai, ao) = a.levels();
+        let mut b = make(sr, &ChainSettings::default(), 4096);
+        run(&mut b, &x, &[4096]);
+        let (bi, bo) = b.levels();
+        assert!(
+            (ai - bi).abs() <= 1e-6 * bi && (ao - bo).abs() <= 1e-6 * bo,
+            "sr {sr}: block sizes change the levels"
+        );
+        a.reset();
+        assert_eq!(a.levels(), (0.0, 0.0), "sr {sr}: levels after reset");
     }
 }
