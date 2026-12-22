@@ -4,6 +4,7 @@ Run from the repository root: python -m pytest tools/art/tests
 """
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -12,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import export  # noqa: E402
 import gear  # noqa: E402
 import gear2  # noqa: E402
+import kit  # noqa: E402
 import tn1  # noqa: E402
 import window3  # noqa: E402
 from textpath import text_width  # noqa: E402
@@ -20,10 +22,16 @@ W, H = 1200, 870
 
 
 @pytest.fixture(scope='module')
-def manifest(tmp_path_factory):
+def exported(tmp_path_factory):
+    """The folder export.py wrote."""
     out = tmp_path_factory.mktemp('window')
     export.main(str(out))
-    return json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+    return out
+
+
+@pytest.fixture(scope='module')
+def manifest(exported):
+    return json.loads((exported / 'manifest.json').read_text(encoding='utf-8'))
 
 
 def rect(manifest, name):
@@ -96,7 +104,169 @@ def test_small_tn1_keeps_its_lamps(manifest):
     whole = [lamp['name'] for lamp in tn1.face(parts='fixed').lamps]
     assert names == [n for n in whole if not n.startswith('plug_')]
     assert len(names) == 21 + 7 + 4
-    assert {h['name'] for h in manifest['objects']['tn1']['hits']} == {'pedal', 'jack_output', 'jack_bypass'}
+    zones = {h['name']: h['rect'] for h in manifest['objects']['tn1']['hits']}
+    assert set(zones) == {'pedal', 'jack_output', 'jack_bypass'}
+    assert zones['pedal'] == [0, 0, 150, 265], 'a click anywhere on the body opens the TN-1'
+    assert all(zones[jack][0] >= 150 for jack in ('jack_output', 'jack_bypass')), 'the jacks stay free'
+
+
+# ---------- each control where the drawing puts it ----------
+
+def parts(manifest, name):
+    """The controls of an object: (kind, name) -> centre x, y, width, height, from the object's corner. An image
+    or a filmstrip cell is a little larger than the part drawn in its middle."""
+    o, images, strips = manifest['objects'][name], manifest['images'], manifest['filmstrips']
+    found = {}
+    for k in o.get('knobs', []):
+        found['knob', k['label']] = (k['cx'], k['cy'], *strips[k['filmstrip']]['cell'])
+    for kind, image in (('lamp', 'on'), ('toggle', 'up')):
+        for p in o.get(f'{kind}s', []):
+            found[kind, p['name']] = (p['cx'], p['cy'], images[p[image]]['w'], images[p[image]]['h'])
+    for s in o.get('sliders', []):
+        # its slot, from the cap's highest place to its lowest
+        found['slider', s['label']] = (s['cx'], (s['top'] + s['bottom']) / 2, 0, s['bottom'] - s['top'])
+    for h in o['hits']:
+        x, y, w, h_ = h['rect']
+        found['zone', h['name']] = (x + w / 2, y + h_ / 2, w, h_)
+    return found
+
+
+def check_parts(manifest, name, drawn):
+    """`drawn`: (kind, name) -> centre x, y, width, height in the object, how far the centre may be, and how much
+    larger the part may be."""
+    found = parts(manifest, name)
+    assert set(found) == set(drawn), name
+    for part, (x, y, w, h, tolerance, room) in drawn.items():
+        cx, cy, pw, ph = found[part]
+        assert max(abs(cx - x), abs(cy - y)) <= tolerance + .005, f'{name} {part} at {cx, cy}, drawn at {x, y}'
+        assert -.5 <= pw - w <= room and -.5 <= ph - h <= room, f'{name} {part}: {pw, ph}, drawn {w, h}'
+
+
+@pytest.mark.parametrize('name, face, scale', [
+    ('tn1', tn1.face, 150 / 440), ('clamp', gear2.clamp_pedal, 150 / 440), ('ember', gear2.ember_pedal, 150 / 440),
+    ('tn1_big', tn1.face, 1)])
+def test_pedal_controls_are_where_they_are_drawn(manifest, name, face, scale):
+    face = face(parts='fixed')
+    drawn = {}
+    for k in face.knobs:
+        size = 2 * kit.knob_reach(k['r'])
+        drawn['knob', k['label']] = (k['cx'], k['cy'], size, size)
+    for lamp in face.lamps:
+        across, down = lamp['reach'] if isinstance(lamp['reach'], tuple) else (lamp['reach'], lamp['reach'])
+        drawn['lamp', lamp['name']] = (lamp['cx'], lamp['cy'], 2 * across, 2 * down)
+    for hit in face.hits:
+        x, y, w, h = hit['rect']
+        drawn['zone', hit['name']] = (x + w / 2, y + h / 2, w, h)
+    if name == 'tn1':  # the small one: no buttons, the plugs belong to the cables, the whole body opens it
+        drawn = {part: at for part, at in drawn.items()
+                 if part[0] == 'lamp' and not part[1].startswith('plug_') or part[1].startswith('jack_')}
+        drawn['zone', 'pedal'] = (220, 389, 440, 778)
+    # an image: whole pixels around its centre
+    check_parts(manifest, name, {part: (*(v * scale for v in at), .5, .5 if part[0] == 'zone' else 4)
+                                 for part, at in drawn.items()})
+
+
+def forge_as_drawn(monkeypatch):
+    """The controls of FORGE as gear2.amp_forge draws them, whole, in its own units."""
+    drawn = {}
+
+    def note(fn, part, size):
+        real = getattr(gear2, fn)
+
+        def noted(x, y, *args, **kw):
+            drawn[part(*args, **kw)] = (x, y, *size(*args))
+            return real(x, y, *args, **kw)
+        monkeypatch.setattr(gear2, fn, noted)
+    # sizes: with the glow (three standard deviations of its blur) or the shadow
+    note('knob', lambda *a, **kw: ('knob', kw['label']), lambda r, *a: (2 * (r + 5.8),) * 2)
+    note('jewel', lambda *a, **kw: ('lamp', 'jewel'), lambda r, *a: (2 * (2.2 * r + 15),) * 2)
+    note('chan_lamp', lambda i, *a, **kw: ('lamp', f'chan_{i + 1}'), lambda *a: (2 * (5 + 15),) * 2)
+    note('minitoggle', lambda *a, **kw: ('toggle', kw['label'].lower()), lambda *a: (11, 2 * 11.4))
+    note('tube_glow', lambda *a, **kw: ('glow', ''), lambda w, h, *a: (w, h))
+    svg, _ = gear2.amp_forge(0, 0, *window3.HEAD, 'A', res_eq=True)
+    monkeypatch.undo()
+    for i, (x, y, w, h) in enumerate(pads(svg)):  # a channel's zone: its button and 2 around it
+        drawn['zone', f'chan_{i + 1}'] = (x + w / 2, y + h / 2, w + 4, h + 4)
+    for label, (x, y, w, h) in zip(export.GEQ_LABELS, slots(svg)):
+        drawn['slider', label] = (x + w / 2, y + h / 2, 0, h)
+    x, y, w, h = drawn['toggle', 'eq']
+    drawn['zone', 'eq'] = (x, y, 16, 26)  # both places of the lever, and about 2 around it
+    return drawn
+
+
+def rects(svg, w, h):
+    return [tuple(float(v) for v in r)
+            for r in re.findall(rf'<rect x="([\d.]+)" y="([\d.]+)" width="({w})" height="({h})"', svg)]
+
+
+def pads(svg):
+    """The buttons of FORGE's channels, as drawn."""
+    return rects(svg, 14, 12)
+
+
+def slots(svg):
+    """The slots of FORGE's sliders, as drawn."""
+    return rects(svg, r'2\.4', r'[\d.]+')
+
+
+def in_forge(manifest, x, y):
+    """The point (x, y) of FORGE's drawing, from the corner of its object."""
+    o = manifest['objects']['forge_a']
+    return window3.HEAD_AT[0] + 1.2 * x - o['x'], window3.HEAD_AT[1] + 1.2 * y - o['y']
+
+
+def test_forge_controls_are_where_they_are_drawn(manifest, monkeypatch):
+    drawn = forge_as_drawn(monkeypatch)
+    assert len(drawn) == 7 + 4 + 1 + 1 + 5 + 4  # knobs, lamps, toggle, glow, sliders, zones
+    x, y, w, h = drawn.pop(('glow', ''))
+    room = {'knob': 2, 'lamp': 8, 'toggle': 20}
+    want = {part: (*in_forge(manifest, *at[:2]), 1.2 * at[2], 1.2 * at[3], 1, room.get(part[0], .5))
+            for part, at in drawn.items()}
+    # the glow behind the plate: an image as wide as the head, from its top
+    o = manifest['objects']['forge_a']
+    glow = manifest['images']['forge_glow']
+    want['lamp', 'tube_glow'] = (glow['w'] / 2, glow['h'] / 2, glow['w'], glow['h'], 0, 0)
+    assert glow['w'] == manifest['images'][o['image']]['w'] and glow['h'] >= 1.2 * (y + h)
+    check_parts(manifest, 'forge_a', want)
+
+
+def test_forge_rows_have_even_steps(manifest):
+    o = manifest['objects']['forge_a']
+    rows = {'lamps': [p['cx'] for p in o['lamps'] if p['name'].startswith('chan_')],
+            'channel zones': [h['rect'][0] for h in o['hits'] if h['name'].startswith('chan_')],
+            'knobs': [k['cx'] for k in o['knobs'] if k['label'] != 'RES'],
+            'sliders': [s['cx'] for s in o['sliders']]}
+    steps = {name: {round(b - a, 2) for a, b in zip(row, row[1:])} for name, row in rows.items()}
+    assert steps == {'lamps': {26}, 'channel zones': {26}, 'knobs': {47}, 'sliders': {16}}
+
+
+def test_forge_engraving_follows_its_controls(exported, manifest, tmp_path, monkeypatch):
+    """What the body has engraved for a control (tick ring, label, button, slot) is around that control."""
+    rings, labels = [], {}
+    ticks, silk = gear.ticks, gear.silk
+    monkeypatch.setattr(gear, 'ticks', lambda cx, cy, *a, **kw: rings.append((cx, cy)) or ticks(cx, cy, *a, **kw))
+    for module in (gear, gear2):
+        monkeypatch.setattr(module, 'silk', lambda x, y, text, *a, **kw:
+                            labels.update({text: x}) or silk(x, y, text, *a, **kw))
+    export.stage(export.Export(str(tmp_path)))
+    monkeypatch.undo()
+    found = parts(manifest, 'forge_a')
+    svg = (exported / 'forge_a.svg').read_text(encoding='utf-8')
+
+    def near(got, want):
+        return got == pytest.approx(want, abs=.05)
+    knobs = {name: at for (kind, name), at in found.items() if kind == 'knob'}
+    assert [near(in_forge(manifest, *ring), at[:2]) for ring, at in zip(rings, knobs.values())] == [True] * 7
+    for label, at in knobs.items():
+        assert near(in_forge(manifest, labels[label], 0)[0], at[0]), label
+    assert len(pads(svg)) == 3 and len(slots(svg)) == 5
+    for i, (x, y, w, h) in enumerate(pads(svg)):
+        zone, lamp = found['zone', f'chan_{i + 1}'], found['lamp', f'chan_{i + 1}']
+        assert near(in_forge(manifest, x + w / 2, y + h / 2), zone[:2]) and near(zone[0], lamp[0]), i
+        assert near(in_forge(manifest, labels['I' * (i + 1)], 0)[0], zone[0]), i
+    for label, (x, y, w, h) in zip(export.GEQ_LABELS, slots(svg)):
+        assert near(in_forge(manifest, x + w / 2, y + h / 2), found['slider', label][:2]), label
+    assert in_forge(manifest, labels['EQ'], 0)[0] == pytest.approx(found['toggle', 'eq'][0], abs=.5)
 
 
 def test_live_tuner(manifest):

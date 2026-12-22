@@ -165,7 +165,7 @@ class Capture:
     object, drawn in its own units and placed at `at` in the window at `scale` (window3.placed). What it
     records is in window pixels relative to `origin`, the object's top-left corner in the window."""
 
-    NAMES = ('knob', 'led', 'footswitch', 'jewel', 'chan_buttons', 'eq_sliders', 'minitoggle', 'tube_glow')
+    NAMES = ('row', 'knob', 'led', 'footswitch', 'jewel', 'chan_buttons', 'eq_sliders', 'minitoggle', 'tube_glow')
 
     def __init__(self, ex, origin=(0, 0), at=(0, 0), scale=1):
         self.ex, self.origin, self.at, self.scale = ex, origin, at, scale
@@ -181,6 +181,14 @@ class Capture:
         """The point of the drawing nearest to (x, y) that falls on a whole pixel of the window."""
         return tuple(num((round(w) - o) / self.scale, 3)
                      for w, o in zip(window3.in_window(x, y, self.at, self.scale), self.at))
+
+    def row(self, x, step, n):
+        """gear2.row on whole pixels of the window: one whole-pixel step, and the row's middle where the drawing
+        has it, within half a pixel."""
+        (first, _), (last, _) = (window3.in_window(v, 0, self.at, self.scale) for v in (x, x + (n - 1) * step))
+        px = round(step * self.scale)
+        start = round((first + last - (n - 1) * px) / 2)
+        return [num((start + i * px - self.at[0]) / self.scale, 3) for i in range(n)]
 
     def zone(self, name, x, y, w, h, **extra):
         rx, ry = self.rel(x, y)
@@ -224,23 +232,21 @@ class Capture:
             return ''
 
         def chan_buttons(x, y, active=2, ink='var(--ink-100)'):
-            xs = [self.snap(x + i * 22, y)[0] for i in range(3)]
-            for i, (bx, label) in enumerate(zip(xs, ['I', 'II', 'III'])):
+            for i, (bx, label) in enumerate(zip(self.row(x, 22, 3), ['I', 'II', 'III'])):
                 name = f'chan_{i + 1}'
                 lamp(name, ex.chan_lamp_images(i, scale), *self.snap(bx, y - 16))
                 self.zone(name, bx - 9, y - 8, 18, 16, label=label)  # the button and 2 around it
-            return orig['chan_buttons'](x, y, active, ink, parts='fixed', xs=xs)
+            return orig['chan_buttons'](x, y, active, ink, parts='fixed')
 
         def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)'):
             assert len(vals) == len(GEQ_LABELS)
             # the cap reaches 5.2 on each side; above and below it, room to grab it
             cap = ex.centred('slider_cap', 2 * math.ceil(5.2 * scale), 2 * math.ceil(5 * scale),
                              gear2.slider_cap(0, 0), scale)
-            xs = [self.snap(x + i * 13, y)[0] for i in range(len(vals))]
-            for sx, label in zip(xs, GEQ_LABELS):
+            for sx, label in zip(self.row(x, 13, len(vals)), GEQ_LABELS):
                 (cx, top), (_, bottom) = self.rel(sx, y), self.rel(sx, y + h)
                 self.sliders.append({'label': label, 'cap': cap, 'cx': cx, 'top': top, 'bottom': bottom})
-            return orig['eq_sliders'](x, y, vals, h, ink, parts='fixed', xs=xs)
+            return orig['eq_sliders'](x, y, vals, h, ink, parts='fixed')
 
         def minitoggle(cx, cy, up=True, label=None):
             assert label, 'a captured toggle needs its label'
@@ -258,7 +264,7 @@ class Capture:
             self.glows.append((x, y, w, h))
             return ''
 
-        for name, fn in (('knob', knob), ('led', led), ('footswitch', footswitch), ('jewel', jewel),
+        for name, fn in (('row', self.row), ('knob', knob), ('led', led), ('footswitch', footswitch), ('jewel', jewel),
                          ('chan_buttons', chan_buttons), ('eq_sliders', eq_sliders), ('minitoggle', minitoggle),
                          ('tube_glow', tube_glow)):
             for mod in (gear2, window3):
@@ -406,6 +412,9 @@ def floor(ex):
     without = {'tn1': {'plug_output', 'plug_bypass', *tn1.BUTTONS, *tn1.PITCH}}
     for name, face in faces.items():
         kit_object(ex, name, face, *rects[name], radii[name], without.get(name, ()))
+    # The small TN-1 opens from anywhere on its body: its face shows the note, its buttons do nothing.
+    pedal, = (hit for hit in ex.objects['tn1']['hits'] if hit['name'] == 'pedal')
+    pedal['rect'] = [0, 0, *rects['tn1'][2:]]
 
     # The cables: one layer over the scene, as the mockup draws its last cable. Where they pass behind a pedal
     # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front. Two versions

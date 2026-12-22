@@ -1433,6 +1433,12 @@ fn tuner_opens_and_mutes() {
     assert!(!r.lamp_lit("tn1", "check"));
     assert!(!r.lamp_lit("tn1_big", "check"));
 
+    // So does the floor pedal's face, where the note shows.
+    r.click(lamp_at("tn1", "seg_g").0);
+    assert!(r.open());
+    r.click(hit_at("tn1_big", "pedal"));
+    assert!(!r.open());
+
     // The fork and `T` toggle it.
     r.click(hit_at("topbar", "fork"));
     assert!(r.open());

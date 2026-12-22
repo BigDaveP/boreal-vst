@@ -298,7 +298,8 @@ fn tn1_jack_zones() {
         assert!(!out.intersects(byp), "{name}: {out:?} {byp:?}");
         assert!(out.bottom() < byp.top(), "{name}: OUTPUT above BYPASS");
         for z in [out, byp] {
-            assert!(!z.intersects(pedal), "{name}: {z:?} on the pedal");
+            // The small one's pedal zone is its whole box: they share an edge.
+            assert!(z.left() >= pedal.right(), "{name}: {z:?} on the pedal");
             assert!(z.left() >= face_w - 0.5, "{name}: {z:?} on the box");
         }
     }

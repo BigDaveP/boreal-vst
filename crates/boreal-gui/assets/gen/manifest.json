@@ -626,7 +626,7 @@
           "label": "I",
           "name": "chan_1",
           "rect": [
-            104.2,
+            105.2,
             168.72,
             21.6,
             19.2
@@ -689,13 +689,13 @@
           "label": "TREBLE"
         },
         {
-          "cx": 391,
+          "cx": 392,
           "cy": 171,
           "filmstrip": "knob_chrome_r15",
           "label": "PRES"
         },
         {
-          "cx": 438,
+          "cx": 439,
           "cy": 171,
           "filmstrip": "knob_chrome_r15",
           "label": "MASTER"
@@ -716,7 +716,7 @@
           "on": "jewel_r7_8_on"
         },
         {
-          "cx": 115,
+          "cx": 116,
           "cy": 159,
           "name": "chan_1",
           "off": "chan_lamp_off",
@@ -748,14 +748,14 @@
         {
           "bottom": 187.2,
           "cap": "slider_cap",
-          "cx": 539,
+          "cx": 538,
           "label": "80",
           "top": 133.44
         },
         {
           "bottom": 187.2,
           "cap": "slider_cap",
-          "cx": 555,
+          "cx": 554,
           "label": "240",
           "top": 133.44
         },
@@ -776,7 +776,7 @@
         {
           "bottom": 187.2,
           "cap": "slider_cap",
-          "cx": 601,
+          "cx": 602,
           "label": "6.6K",
           "top": 133.44
         }
@@ -1127,10 +1127,10 @@
         {
           "name": "pedal",
           "rect": [
-            1.36,
-            92.73,
-            147.27,
-            170.45
+            0,
+            0,
+            150,
+            265
           ]
         }
       ],

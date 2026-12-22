@@ -41,6 +41,8 @@ An effect pedal seen from above, sitting on the pedalboard rails, powered and pa
 | **Treadle** | 116 to 128 × 214 | rocking plate on two pivot bolts, dotted rubber grip, 7-segment display or chrome toe strip | WARP (pitch shifter), HOWL (wah) |
 | **Splitter** | 112 × 176 | one input on the side, A and B outputs on the bottom edge, phase toggle | SPLIT |
 
+The proportions above are design units; the plugin window draws the pedals at 150 %.
+
 ## Hardware details (all of them, on every pedal)
 - **Bevel**: light from the top left, a bright 1px edge, a darker lower right.
 - **Finish**: powder coat with fine grain, or hammertone with lit relief.
@@ -104,6 +106,8 @@ body += rack_unit(14, 126, W-28, 50, 'VAULT', [('DECAY', .55), ('PRE', .3), ('TO
 write('Rack', '<!-- @dsCard group="Gear" height=230 width=1220 subtitle="Stereo rack with VFD displays" -->', svg(W, H, body, 'Rack units'), """# Rack
 
 19-inch rack units after the two amps: the stereo mix, delays and reverbs, as in a studio.
+
+The plugin window has no rack until a rack effect exists; it will come back as a folding drawer.
 
 - **BLEND** first: level and pan of amp A and B, phase flip of B.
 - **DRIFT** (delay), **VAULT** (reverb), then modulation and the looper.
