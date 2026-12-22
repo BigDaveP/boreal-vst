@@ -37,6 +37,9 @@ struct Host {
     asked: Mutex<Vec<(u32, u32)>>,
     /// The widest window it gives room to, if it has a limit.
     widest: Mutex<Option<u32>>,
+    /// On Linux, the thread of each window that ended, by its place in
+    /// /proc, which goes with the thread.
+    threads: Mutex<Vec<PathBuf>>,
 }
 
 impl Host {
@@ -82,10 +85,20 @@ impl HostCallbacks for Callbacks {
 }
 
 /// The test calls the main thread's callback itself, all the time.
-struct MainThread;
+struct MainThread(Arc<Host>);
 
 impl HostMainThreadCaller for MainThread {
     fn call_main_thread(&mut self) {}
+}
+
+/// On Linux the window's thread owns this, and drops it as it ends.
+impl Drop for MainThread {
+    fn drop(&mut self) {
+        if let Ok(thread) = std::fs::read_link("/proc/thread-self") {
+            let thread = PathBuf::from("/proc").join(thread);
+            self.0.threads.lock().unwrap().push(thread);
+        }
+    }
 }
 
 struct Rig {
@@ -115,7 +128,7 @@ impl Rig {
     fn open(&self) -> Open {
         let host = HostMethods {
             callbacks: Box::new(Callbacks(self.host.clone())),
-            main_thread_caller: Box::new(MainThread),
+            main_thread_caller: Box::new(MainThread(self.host.clone())),
         };
         let context = GuiContext::new(self.host.clone());
         self.editor
@@ -207,6 +220,51 @@ fn nothing_outlives_the_window() {
         assert!(!shared.cal_request.load(Ordering::Relaxed));
         assert_eq!(shared.cal_state.load(Ordering::Relaxed), CAL_IDLE);
         assert_eq!(rig.ui(|ui| ui.texture_scale()), None);
+    }
+}
+
+/// Once the window is closed, its thread is gone too: the host may unload
+/// the plugin, or end, at once.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_closed_window_leaves_no_thread() {
+    let Some(_display) = display() else { return };
+    let rig = Rig::new();
+    let ended = |windows: usize| {
+        let threads = rig.host.threads.lock().unwrap();
+        threads.len() == windows && threads.iter().all(|thread| !thread.exists())
+    };
+    let mut left: Vec<usize> = Vec::new();
+    for round in 1..=20 {
+        let open = rig.open();
+        open.handle.show(&open.window).unwrap();
+        rig.wait_for_a_frame(&open);
+        if round % 2 == 0 {
+            open.handle.hide(&open.window).unwrap();
+        }
+        drop(open);
+        if !ended(round) {
+            left.push(round);
+        }
+    }
+    assert!(left.is_empty(), "a thread was left by windows {left:?}");
+
+    // Two windows of one editor, closed in the order they opened, then in
+    // the other: each waits for its own thread, and not for the other's,
+    // which would take seconds.
+    let mut closed = 20;
+    for last_first in [false, true] {
+        let mut windows = [rig.open(), rig.open()];
+        if last_first {
+            windows.reverse();
+        }
+        for window in windows {
+            let start = Instant::now();
+            drop(window);
+            closed += 1;
+            assert!(ended(closed), "last first: {last_first}");
+            assert!(start.elapsed() < Duration::from_secs(3), "{last_first}");
+        }
     }
 }
 

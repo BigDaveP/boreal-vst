@@ -1,7 +1,6 @@
 //! The window: [`BorealUi`] draws it and runs without a host; [`BorealApp`]
 //! connects it to nice-plug-egui.
 
-use crate::WINDOW_SIZE;
 use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
@@ -14,6 +13,7 @@ use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, ne
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
+use crate::{WINDOW_SIZE, WindowThread};
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::params::Params;
@@ -877,6 +877,9 @@ pub struct BorealApp {
     /// The display's scale (native pixels per point) of the last frame;
     /// NaN before the first. The editor reads it for its size.
     pub(crate) display_scale: Arc<AtomicF32>,
+    /// On Linux, the thread of the window that opened last, for the editor
+    /// to take as soon as it is open.
+    pub(crate) window_thread: Arc<Mutex<Option<WindowThread>>>,
 }
 
 impl BorealApp {
@@ -895,6 +898,7 @@ impl BorealApp {
             settings_path,
             scale: settings.ui_scale.unwrap_or_default(),
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
+            window_thread: Arc::default(),
         }
     }
 
@@ -918,6 +922,8 @@ impl NiceEguiApp for BorealApp {
         nice_gui_ctx: GuiContext,
         _frame: &mut Frame,
     ) -> Result<(), HandlerError> {
+        // The window builds its app in its own thread, before `spawn` ends.
+        *self.window_thread.lock().unwrap_or_else(|e| e.into_inner()) = WindowThread::current();
         let bridge = Box::new(NiceBridge::new(self.params.clone(), nice_gui_ctx));
         let mut slot = self.interface.lock();
         let ui = match &mut *slot {

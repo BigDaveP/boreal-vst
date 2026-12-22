@@ -34,8 +34,9 @@ use nice_plug_egui::{
     EguiEditor, EguiEditorHandle, EguiEditorState, EguiNiceSettings, RepaintNotifier, baseview,
 };
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// Window size at 100 %, logical pixels (spec §6.4).
 pub const WINDOW_SIZE: (f64, f64) = (1200.0, 870.0);
@@ -55,6 +56,7 @@ pub struct BorealEditor {
     app: Mutex<Option<BorealApp>>,
     inner: OnceLock<Option<Inner>>,
     display_scale: Arc<AtomicF32>,
+    window_thread: Arc<Mutex<Option<WindowThread>>>,
     interface: Interface,
 }
 
@@ -92,11 +94,12 @@ impl BorealEditor {
 }
 
 /// The open window. Its fields are dropped in order: the window first,
-/// which ends its last frame (on Linux, in a thread of its own), then the
-/// cleanup, which nothing can undo any more. nice-plug opens no other
-/// window before that is done.
+/// which ends its last frame, then on Linux its thread ([`WindowThread`]),
+/// then the cleanup, which nothing can undo any more. nice-plug opens no
+/// other window before that is done.
 pub struct BorealWindow {
     window: baseview::Window,
+    thread: Option<WindowThread>,
     _closing: CloseOnDrop,
 }
 
@@ -119,8 +122,14 @@ impl EditorHandle for BorealEditorHandle {
     type Error = baseview::Error;
 
     fn run_until_closed(window: Self::Window) -> Result<(), Self::Error> {
-        let BorealWindow { window, _closing } = window;
-        EguiEditorHandle::run_until_closed(window)
+        let BorealWindow {
+            window,
+            thread,
+            _closing,
+        } = window;
+        let closed = EguiEditorHandle::run_until_closed(window);
+        drop(thread);
+        closed
     }
 
     fn set_parent(&self, parent: ParentWindowHandle, w: &Self::Window) -> Result<(), Self::Error> {
@@ -194,13 +203,19 @@ impl Editor for BorealEditor {
         // cleaned up too.
         let closing = CloseOnDrop(self.interface.clone());
         let inner = self.inner().ok_or("no editor")?;
-        let SpawnedEditor { handle, window } = inner.editor.spawn(
+        let spawned = inner.editor.spawn(
             parent,
             wait_for_parent,
             fallback_scale_factor,
             gui_context,
             host,
-        )?;
+        );
+        // Taken, so that the next window's is not mistaken for this one's;
+        // and before `?`: a window that failed to open has a thread to end.
+        let mut slot = self.window_thread.lock().unwrap_or_else(|e| e.into_inner());
+        let thread = slot.take();
+        drop(slot);
+        let SpawnedEditor { handle, window } = spawned?;
         wait_until_running(&window);
         Ok(SpawnedEditor {
             handle: BorealEditorHandle {
@@ -209,6 +224,7 @@ impl Editor for BorealEditor {
             },
             window: BorealWindow {
                 window,
+                thread,
                 _closing: closing,
             },
         })
@@ -251,6 +267,46 @@ fn wait_until_running(window: &baseview::Window) {
     }
 }
 
+/// The thread a window has of its own on Linux. Dropped after the window, it
+/// waits for that thread to be gone.
+///
+/// Closing the window should do that, but baseview 0.4.2 first sends its
+/// thread one more request, and if the thread has already stopped listening,
+/// gives up there without waiting for it (`WindowThreadHandle::drop`). The
+/// thread is then still closing its display and its GL context: the process
+/// that ends meanwhile crashes in the GL driver, and the host that unloads
+/// the plugin takes away the code the thread runs.
+///
+/// The window's clipboard (x11-clipboard 0.9.3) has a thread too, told to
+/// end with the window, which nothing here can wait for.
+pub(crate) struct WindowThread(PathBuf);
+
+impl WindowThread {
+    /// Far more than closing takes: the host must not hang if the thread
+    /// never ends.
+    const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
+    /// The calling thread, on Linux; elsewhere the window has none of its
+    /// own, and there is nothing to wait for.
+    pub(crate) fn current() -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        // "<process>/task/<thread>", there for as long as the thread is.
+        let thread = std::fs::read_link("/proc/thread-self").ok()?;
+        Some(Self(Path::new("/proc").join(thread)))
+    }
+}
+
+impl Drop for WindowThread {
+    fn drop(&mut self) {
+        let start = Instant::now();
+        while self.0.exists() && start.elapsed() < Self::LONGEST_WAIT {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 /// Whether baseview lets the window change size at all, the host aside.
 /// On Linux and macOS, baseview 0.4.2 ignores even the window's own resize
 /// requests, which the window scale needs, unless it is declared resizable
@@ -289,6 +345,7 @@ pub fn create_editor(
     let app = BorealApp::new(params, shared, settings, settings_path);
     Some(BorealEditor {
         display_scale: app.display_scale.clone(),
+        window_thread: app.window_thread.clone(),
         interface: app.interface.clone(),
         app: Mutex::new(Some(app)),
         inner: OnceLock::new(),
