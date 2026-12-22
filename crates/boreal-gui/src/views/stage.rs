@@ -1,11 +1,13 @@
-//! The stage: the amp on its cab.
+//! The stage: the cabinet, and the amp beside it.
 
-use super::{Placed, Scene};
+use super::{Placed, Scene, cab, cables};
+use crate::layout::Floor;
 use crate::widgets::{channel, is_on, model};
 
-pub fn paint(scene: &Scene) {
+pub fn paint(scene: &Scene, floor: &Floor) {
     scene.object("stage").body();
-    scene.object("cab_a").body();
+    cables::behind(scene, floor);
+    cab::paint(scene);
 
     let amp = scene.object(model::object(scene.bridge));
     if amp.name_clicked() {

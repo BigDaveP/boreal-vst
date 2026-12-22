@@ -6,6 +6,7 @@
 //! before it reads a project and closes both gaps.
 
 use crate::params::BorealParams;
+use boreal_dsp::cab::MicSettings;
 use boreal_gui::Board;
 use nice_plug::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,18 @@ fn json(value: &impl Serialize) -> String {
     serde_json::to_string(value).expect("plain data")
 }
 
+/// Parameters added since the first projects, which the framework would
+/// leave where the last project had them: a project without them was made
+/// at these values.
+fn added_since() -> [(&'static str, f32); 3] {
+    let mic = MicSettings::default();
+    [
+        ("a_mic_x", mic.x),
+        ("a_mic_y", mic.y),
+        ("a_mic_distance", mic.distance_cm),
+    ]
+}
+
 /// Readies a project's state for this version: what an earlier build had put
 /// aside goes back to its place, what this one does not know is put aside,
 /// and a project without a board, or with one that cannot be read, gets the
@@ -73,6 +86,15 @@ pub fn prepare(state: &mut PluginState) {
             state.params.insert(id, value);
         } else if let Ok(value) = serde_json::to_value(value) {
             kept.params.insert(id, value);
+        }
+    }
+    for (id, value) in added_since() {
+        // As the framework writes a number (it does not export the type).
+        if let (false, Ok(value)) = (
+            state.params.contains_key(id),
+            serde_json::from_value(serde_json::json!({ "f32": value })),
+        ) {
+            state.params.insert(id.to_owned(), value);
         }
     }
     // A project from before the second amp was made on FORGE, whatever this
@@ -152,6 +174,19 @@ mod tests {
         p.board.edit(|b| drop(b.before.pop()));
         open(&p, project(&[], &[(BOARD, "not a board")]));
         assert_eq!(*p.board.read(), Board::default());
+    }
+
+    /// A project saved before the microphone could move opens with it where
+    /// it was, whatever the plugin held.
+    #[test]
+    fn an_old_project_gets_the_recorded_mic() {
+        let mut state = project(&[("ember_drive", 7.7), ("a_mic_y", 0.6)], &[]);
+        prepare(&mut state);
+        let saved = |id: &str| serde_json::to_value(&state.params[id]).unwrap()["f32"].as_f64();
+        let mic = MicSettings::default();
+        assert_eq!(saved("a_mic_x"), Some(f64::from(mic.x)));
+        assert_eq!(saved("a_mic_distance"), Some(f64::from(mic.distance_cm)));
+        assert!((saved("a_mic_y").unwrap() - 0.6).abs() < 1e-6, "its own");
     }
 
     #[test]

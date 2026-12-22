@@ -168,9 +168,9 @@ BOARD_AT = (-4, 112)                     # where the board's (0, 0) is in the wi
 BOARD = {'tn1': (60, 0, 100, 177), 'clamp': (206, 0, 100, 177), 'ember': (352, 0, 100, 177),   # board units
          # off a new project's board: the plugin places every pedal itself
          'rime': (498, 0, 100, 177), 'whorl': (498, 0, 100, 177), 'wake': (498, 0, 100, 177)}
-HEAD, CAB = (548, 180), (548, 170)       # amp units
-HEAD_AT = (round((1200 - HEAD[0]*AMP_SCALE)/2, 3), 474)   # centred
-CAB_AT = (HEAD_AT[0], 700)               # it leaves by the bottom of the window
+HEAD = (548, 180)                        # amp units
+HEAD_AT = (512.2, 632)                   # on the ground, beside the cabinet
+CAB_AT = (44, 446)                       # cabinet.py draws it at its size in the window
 
 def placed(svg, at, scale):
     """`svg`, drawn in its own units, at `at` in the window."""

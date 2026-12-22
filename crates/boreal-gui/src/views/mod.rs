@@ -1,8 +1,9 @@
 //! The window's layers, painted in the order of `tools/art/window3.py`:
-//! the floor and its pedals, the stage with FORGE and its cab, the cables
-//! over them, and the top bar over everything.
+//! the floor and its pedals, the stage with FORGE and its cabinet, the
+//! cables over them and the microphone, and the top bar over everything.
 
 pub mod browser;
+pub mod cab;
 pub mod cables;
 pub mod floor;
 pub mod glyphs;
@@ -34,6 +35,7 @@ pub const OBJECTS: &[&str] = &[
     "ember",
     "stage",
     "cab_a",
+    cab::OBJECT,
     "forge_a",
     cables::OBJECT,
     "topbar",
@@ -113,8 +115,9 @@ pub fn paint(
         painted.browser = browser::show(scene, browser, look);
     } else {
         painted.floor = floor::paint_pedals(scene, look);
-        stage::paint(scene);
+        stage::paint(scene, look.floor);
         floor::paint_cables(scene, look.floor);
+        cab::paint_mic(scene);
     }
     painted.cog = topbar::paint(scene, meters, vfd_text, look.lights.reading.as_ref());
     painted

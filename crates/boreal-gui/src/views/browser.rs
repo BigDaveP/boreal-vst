@@ -712,32 +712,57 @@ fn paragraph(scene: &Scene, words: &str, at: Pos2, ink: Color32) {
 }
 
 fn with_or_without(scene: &Scene, browser: &mut Browser, rect: Rect, lang: Lang) {
+    let labels = [Text::With, Text::Without].map(|t| tr(t, lang));
+    if let Some(i) = either(
+        scene,
+        "with",
+        rect,
+        labels,
+        usize::from(browser.without),
+        15.0,
+    ) {
+        browser.without = i == 1;
+    }
+}
+
+/// A choice of two, side by side in `rect` on screen, `now` the current
+/// one; the one clicked.
+pub fn either(
+    scene: &Scene,
+    name: &str,
+    rect: Rect,
+    labels: [&str; 2],
+    now: usize,
+    size: f32,
+) -> Option<usize> {
     let p = scene.painter;
     p.rect_filled(rect, 5.0, BG_000);
     let half = vec2(rect.width() / 2.0, rect.height());
-    for (i, (label, without)) in [(Text::With, false), (Text::Without, true)]
-        .into_iter()
-        .enumerate()
-    {
-        let label = tr(label, lang);
-        let on = browser.without == without;
+    let mut chosen = None;
+    for (i, label) in labels.into_iter().enumerate() {
+        let on = now == i;
         let side = Rect::from_min_size(rect.min + vec2(half.x * i as f32, 0.0), half);
-        let r = click(scene, side, Id::unique(("with", i)), || {
+        let r = click(scene, side, Id::unique((name, i)), || {
             WidgetInfo::selected(Role::RadioButton, true, on, label)
         });
         if on {
             p.rect_filled(side.shrink(3.0), 3.0, BG_400);
         }
+        if r.has_focus() {
+            let ring = Stroke::new(1.5, INK_100);
+            p.rect_stroke(side.shrink(2.0), 4.0, ring, StrokeKind::Inside);
+        }
         let ink = if on || r.hovered() { INK_100 } else { INK_200 };
         let family = if on { BOLD } else { MEDIUM };
         let at = side.center();
-        text(scene, at, Align2::CENTER_CENTER, label, 15.0, family, ink);
+        text(scene, at, Align2::CENTER_CENTER, label, size, family, ink);
         if r.clicked() {
-            browser.without = without;
+            chosen = Some(i);
         }
     }
     let edge = Stroke::new(1.0, LINE_CONTROL);
     p.rect_stroke(rect, 5.0, edge, StrokeKind::Inside);
+    chosen
 }
 
 /// A button; the `main` one is filled.

@@ -120,7 +120,7 @@ impl Knob {
 /// the text, and inside the window. It is laid out before its place is
 /// chosen: an [`Area`] would place it, and wrap it, by the size of the
 /// frame before, which a value that widens has outgrown.
-fn bubble(ui: &Ui, id: Id, knob: Rect, text: &str, opacity: f32) {
+pub(super) fn bubble(ui: &Ui, id: Id, knob: Rect, text: &str, opacity: f32) {
     let margin = Margin::symmetric(6, 2);
     let font = FontId::proportional(12.0);
     let text = ui

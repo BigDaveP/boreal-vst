@@ -6,10 +6,12 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import cabinet  # noqa: E402
 import export  # noqa: E402
 import gear  # noqa: E402
 import gear2  # noqa: E402
@@ -54,13 +56,38 @@ def test_pedals(manifest):
         assert rect(manifest, name) == (x, 112, 150, 265), name
 
 
-def test_amp_is_centred(manifest):
+def test_amp_beside_its_cabinet(manifest):
     assert window3.AMP_SCALE == 1.2
     x, y, w, h = rect(manifest, 'forge_a')
-    assert (y, h) == (474, 216) and 2 * x + w == W and w == 658
+    assert (w, h) == (658, 216)
     cx, cy, cw, ch = rect(manifest, 'cab_a')
-    assert (cx, cw) == (x, w)
-    assert y + h < cy and cy + ch == H, 'the cab stands under the head and leaves by the bottom of the window'
+    assert cx + cw < x and x + w < W, 'side by side'
+    assert cy >= 430 and abs((cy + ch) - (y + h)) <= 2 and cy + ch < H, 'both whole, on the ground'
+
+
+def rust_numbers(path, name):
+    """The numbers of the constant `name` of a Rust file."""
+    source = (Path(__file__).parents[3] / 'crates' / path).read_text(encoding='utf-8')
+    value = re.search(rf'const {name}: [^=]*= (.*?);', source, re.S).group(1)
+    return [float(v) for v in re.findall(r'\d+\.\d+', value)]
+
+
+def test_the_sound_knows_the_speakers():
+    """The microphone is heard where it is seen: same front, same speakers, in cm."""
+    mic = 'boreal-dsp/src/cab/mic.rs'
+    front = rust_numbers(mic, 'FRONT_CM')
+    centres = rust_numbers(mic, 'SPEAKERS_CM')
+    drawn = [v for c in cabinet.speakers() for v in c]
+    for i, (cm, px) in enumerate(zip(centres, drawn, strict=True)):
+        size = (cabinet.W, cabinet.H)[i % 2]
+        assert abs(cm / front[i % 2] - px / size) < 0.003
+    cone, = rust_numbers(mic, 'CONE_CM')
+    assert cone / front[0] * cabinet.W < cabinet.SPEAKER
+
+
+def test_the_stand_holds_the_microphone():
+    assert rust_numbers('boreal-gui/src/views/cab.rs', 'CLIP') == list(cabinet.CLIP)
+    assert rust_numbers('boreal-gui/src/views/cab.rs', 'TAIL') == list(cabinet.TAIL)
 
 
 def test_controls_scale_with_their_object(manifest):

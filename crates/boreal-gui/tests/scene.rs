@@ -195,17 +195,12 @@ fn window_zones() {
         assert!(floor.contains_rect(r), "{name}: {r:?}");
         assert_eq!(r, Rect::from_min_size(pos2(x, 112.0), vec2(150.0, 265.0)));
     }
-    for name in ["forge_a", "cab_a"] {
-        let r = placed(name);
-        assert!(stage.contains_rect(r), "{name}: {r:?}");
-        assert_eq!(r.center().x, 600.0, "{name} is centred");
+    let (head, cab) = (placed("forge_a"), placed("cab_a"));
+    for (name, r) in [("forge_a", head), ("cab_a", cab)] {
+        assert!(stage.contains_rect(r), "{name} is whole: {r:?}");
     }
-    assert_eq!(placed("forge_a").top(), 474.0);
-    assert_eq!(
-        placed("cab_a").bottom(),
-        870.0,
-        "the cab runs off the window"
-    );
+    assert!(cab.right() < head.left(), "side by side");
+    assert!((cab.bottom() - head.bottom()).abs() <= 2.0, "on the ground");
     for name in ["live_tuner", "vu_in", "vu_out"] {
         assert!(bar.contains_rect(placed(name)), "{name}");
     }
@@ -296,7 +291,7 @@ fn cable_clears_the_controls() {
         let out = cables
             .iter()
             .map(|c| c.points[0])
-            .filter(|p| (240.0..270.0).contains(&p.x));
+            .filter(|p| (240.0..270.0).contains(&p.x) && p.y < 430.0);
         starts.push(out.map(|p| p.y as i32).max().unwrap());
     }
     assert!(starts[1] > starts[0] + 30, "{starts:?}");
@@ -391,6 +386,9 @@ fn bridge() -> FakeBridge {
         ("a_forge_geq_750", 0.4, 0.5),
         ("a_forge_geq_2200", 0.5, 0.5),
         ("a_forge_geq_6600", 0.65, 0.5),
+        ("a_mic_x", 0.32, 0.32),
+        ("a_mic_y", 0.32, 0.32),
+        ("a_mic_distance", 2.5 / 30.0, 2.5 / 30.0),
     ])
 }
 

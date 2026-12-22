@@ -2,16 +2,20 @@
 //! a soft shadow, a dark jacket and a long highlight, as `gear2.cable` in
 //! `tools/art`. The plugs are the art's (object [`OBJECT`]).
 
-use super::Scene;
+use super::{Scene, cab};
 use crate::assets::Jacks;
-use crate::layout::{Line, Spot};
-use crate::widgets::model;
+use crate::board::Part;
+use crate::layout::{Floor, Line, Spot};
+use crate::widgets::{is_on, model};
 use egui::epaint::CubicBezierShape;
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2, pos2, vec2};
+use std::sync::atomic::Ordering;
 
 /// The plugs and the bare jack; its own image is the plug seen end-on, in
 /// the amp's front.
 pub const OBJECT: &str = "patch";
+/// Parameter: the pedals after the amp are in its effects loop.
+pub const LOOP: &str = "a_fx_loop";
 const PLUG_LEFT: &str = "plug_l";
 const PLUG_RIGHT: &str = "plug_r";
 const NUT: &str = "jack_nut";
@@ -141,51 +145,110 @@ pub fn plugs(scene: &Scene, spots: &[Spot], zoom: f32, bypass: bool) {
     }
 }
 
+/// Whether the pedals after the amp are in its effects loop, or on the
+/// microphone's cable.
+fn in_loop(scene: &Scene) -> bool {
+    is_on(scene.bridge.normalized(LOOP))
+}
+
+/// What runs behind the cabinet and the head: from one to the other, and
+/// the effects loop, out of the back of the head, through the pedals after
+/// the amp and back in.
+pub fn behind(scene: &Scene, floor: &Floor) {
+    let o = scene.origin;
+    let speaker = [
+        o + vec2(560.0, 780.0),
+        o + vec2(520.0, 822.0),
+        o + vec2(470.0, 800.0),
+        o + vec2(440.0, 760.0),
+    ];
+    cable(scene.painter, &[speaker], 7.5);
+    if !in_loop(scene) {
+        return;
+    }
+    let Some([to, from]) = after(scene, floor) else {
+        return;
+    };
+    let width = WIDTH * floor.zoom.max(0.75);
+    let (send, ret) = (o + vec2(704.0, 646.0), o + vec2(1010.0, 646.0));
+    let up = vec2(0.0, 160.0);
+    if floor.two_rows {
+        let low = o + vec2(560.0, 452.0);
+        let out = [send, send - vec2(0.0, 130.0), low + vec2(100.0, 0.0), low];
+        let [along, turn] = under_the_row(low, to);
+        cable(scene.painter, &[out, along, turn], width);
+    } else {
+        cable(scene.painter, &[[send, send - up, to + up, to]], width);
+    }
+    cable(scene.painter, &[[from, from + up, ret - up, ret]], width);
+}
+
+/// From `low` to the left under the second row of pedals, then up to `to`,
+/// beside its first one.
+fn under_the_row(low: Pos2, to: Pos2) -> [Curve; 2] {
+    let corner = pos2(to.x + 80.0, to.y + 112.0);
+    let flat = vec2(60.0, 0.0);
+    [
+        [low, low - flat, corner + flat, corner],
+        [corner, corner - flat, to + vec2(0.0, 80.0), to],
+    ]
+}
+
+/// The cable ends of the pedals after the amp: into the first, out of the
+/// last. `None` without any.
+fn after(scene: &Scene, floor: &Floor) -> Option<[Pos2; 2]> {
+    let bypass = scene.shared.tuner_bypass.load(Ordering::Relaxed);
+    let mut spots = floor.spots.iter().filter(|s| s.place.part == Part::After);
+    let first = spots.next()?;
+    let last = spots.next_back().unwrap_or(first);
+    let zoom = floor.zoom;
+    Some([
+        into(ends(scene, first, zoom, bypass)[0], zoom),
+        out_of(ends(scene, last, zoom, bypass)[1], zoom),
+    ])
+}
+
 /// What hangs over the stage: from the last pedal before the amp into its
-/// input and, with pedals after it, from the cabinet to the first of them
-/// and from the last one out.
-pub fn over_stage(scene: &Scene, spots: &[Spot], zoom: f32, two_rows: bool, bypass: bool) {
-    use crate::board::Part;
+/// input, and the microphone's cable: out, or through the pedals after the
+/// amp when they are not in its loop.
+pub fn over_stage(scene: &Scene, floor: &Floor, bypass: bool) {
+    let zoom = floor.zoom;
     let width = WIDTH * zoom.max(0.75);
     let o = scene.origin.to_vec2();
-    let of = |part| spots.iter().filter(move |s: &&Spot| s.place.part == part);
+    let after = after(scene, floor);
     let amp = scene.object(model::object(scene.bridge));
     let [jx, jy] = amp.object.input.unwrap_or_default();
     let jack = amp.at + vec2(jx, jy);
     // Beside the head, on the way down to its input.
-    let turn = jack + vec2(70.0, -155.0);
-    let arrive = [turn, turn + vec2(22.0, 160.0), jack + vec2(60.0, 0.0), jack];
-    if let Some(last) = of(Part::Before).next_back() {
+    let turn = pos2(o.x + 1190.0, jack.y - 130.0);
+    let arrive = [turn, turn + vec2(2.0, 125.0), jack + vec2(44.0, 0.0), jack];
+    let before = |s: &&Spot| s.place.part == Part::Before;
+    if let Some(last) = floor.spots.iter().rfind(before) {
         let from = out_of(ends(scene, last, zoom, bypass)[1], zoom);
-        if two_rows {
+        if floor.two_rows {
             // Down the right side, clear of the second row.
-            let side = pos2(o.x + 1178.0, from.y + 80.0);
+            let side = pos2(o.x + 1186.0, from.y + 80.0);
             let down = vec2(0.0, 60.0);
             let first = [from, from + down * zoom, side - down, side];
-            let second = [
-                side,
-                side + vec2(0.0, 170.0),
-                turn - vec2(22.0, 110.0),
-                turn,
-            ];
+            let second = [side, side + down, turn - down, turn];
             cable(scene.painter, &[first, second, arrive], width);
         } else {
-            // Down between the two parts first, off the pedals after the amp.
-            if of(Part::After).next().is_some() {
-                let low = pos2(from.x + 70.0 * zoom, o.y + 400.0);
-                let lean = vec2(50.0, 45.0) * zoom;
-                let down = [from, from + vec2(0.0, 130.0 * zoom), low - lean, low];
-                let over = [low, low + lean * 2.0, turn - vec2(22.0, 110.0), turn];
-                cable(scene.painter, &[down, over, arrive], width);
-            } else {
-                let first = [
-                    from,
-                    from + vec2(0.0, 190.0 * zoom),
-                    turn - vec2(22.0, 160.0),
-                    turn,
-                ];
-                cable(scene.painter, &[first, arrive], width);
-            }
+            // Down off the pedals, over the head, then beside it.
+            let reach = (turn.x - from.x).max(0.0);
+            let over = pos2(from.x + 0.55 * reach, o.y + 548.0);
+            let lean = vec2(0.3 * reach, 0.0);
+            let down = [
+                from,
+                pos2(from.x, (from.y + 230.0).min(over.y)),
+                over - lean,
+                over,
+            ];
+            let drop = vec2(0.0, 110.0);
+            cable(
+                scene.painter,
+                &[down, [over, over + lean, turn - drop, turn], arrive],
+                width,
+            );
         }
     }
     let patch = scene.object(OBJECT);
@@ -193,34 +256,25 @@ pub fn over_stage(scene: &Scene, spots: &[Spot], zoom: f32, two_rows: bool, bypa
         .assets
         .paint_centred(scene.painter, &patch.object.image, jack);
 
-    let (Some(first), Some(last)) = (of(Part::After).next(), of(Part::After).next_back()) else {
+    let Some([to, from]) = after.filter(|_| !in_loop(scene)) else {
+        cab::cable_out(scene);
         return;
     };
-    let to = into(ends(scene, first, zoom, bypass)[0], zoom);
-    let cab = scene.object("cab_a");
-    let jack = cab.at + vec2(0.0, 92.0);
-    let from = jack + vec2(-EXIT.x, EXIT.y);
-    // Up beside the head, where nothing is read or turned.
-    if two_rows {
-        let up = pos2(o.x + 34.0, o.y + 640.0);
-        let rise = vec2(0.0, 110.0);
-        let leave = [from, from + vec2(0.0, 60.0), up + rise, up];
-        let enter = [up, up - rise, to + vec2(0.0, 60.0 * zoom), to];
-        cable(scene.painter, &[leave, enter], width);
+    // From the microphone, up between the cabinet and the head.
+    let tail = cab::mic_tail(scene);
+    let up = pos2(o.x + 486.0, o.y + 560.0);
+    let rise = vec2(0.0, 70.0);
+    let leave = [tail, tail + vec2(24.0, 40.0), up + rise * 1.6, up];
+    if floor.two_rows {
+        let low = scene.origin + vec2(400.0, 436.0);
+        let over = [up, up - rise, low + vec2(80.0, 0.0), low];
+        let [along, turn] = under_the_row(low, to);
+        cable(scene.painter, &[leave, over, along, turn], width);
     } else {
-        // Then over it, to the gap between the two parts.
-        let up = pos2(o.x + 214.0, o.y + 610.0);
-        let over = pos2(o.x + 380.0, o.y + 440.0);
-        let rise = vec2(0.0, 90.0);
-        let leave = [from, from + vec2(0.0, 60.0), up + rise, up];
-        let turn = [up, up - rise, over - vec2(100.0, 0.0), over];
-        let reach = vec2(0.0, 190.0 * zoom);
-        let enter = [over, over + vec2(130.0, 0.0), to + reach, to];
-        cable(scene.painter, &[leave, turn, enter], width);
+        let enter = [up, up - rise * 1.8, to + vec2(0.0, 170.0 * zoom), to];
+        cable(scene.painter, &[leave, enter], width);
     }
-    scene.assets.paint_centred(scene.painter, PLUG_LEFT, jack);
 
-    let from = out_of(ends(scene, last, zoom, bypass)[1], zoom);
     let end = pos2(o.x + 1230.0, from.y + 30.0 * zoom);
     let curve = [
         from,
