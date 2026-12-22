@@ -36,7 +36,7 @@ jobs:
         run: pip install -r tools/art/requirements.txt -r tools/art/requirements-dev.txt
 
       - name: Test the drawing scripts
-        run: python -m pytest tools/art/tests -q
+        run: python -m pytest tools/art/tests tools/pedal/tests -q
 
       - name: Install Rust toolchain
         run: |

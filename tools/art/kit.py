@@ -413,7 +413,7 @@ def treadle_rect(w, h, tread_y=TREAD_Y):
     return [4, tread_y, w - 8, h - 6 - tread_y]
 
 
-def rubber_pad(face, pal, pedal, px=36, py=453, ph=290):
+def rubber_pad(face, pal, pedal, px=36, py=453, ph=290, brand='BORÉAL'):
     """The treadle's rubber: recessed seat, raised lip, stippled face, raised lettering."""
     w = face.w
     pw = w - 2 * px
@@ -428,10 +428,13 @@ def rubber_pad(face, pal, pedal, px=36, py=453, ph=290):
              f'<path d="M {px + 14} {py + 1.2} H {px + pw - 14}" stroke="#fff" stroke-opacity=".16" stroke-width="1.2"/>')
     by = py + ph * .556
     kw = dict(size=42, weight=900, width=125, spacing=0.06)
+    room = pw - 60
+    if (wide := text_width(brand, 42, 900, 125) + 42 * .06 * (len(brand) - 1)) > room:
+        kw['size'] = 42 * room / wide
     # raised lettering: shadow, highlight, then the letters (one label for the gap check)
-    face.add(text_path('BORÉAL', w / 2, by + 2, style='fill:#0b0c0e;fill-opacity:.85', **kw),
-             text_path('BORÉAL', w / 2, by - 1.2, style='fill:#fff;fill-opacity:.14', **kw))
-    face.add(face.silk.text('BORÉAL', w / 2, by, style='fill:url(#kit-padType)', **kw))
+    face.add(text_path(brand, w / 2, by + 2, style='fill:#0b0c0e;fill-opacity:.85', **kw),
+             text_path(brand, w / 2, by - 1.2, style='fill:#fff;fill-opacity:.14', **kw))
+    face.add(face.silk.text(brand, w / 2, by, style='fill:url(#kit-padType)', **kw))
 
 
 def stomp_shell(w, h, pal, pedal, inset=13):
