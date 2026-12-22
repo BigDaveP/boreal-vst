@@ -80,6 +80,9 @@ pub struct Object {
     pub needle: Option<NeedleSpec>,
     #[serde(default)]
     pub vfd: Option<Vfd>,
+    /// The live tuner's segments, right of its note.
+    #[serde(default)]
+    pub strip: Option<Strip>,
     #[serde(default)]
     pub overlays: Vec<Overlay>,
     /// The tuner's modes printed on its scale, in order (`tn1_big`).
@@ -183,6 +186,18 @@ pub struct Vfd {
     pub color: Color32,
     pub dim: f32,
     pub glow_blur: f32,
+}
+
+/// A row of `count` segments of `w` × `h`, the first with its top left
+/// corner at `(x, y)`, then one every `step`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Strip {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub step: f32,
+    pub count: usize,
 }
 
 /// A mode printed on the tuner's scale, and the LED above it (−10 … +10).

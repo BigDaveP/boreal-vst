@@ -433,8 +433,8 @@ impl MeterState {
     }
 }
 
-/// What the big TN-1 lights in one frame, besides CHECK (lit while it is
-/// open).
+/// What the TN-1 lights in one frame, besides CHECK (lit while it is open
+/// or has a reading), and the reading behind it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lights {
     /// The lit LEDs of the scale, −10 … +10.
@@ -445,6 +445,9 @@ pub struct Lights {
     pub glyph: Option<char>,
     /// The sharp dot.
     pub sharp: bool,
+    /// The reading shown, held a second after the note; the lights may show
+    /// something else for a moment after a click.
+    pub reading: Option<TunerReading>,
 }
 
 /// How long the chosen mode's LED shows after a MODE click, seconds
@@ -472,7 +475,7 @@ pub struct Press {
     pub clicked: bool,
 }
 
-/// The big pedal's state between frames: the hold, the meter, what a
+/// The TN-1's state between frames, open or not: the hold, the meter, what a
 /// button click shows for a moment, the STREAM / CENT press and the
 /// brightness.
 #[derive(Clone, Debug, Default)]
@@ -491,11 +494,8 @@ pub struct TunerPanel {
 }
 
 impl TunerPanel {
-    /// Forgets the last reading, and a STREAM / CENT press that the tuner
-    /// closed on (the tuner opens again).
-    pub fn clear_reading(&mut self) {
-        self.hold = TunerHold::default();
-        self.meter = MeterState::default();
+    /// Forgets a STREAM / CENT press: the tuner closed on it.
+    pub fn drop_press(&mut self) {
         self.meter_press = None;
     }
 
@@ -609,6 +609,7 @@ impl TunerPanel {
             lights.glyph = reading.map(|r| r.glyph);
             lights.sharp = reading.is_some_and(|r| r.sharp);
         }
+        lights.reading = reading;
         &self.lights
     }
 }

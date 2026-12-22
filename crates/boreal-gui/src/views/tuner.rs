@@ -55,6 +55,18 @@ pub struct Look<'a> {
     pub bright: bool,
 }
 
+impl Look<'_> {
+    /// Whether the big pedal's lamp `name` is lit; the plug is in the jack
+    /// of `output`.
+    fn lit(&self, name: &str) -> bool {
+        match name {
+            "plug_output" => self.output == TunerOutput::Output,
+            "plug_bypass" => self.output == TunerOutput::Bypass,
+            _ => lit(name, self.lights),
+        }
+    }
+}
+
 /// What the open tuner took this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shown {
@@ -97,13 +109,11 @@ pub fn segments(glyph: char) -> u8 {
     }
 }
 
-/// Whether the big pedal's lamp `name` is lit. CHECK is, while it is open;
-/// the plug is in the jack of `output`.
-fn lit(name: &str, lights: &Lights, segs: u8, output: TunerOutput) -> bool {
+/// Whether `lights` light the TN-1's lamp `name`, on the big pedal and on
+/// the small one. CHECK always is: a pedal that is off paints none.
+pub(super) fn lit(name: &str, lights: &Lights) -> bool {
     match name {
         "check" => true,
-        "plug_output" => output == TunerOutput::Output,
-        "plug_bypass" => output == TunerOutput::Bypass,
         "flat_arrow" => lights.flat_arrow,
         "sharp_arrow" => lights.sharp_arrow,
         "sharp" => lights.sharp,
@@ -112,7 +122,7 @@ fn lit(name: &str, lights: &Lights, segs: u8, output: TunerOutput) -> bool {
                 led.parse::<i8>().is_ok_and(|i| lights.leds.contains(&i))
             } else if let Some(seg) = name.strip_prefix("seg_") {
                 match seg.as_bytes() {
-                    [s @ b'a'..=b'g'] => segs >> (s - b'a') & 1 == 1,
+                    [s @ b'a'..=b'g'] => lights.glyph.map_or(0, segments) >> (s - b'a') & 1 == 1,
                     _ => false,
                 }
             } else {
@@ -159,8 +169,6 @@ pub fn show(scene: &Scene, look: &Look) -> Shown {
     });
     shade(scene.painter, window, display);
     big.body();
-    let segs = look.lights.glyph.map_or(0, segments);
-    let on = |name: &str| lit(name, look.lights, segs, look.output);
     if look.bright {
         // The lights only, not the plugs.
         for lamp in big
@@ -170,7 +178,7 @@ pub fn show(scene: &Scene, look: &Look) -> Shown {
             .filter(|l| !l.name.starts_with("plug_"))
         {
             let center = big.at + vec2(lamp.cx, lamp.cy);
-            let (zoom, tint) = if on(&lamp.name) {
+            let (zoom, tint) = if look.lit(&lamp.name) {
                 (BRIGHT_HALO, BRIGHT_HALO_TINT)
             } else {
                 (1.0, BRIGHT_UNLIT_TINT)
@@ -180,7 +188,7 @@ pub fn show(scene: &Scene, look: &Look) -> Shown {
                 .paint_centred_with(scene.painter, &lamp.on, center, zoom, tint);
         }
     }
-    big.lamps(on);
+    big.lamps(|name| look.lit(name));
     Shown { click, meter }
 }
 
@@ -236,6 +244,34 @@ mod tests {
         }
     }
 
+    /// The digits, which the pedal still shows after a PITCH click (the
+    /// A4's last one, 0 to 9), as drawn by hand.
+    #[test]
+    fn digit_shapes() {
+        // Three rows each: top, upper sides and middle, lower sides and
+        // bottom.
+        for (digit, drawn) in [
+            ('0', [" _ ", "| |", "|_|"]),
+            ('1', ["   ", "  |", "  |"]),
+            ('2', [" _ ", " _|", "|_ "]),
+            ('3', [" _ ", " _|", " _|"]),
+            ('4', ["   ", "|_|", "  |"]),
+            ('5', [" _ ", "|_ ", " _|"]),
+            ('6', [" _ ", "|_ ", "|_|"]),
+            ('7', [" _ ", "  |", "  |"]),
+            ('8', [" _ ", "|_|", "|_|"]),
+            ('9', [" _ ", "|_|", " _|"]),
+        ] {
+            // Segments a to g, by row and column.
+            let at = [(0, 1), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0), (1, 1)];
+            for (i, (row, col)) in at.into_iter().enumerate() {
+                let want = drawn[row].as_bytes()[col] != b' ';
+                let lit = segments(digit) >> i & 1 == 1;
+                assert_eq!(lit, want, "{digit}, segment {i}");
+            }
+        }
+    }
+
     #[test]
     fn every_lamp_answers() {
         let lights = Lights {
@@ -244,13 +280,19 @@ mod tests {
             sharp_arrow: false,
             glyph: Some('1'),
             sharp: true,
+            reading: None,
         };
-        let segs = segments('1');
+        let look = |output| Look {
+            lights: &lights,
+            output,
+            bright: false,
+        };
+        let bypass = look(TunerOutput::Bypass);
         let lamps = &Manifest::embedded().objects[OBJECT].lamps;
         let on: Vec<&str> = lamps
             .iter()
             .map(|l| l.name.as_str())
-            .filter(|n| lit(n, &lights, segs, TunerOutput::Bypass))
+            .filter(|n| bypass.lit(n))
             .collect();
         assert_eq!(
             on,
@@ -266,9 +308,9 @@ mod tests {
                 "plug_bypass"
             ]
         );
-        assert!(!lit("led_x", &lights, segs, TunerOutput::Output));
-        assert!(!lit("seg_h", &lights, segs, TunerOutput::Output));
-        assert!(lit("plug_output", &lights, segs, TunerOutput::Output));
-        assert!(!lit("plug_bypass", &lights, segs, TunerOutput::Output));
+        assert!(!lit("led_x", &lights));
+        assert!(!lit("seg_h", &lights));
+        assert!(look(TunerOutput::Output).lit("plug_output"));
+        assert!(!look(TunerOutput::Output).lit("plug_bypass"));
     }
 }

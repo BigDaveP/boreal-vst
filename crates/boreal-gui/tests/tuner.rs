@@ -1,8 +1,10 @@
 //! The TN-1 tuner: readings in each of its 14 modes, the cent and stream
 //! meters, the one-second hold, its MODE, STREAM / CENT and PITCH buttons,
-//! and opening and closing it.
+//! and opening and closing it. Then the live tuner: the same reading on the
+//! small pedal and in the top bar, the TN-1 open or not.
 
 use boreal_dsp::tuner::Reading;
+use boreal_gui::app::REPAINT_EVERY;
 use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::settings::UserSettings;
@@ -10,9 +12,13 @@ use boreal_gui::tuner_logic::{
     Lights, Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerOutput, TunerPanel,
     TunerReading, next_mode, read,
 };
+use boreal_gui::vfd;
 use boreal_gui::views::tuner::{SHADE, segments};
 use boreal_gui::{BorealApp, BorealUi, Shared};
-use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
+use egui::emath::GuiRounding;
+use egui::{
+    Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, ViewportId, pos2, vec2,
+};
 use egui_kittest::Harness;
 use nice_plug_core::params::Params;
 use nice_plug_core::params::internals::ParamPtr;
@@ -202,6 +208,10 @@ fn bass_shows_letters() {
     assert!(r.in_tune, "{}", r.cents);
     let r = reading(110.0, bass(3));
     assert_eq!(name(r), ('A', false, 2));
+    assert!(r.in_tune, "{}", r.cents);
+    // Across the octave: C3 ♭1 is B2, not B3.
+    let r = reading(123.47, bass(1));
+    assert_eq!(name(r), ('B', false, 2));
     assert!(r.in_tune, "{}", r.cents);
 }
 
@@ -816,6 +826,80 @@ impl Rig {
     fn vfd_dots(&self) -> usize {
         self.vfd_dot_centres().len()
     }
+
+    /// The rectangles painted this frame inside `area`, back to front:
+    /// each with its colour, the blurred ones (glows) left out.
+    fn rects_in(&self, area: Rect) -> Vec<(Rect, Color32)> {
+        let shapes = self.h.output().shapes.iter();
+        shapes
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) if r.blur_width == 0.0 && area.contains_rect(r.rect) => {
+                    Some((r.rect, r.fill))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What the live tuner says, read back from its lit dots.
+    fn live_text(&self) -> String {
+        let tuner = &Manifest::embedded().objects["live_tuner"];
+        let layout = tuner.vfd.as_ref().unwrap();
+        let [x, y, w, h] = layout.rect;
+        let area = Rect::from_min_size(pos2(tuner.x + x, tuner.y + y), vec2(w, h));
+        let origin = pos2(tuner.x + layout.origin[0], tuner.y + layout.origin[1]);
+        let mut cells: Vec<[u8; vfd::ROWS]> = Vec::new();
+        for (dot, fill) in self.rects_in(area) {
+            if fill != layout.color {
+                continue;
+            }
+            let at = dot.min - origin;
+            let pitch = layout.dot + layout.gap;
+            // The dots are on whole pixels, up to half a one away.
+            let cell = ((at.x + pitch / 2.0) / layout.cell_w) as usize;
+            let col = ((at.x - cell as f32 * layout.cell_w) / pitch).round() as usize;
+            let row = (at.y / pitch).round() as usize;
+            cells.resize(cells.len().max(cell + 1), [0; vfd::ROWS]);
+            cells[cell][row] |= 1 << (vfd::COLS - 1 - col);
+        }
+        let known = |rows: &[u8; vfd::ROWS]| {
+            "ABCDEFG#-0123456789"
+                .chars()
+                .find(|&c| vfd::glyph(c) == Some(rows))
+                .unwrap_or('?')
+        };
+        cells.iter().map(known).collect()
+    }
+
+    /// The live tuner's 15 segments, left to right.
+    fn live_strip(&self) -> Vec<(Rect, Color32)> {
+        // Right of three characters.
+        let area = Rect::from_min_max(pos2(620.0, 12.0), pos2(760.0, 45.0));
+        self.rects_in(area)
+    }
+
+    /// Its lit segments, -7..=7.
+    fn live_segments(&self) -> Vec<i8> {
+        let strip = self.live_strip();
+        assert_eq!(strip.len(), 15);
+        let lit = strip.iter().enumerate().filter(|(_, s)| s.1.is_opaque());
+        lit.map(|(i, _)| i as i8 - 7).collect()
+    }
+
+    /// The lamps of the TN-1 `object` lit this frame, in the manifest's
+    /// order; not the big one's plugs.
+    fn lit_lamps(&self, object: &str) -> Vec<&'static str> {
+        self.lamps_painted(object, |c| c == Color32::WHITE)
+    }
+
+    /// The same, painted with a tint `tint` accepts.
+    fn lamps_painted(&self, object: &str, tint: impl Fn(Color32) -> bool) -> Vec<&'static str> {
+        let lamps = Manifest::embedded().objects[object].lamps.iter();
+        lamps
+            .map(|l| l.name.as_str())
+            .filter(|n| !n.starts_with("plug_") && self.sprite_painted(object, n, 1.0, &tint))
+            .collect()
+    }
 }
 
 fn mode_led(index: usize) -> i8 {
@@ -1395,6 +1479,366 @@ fn reduced_motion_shows_cents_at_once() {
     assert!(s.lit().is_empty());
 }
 
+// --------------------------------------------------------- the live tuner
+
+/// D2 and, on the 7-segment display, its lower case `d`.
+const D2: f32 = 73.416;
+const D_SEGS: [&str; 5] = ["seg_b", "seg_c", "seg_d", "seg_e", "seg_g"];
+
+/// `hz` moved by `cents`.
+fn detuned(hz: f32, cents: f32) -> f32 {
+    hz * 2f32.powf(cents / 1200.0)
+}
+
+/// The TN-1 closed: the note is on the top bar's display and on the small
+/// pedal all the same, and the sound is not muted.
+#[test]
+fn live_tuner_reads_while_closed() {
+    let mut r = rig("live");
+    assert_eq!(r.live_text(), "--");
+    assert!(r.live_segments().is_empty());
+    assert!(r.lit_lamps("tn1").is_empty());
+
+    r.shared.tuner_hz.store(D2);
+    r.frames(2);
+    assert_eq!(r.live_text(), "D2");
+    assert_eq!(r.live_segments(), [0]);
+    let mut want = vec!["check", "flat_arrow", "sharp_arrow"];
+    want.extend(["led_-1", "led_0", "led_1"]);
+    want.extend(D_SEGS);
+    assert_eq!(r.lit_lamps("tn1"), want);
+    assert!(!r.open(), "the sound stays on");
+    assert!(r.lit_lamps("tn1_big").is_empty());
+
+    // 14 cents flat, once the pedal's needle has settled.
+    r.shared.tuner_hz.store(detuned(D2, -14.0));
+    r.frames(180);
+    assert_eq!(r.live_text(), "D2");
+    assert_eq!(r.live_segments(), [-2]);
+    let mut want = vec!["check", "flat_arrow", "led_-3"];
+    want.extend(D_SEGS);
+    assert_eq!(r.lit_lamps("tn1"), want);
+
+    // A sharp: F#3, 30 cents high.
+    r.shared.tuner_hz.store(detuned(185.0, 30.0));
+    r.frames(180);
+    assert_eq!(r.live_text(), "F#3");
+    assert_eq!(r.live_segments(), [4]);
+    let want = [
+        "check",
+        "sharp_arrow",
+        "led_6",
+        "seg_a",
+        "seg_e",
+        "seg_f",
+        "seg_g",
+        "sharp",
+    ];
+    assert_eq!(r.lit_lamps("tn1"), want);
+}
+
+/// The strip as the approved mockup draws it: amber near, red far, green
+/// and 6 px taller in the centre; the 14 others at 16 %.
+#[test]
+fn live_tuner_strip_colours() {
+    let green = Color32::from_rgb(0x53, 0xf2, 0xa8);
+    let amber = Color32::from_rgb(0xff, 0xb5, 0x2e);
+    let red = Color32::from_rgb(0xff, 0x4b, 0x3e);
+    let mut r = rig("strip");
+    for (cents, lit) in [(0.0, 7), (-14.0, 5), (14.0, 9), (-22.0, 4), (49.0, 14)] {
+        r.shared.tuner_hz.store(detuned(D2, cents));
+        r.frames(1);
+        let strip = r.live_strip();
+        assert_eq!(strip.len(), 15);
+        for (i, (rect, fill)) in strip.into_iter().enumerate() {
+            let colour = match i.abs_diff(7) {
+                0 => green,
+                1 | 2 => amber,
+                _ => red,
+            };
+            let want = if i == lit {
+                colour
+            } else {
+                colour.gamma_multiply(0.16)
+            };
+            assert_eq!(fill, want, "{cents} cents, segment {i}");
+            let height = if i == 7 { 16.0 } else { 10.0 };
+            assert!(near(rect.height(), height, 0.01), "{i}: {rect:?}");
+            assert!(near(rect.width(), 4.6, 0.01), "{i}: {rect:?}");
+            assert!(near(rect.center().y, 28.0, 0.01), "{i}: {rect:?}");
+            assert!(near(rect.left(), 623.0 + 8.6 * i as f32, 0.01), "{rect:?}");
+        }
+    }
+}
+
+/// At 100 %, where a dot is 2.2 px, the dots of a sharp are all as large:
+/// some rounded to 2 px and others to 3 px run together into a blot.
+#[test]
+fn live_tuner_dots_are_even() {
+    let mut r = rig("dots");
+    r.shared.tuner_hz.store(185.0);
+    r.frames(1);
+    assert_eq!(r.live_text(), "F#3");
+    let display = Rect::from_min_max(pos2(552.0, 11.0), pos2(622.0, 45.0));
+    let dots = r.rects_in(display);
+    assert_eq!(dots.len(), 3 * vfd::ROWS * vfd::COLS);
+    for (dot, _) in dots {
+        // As egui draws it.
+        let px = dot.round_to_pixels(1.0);
+        assert_eq!(px.size(), vec2(2.0, 2.0), "{dot:?}");
+    }
+}
+
+/// The note goes: it stays a second, then the display shows `--` and the
+/// small pedal is dark.
+#[test]
+fn live_tuner_goes_blank() {
+    let mut r = rig("blank");
+    r.shared.tuner_hz.store(D2);
+    r.frames(120);
+    r.shared.tuner_hz.store(0.0);
+    r.frames(54);
+    assert_eq!(r.live_text(), "D2", "at 0.9 s");
+    assert_eq!(r.live_segments(), [0]);
+    assert!(r.lamp_lit("tn1", "check") && r.lamp_lit("tn1", "seg_d"));
+    r.frames(18);
+    assert_eq!(r.live_text(), "--", "at 1.2 s");
+    assert!(r.live_segments().is_empty());
+    assert!(r.lit_lamps("tn1").is_empty());
+}
+
+/// The host stops calling the plugin with a note held: 0.2 s, then the
+/// second of hold.
+#[test]
+fn live_tuner_dark_when_the_host_stops() {
+    let mut r = rig("live-stopped");
+    let note = Reading {
+        freq_hz: D2,
+        clarity: 1.0,
+    };
+    for _ in 0..60 {
+        r.shared.publish(512, (0.1, 0.1), 0.1, Some(note));
+        r.frames(1);
+    }
+    r.frames(66);
+    assert_eq!(r.live_text(), "D2", "at 1.1 s");
+    r.frames(14);
+    assert_eq!(r.live_text(), "--", "at 1.33 s");
+    assert!(r.live_segments().is_empty());
+    assert!(r.lit_lamps("tn1").is_empty());
+}
+
+/// A window opened again shows nothing of the last one; the settings panel
+/// does not stop the live tuner.
+#[test]
+fn live_tuner_survives_reopen() {
+    for notify in [true, false] {
+        let mut r = rig(if notify { "live-reopen" } else { "live-silent" });
+        r.shared.tuner_hz.store(D2);
+        r.frames(60);
+        assert_eq!(r.live_text(), "D2");
+        r.shared.tuner_hz.store(0.0);
+        if notify {
+            r.h.state_mut().editor_closed();
+        }
+        r.h.state_mut().release_textures();
+        // The new window's first frames.
+        let spare = window(BorealUi::new(
+            Box::new(FakeBridge::default()),
+            Arc::new(Shared::default()),
+            UserSettings::default(),
+        ));
+        let boreal = std::mem::replace(&mut r.h, spare).into_state();
+        r.h = Harness::builder()
+            .with_size(vec2(1200.0, 870.0))
+            .with_step_dt(DT)
+            .with_max_steps(1)
+            .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
+        assert_eq!(r.live_text(), "--", "notify: {notify}");
+        assert!(r.lit_lamps("tn1").is_empty());
+
+        r.h.state_mut().open_settings();
+        r.shared.tuner_hz.store(D2);
+        r.frames(2);
+        assert!(r.h.state().settings_open());
+        assert_eq!(r.live_text(), "D2");
+        r.shared.tuner_hz.store(110.0);
+        r.frames(2);
+        assert_eq!(r.live_text(), "A2");
+        assert!(!r.open());
+    }
+}
+
+/// Opened during a note, the big TN-1 shows it in the first frame that
+/// draws the pedal (it fades in), its needle where the small one's was; so
+/// it does within the second of hold.
+#[test]
+fn opening_keeps_the_note() {
+    let mut r = rig("keeps");
+    r.shared.tuner_hz.store(detuned(D2, -14.0));
+    r.frames(180);
+    let small = r.lit_lamps("tn1");
+    assert!(small.contains(&"led_-3"), "{small:?}");
+    for hz in [detuned(D2, -14.0), 0.0] {
+        r.shared.tuner_hz.store(hz);
+        r.shared.tuner_open.store(true, Ordering::Relaxed);
+        r.frames(1);
+        if !r.textures().iter().any(|t| t == "tn1_big") {
+            // egui only measures a layer in its very first frame.
+            r.frames(1);
+        }
+        assert!(r.textures().iter().any(|t| t == "tn1_big"));
+        assert_eq!(r.lamps_painted("tn1_big", |c| c.a() > 0), small, "{hz} Hz");
+        assert_eq!(r.lit_lamps("tn1"), small, "both alike");
+        r.shared.tuner_open.store(false, Ordering::Relaxed);
+        r.frames(1);
+        assert_eq!(r.lit_lamps("tn1"), small);
+    }
+}
+
+/// A click on the display or the fork opens the TN-1; the next one, which
+/// lands outside the big pedal, closes it.
+#[test]
+fn live_tuner_click_opens() {
+    let mut r = rig("live-click");
+    for (object, zone) in [("live_tuner", "open"), ("topbar", "fork")] {
+        assert!(!r.open());
+        r.click(hit_at(object, zone));
+        assert!(r.open(), "{object}");
+        r.click(hit_at(object, zone));
+        assert!(!r.open(), "{object}");
+    }
+}
+
+/// Closed without a note, the small pedal is dark, whatever a button of the
+/// big one was still showing; open, it shows what the big one does.
+#[test]
+fn small_pedal_follows_the_big_one() {
+    let mut r = rig("mirror");
+    r.key(Key::T);
+    assert_eq!(r.lit_lamps("tn1"), ["check"]);
+    r.click(hit_at("tn1_big", "mode"));
+    r.click(hit_at("tn1_big", "pitch_up"));
+    let big = r.lit_lamps("tn1_big");
+    assert!(big.iter().any(|l| l.starts_with("led_")), "{big:?}");
+    assert!(big.iter().any(|l| l.starts_with("seg_")), "{big:?}");
+    assert_eq!(r.lit_lamps("tn1"), big);
+    r.key(Key::T);
+    assert!(!r.open());
+    assert!(r.lit_lamps("tn1").is_empty());
+
+    // While A4 shows on the big pedal, the live tuner still names the note.
+    r.shared.tuner_hz.store(82.41);
+    r.key(Key::T);
+    r.click(hit_at("tn1_big", "pitch_down"));
+    assert_eq!(r.h.state().tuner_lights().glyph, Some('0'));
+    assert_eq!(r.live_text(), "E2");
+
+    // High brightness is the big pedal's alone.
+    r.frames(120);
+    let at = hit_at("tn1_big", "stream_cent");
+    r.move_to(at);
+    r.button(at, PointerButton::Primary, true);
+    r.frames(125);
+    r.button(at, PointerButton::Primary, false);
+    r.frames(2);
+    assert!(r.h.state().tuner_bright());
+    assert!(r.sprite_painted("tn1_big", "led_10", 1.0, |c| c.a() < 255));
+    assert!(!r.sprite_painted("tn1", "led_10", 1.0, |c| c.a() < 255));
+}
+
+/// STREAM / CENT held as the TN-1 closes: the press is lost, and does
+/// nothing when it opens again.
+#[test]
+fn closing_drops_the_press() {
+    let mut r = rig("press");
+    r.shared.tuner_hz.store(D2);
+    r.key(Key::T);
+    let at = hit_at("tn1_big", "stream_cent");
+    r.move_to(at);
+    r.h.step();
+    r.button(at, PointerButton::Primary, true);
+    r.frames(60);
+    r.key(Key::T);
+    assert!(!r.open());
+    r.frames(120);
+    r.button(at, PointerButton::Primary, false);
+    r.h.step();
+    r.key(Key::T);
+    r.frames(2);
+    assert!(r.open());
+    assert!(!r.h.state().tuner_bright());
+    assert_eq!(r.h.state().settings().tuner_meter, Meter::Cent);
+}
+
+/// Once the first frame has loaded the textures, no frame of the live tuner
+/// makes or changes one, whatever the note does; and the window asks for
+/// its next frame no sooner than without a note.
+#[test]
+fn live_tuner_makes_no_texture() {
+    let shared = Arc::new(Shared::default());
+    let mut boreal = BorealUi::new(
+        Box::new(FakeBridge::default()),
+        shared.clone(),
+        UserSettings::default(),
+    )
+    .with_settings_path(PathBuf::from("unused.toml"));
+    // Not the harness, which takes the texture updates for itself.
+    let ctx = egui::Context::default();
+    let mut frame = |i: u32| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 870.0))),
+            time: Some(f64::from(i) / 60.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| boreal.ui(ui));
+        let changed = out.textures_delta.set.len() + out.textures_delta.free.len();
+        out.textures_delta.clear();
+        let delay = out.viewport_output[&ViewportId::ROOT].repaint_delay;
+        (changed, delay)
+    };
+    assert!(frame(0).0 > 50, "the scene's textures");
+    frame(1);
+    for i in 2..400 {
+        let hz = match i {
+            2..60 => 0.0,
+            // A note that moves, then others, then none.
+            60..200 => D2 + 0.02 * i as f32,
+            200..240 => 110.0,
+            240..280 => 185.0,
+            _ => 0.0,
+        };
+        shared.tuner_hz.store(hz);
+        assert_eq!(frame(i), (0, REPAINT_EVERY), "frame {i}, {hz} Hz");
+    }
+}
+
+/// A held note paints the very same shapes from one frame to the next, and
+/// one that moves only changes its lights.
+#[test]
+fn live_tuner_changes_only_its_lights() {
+    let mut r = rig("cost");
+    let shapes = |r: &Rig| -> Vec<Shape> {
+        let shapes = r.h.output().shapes.iter();
+        shapes.map(|s| s.shape.clone()).collect()
+    };
+    r.shared.tuner_hz.store(detuned(D2, -14.0));
+    r.frames(180);
+    let held = shapes(&r);
+    r.frames(1);
+    assert!(shapes(&r) == held, "a held note paints the same");
+
+    r.shared.tuner_hz.store(detuned(D2, -7.0));
+    r.frames(180);
+    assert_eq!(r.live_segments(), [-1]);
+    let moved = shapes(&r);
+    assert_eq!(moved.len(), held.len());
+    let changed = held.iter().zip(&moved).filter(|(a, b)| a != b).count();
+    // The two segments and the glow between them in the bar, one LED on the
+    // pedal.
+    assert_eq!(changed, 4);
+}
+
 // --------------------------------------------------------------- snapshots
 
 #[cfg(feature = "snapshots")]
@@ -1409,6 +1853,12 @@ fn snapshot(name: &str, hz: f32, tuner_mode: u8) {
 /// The big tuner on `hz` after `steps` frames at 60 per second.
 #[cfg(feature = "snapshots")]
 fn snapshot_after(name: &str, hz: f32, settings: UserSettings, steps: usize) {
+    snapshot_window(name, hz, settings, steps, true);
+}
+
+/// The window on `hz` after `steps` frames, the TN-1 `open` or not.
+#[cfg(feature = "snapshots")]
+fn snapshot_window(name: &str, hz: f32, settings: UserSettings, steps: usize, open: bool) {
     let shared = Arc::new(Shared::default());
     // Nothing is clicked, so nothing is saved there.
     let boreal = BorealUi::new(
@@ -1417,7 +1867,7 @@ fn snapshot_after(name: &str, hz: f32, settings: UserSettings, steps: usize) {
         settings,
     )
     .with_settings_path(PathBuf::from("unused.toml"));
-    shared.tuner_open.store(true, Ordering::Relaxed);
+    shared.tuner_open.store(open, Ordering::Relaxed);
     shared.tuner_hz.store(hz);
     let mut h = Harness::builder()
         .with_size(vec2(1200.0, 870.0))
@@ -1472,4 +1922,20 @@ fn snapshot_tuner_in_tune() {
 #[test]
 fn snapshot_tuner_guitar() {
     snapshot("snapshot_tuner_guitar", 110.6, 10);
+}
+
+/// The TN-1 closed: D2, 14 cents flat, in the top bar and on the small
+/// pedal.
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_live_tuner_flat() {
+    let (hz, settings) = (detuned(D2, -14.0), UserSettings::default());
+    snapshot_window("snapshot_live_tuner_flat", hz, settings, 180, false);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_live_tuner_in_tune() {
+    let settings = UserSettings::default();
+    snapshot_window("snapshot_live_tuner_in_tune", D2, settings, 180, false);
 }

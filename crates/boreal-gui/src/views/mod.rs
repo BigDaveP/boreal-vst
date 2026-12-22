@@ -3,6 +3,7 @@
 //! over them, and the top bar over everything.
 
 pub mod floor;
+pub mod live_tuner;
 pub mod settings;
 pub mod stage;
 pub mod topbar;
@@ -11,7 +12,7 @@ pub mod tuner;
 use crate::assets::{self, Assets, Object};
 use crate::bridge::Bridge;
 use crate::shared::Shared;
-use crate::tuner_logic::{Press, TunerOutput};
+use crate::tuner_logic::{Lights, Press, TunerOutput};
 use crate::vfd;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
 use egui::{
@@ -31,7 +32,7 @@ pub const OBJECTS: &[&str] = &[
     "forge_a",
     "floor_cables",
     "topbar",
-    "live_tuner",
+    live_tuner::OBJECT,
     "vu_in",
     "vu_out",
 ];
@@ -86,12 +87,12 @@ pub struct Painted {
 }
 
 /// The whole window, back to front, with `vfd_text` on the top bar's
-/// display.
-pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> Painted {
-    let jack = floor::paint_pedals(scene);
+/// display and `lights` on the TN-1 and the live tuner.
+pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str, lights: &Lights) -> Painted {
+    let jack = floor::paint_pedals(scene, lights);
     stage::paint(scene);
     floor::paint_cables(scene);
-    let cog = topbar::paint(scene, meters, vfd_text);
+    let cog = topbar::paint(scene, meters, vfd_text, lights.reading.as_ref());
     Painted { cog, jack }
 }
 

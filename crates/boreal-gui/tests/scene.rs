@@ -9,7 +9,6 @@ use egui::{Rect, pos2, vec2};
 use egui_kittest::Harness;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 fn gen_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/gen")
@@ -281,30 +280,6 @@ fn cable_clears_the_controls() {
         );
         assert_eq!(alpha(input), 255, "{layer} stops short of the amp");
     }
-}
-
-/// The tuner's display in the top bar, dark (`--`) for now: a click on it
-/// opens the TN-1.
-#[test]
-fn live_tuner_opens_the_tuner() {
-    let shared = Arc::new(Shared::default());
-    let ui = BorealUi::new(Box::new(bridge()), shared.clone(), UserSettings::default())
-        .with_settings_path(PathBuf::from("unused.toml"));
-    let mut h = harness(ui, 1.0);
-    h.run_steps(2);
-    assert!(!shared.tuner_open.load(Ordering::Relaxed));
-    let (_, open) = controls("live_tuner").remove(0);
-    for pressed in [true, false] {
-        h.hover_at(open.center());
-        h.event(egui::Event::PointerButton {
-            pos: open.center(),
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-        h.step();
-    }
-    assert!(shared.tuner_open.load(Ordering::Relaxed));
 }
 
 /// The TN-1's two outputs (rule R42), on the floor and in its big view:

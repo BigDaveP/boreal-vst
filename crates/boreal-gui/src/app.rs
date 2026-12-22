@@ -149,10 +149,8 @@ pub struct BorealUi {
     levels: Levels,
     /// The system's reduced-motion setting, read at most once a second.
     reduce_motion: (bool, Option<Instant>),
-    /// The TN-1 open in full: its hold, meter and button feedback.
+    /// The TN-1, open or not: its hold, meter and button feedback.
     tuner: TunerPanel,
-    /// The tuner was open at the end of the last frame.
-    tuner_was_open: bool,
     /// The window's clock (egui time) at the last frame.
     last_time: f64,
     /// What the top bar's display showed in the last frame.
@@ -189,7 +187,6 @@ impl BorealUi {
             levels: Levels::default(),
             reduce_motion: (false, None),
             tuner: TunerPanel::default(),
-            tuner_was_open: false,
             last_time: 0.0,
             vfd: Cow::Borrowed(VFD_INIT),
             default_lang: i18n::default_lang(),
@@ -256,7 +253,7 @@ impl BorealUi {
         self.settings_path.as_deref()
     }
 
-    /// What the big TN-1 lit in the last frame it was open.
+    /// The TN-1's lights in the last frame, open or not.
     pub fn tuner_lights(&self) -> &Lights {
         self.tuner.lights()
     }
@@ -462,11 +459,9 @@ impl BorealUi {
         );
     }
 
-    /// One frame of the open tuner: its lights from the published pitch.
-    fn step_tuner(&mut self, now: f64, dt: f32) -> &Lights {
-        if !self.tuner_was_open {
-            self.tuner.clear_reading();
-        }
+    /// One frame of the tuner, open or not: its lights from the published
+    /// pitch.
+    fn step_tuner(&mut self, now: f64, dt: f32) {
         let reduce = self.reduce_motion(Instant::now());
         let mode_led = Manifest::embedded().objects[views::tuner::OBJECT]
             .modes
@@ -474,7 +469,7 @@ impl BorealUi {
             .map_or(0, |m| m.led);
         let hz = self.levels.tuner_hz;
         self.tuner
-            .frame(hz, &self.settings, mode_led, now, dt, reduce)
+            .frame(hz, &self.settings, mode_led, now, dt, reduce);
     }
 
     /// The TN-1's cable goes to the jack of `output` (rule R42): the audio
@@ -579,7 +574,6 @@ impl BorealUi {
         self.end_gestures();
         self.release_textures();
         self.tuner.reset();
-        self.tuner_was_open = false;
     }
 
     /// A window opens: nothing of the last one comes back, whatever
@@ -644,6 +638,7 @@ impl BorealUi {
         self.check_size(&ctx);
         self.step_meters(dt);
         self.keys(&ctx);
+        self.step_tuner(now, dt);
         self.vfd = if self.tuner.pitch_shown(now) {
             Cow::Owned(vfd_a4(a4_whole_hz(self.settings.a4_hz)))
         } else {
@@ -666,7 +661,7 @@ impl BorealUi {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            painted = views::paint(&scene, meters, &self.vfd);
+            painted = views::paint(&scene, meters, &self.vfd, self.tuner.lights());
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.
@@ -681,9 +676,8 @@ impl BorealUi {
         // that the scene below takes no click.
         let open = self.shared.tuner_open.load(Ordering::Relaxed);
         if open {
-            let lights = self.step_tuner(now, dt).clone();
             let look = Look {
-                lights: &lights,
+                lights: self.tuner.lights(),
                 output: self.settings.tuner_output,
                 bright: self.tuner.bright(),
             };
@@ -696,6 +690,8 @@ impl BorealUi {
             if let Some(click) = shown.click {
                 self.tuner_click(click, now);
             }
+        } else {
+            self.tuner.drop_press();
         }
         // Opening the panel closes the tuner: a tuner open with the panel
         // was opened after it, and closes it.
@@ -717,7 +713,6 @@ impl BorealUi {
                 self.settings_action(action);
             }
         }
-        self.tuner_was_open = open;
         ctx.request_repaint_after(REPAINT_EVERY);
     }
 }

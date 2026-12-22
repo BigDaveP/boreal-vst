@@ -217,8 +217,17 @@ fn erf(x: f32) -> f32 {
 }
 
 /// Dots narrower than this many pixels are antialiased ([`cover`]): snapped
-/// to whole pixels, as egui does, some rows would touch and a `1` read `i`.
+/// to whole pixels ([`snap`]), some rows would touch and a `1` read `i`.
 const SNAPPED_DOT_PX: f32 = 2.0;
+
+/// `dot` on whole pixels, the same size wherever it is. egui rounds each
+/// edge on its own, which makes some dots a pixel larger: they touch the
+/// next ones, and a `#` is a blot at 100 %.
+fn snap(dot: Rect, ppp: f32) -> Rect {
+    let min = (dot.min.to_vec2() * ppp).round() / ppp;
+    let size = (dot.size() * ppp).round() / ppp;
+    Rect::from_min_size(min.to_pos2(), size)
+}
 
 /// `dot` in `mesh`, each pixel it touches filled by the share it covers.
 fn cover(mesh: &mut Mesh, dot: Rect, color: Color32, ppp: f32) {
@@ -246,7 +255,7 @@ pub fn draw(painter: &Painter, at: Pos2, vfd: &Vfd, glow: Option<&TextureHandle>
     let fill = |dots: &[Rect], color: Color32| {
         if vfd.dot * ppp >= SNAPPED_DOT_PX {
             for &dot in dots {
-                painter.rect_filled(dot, 0.0, color);
+                painter.rect_filled(snap(dot, ppp), 0.0, color);
             }
         } else {
             let mut mesh = Mesh::default();

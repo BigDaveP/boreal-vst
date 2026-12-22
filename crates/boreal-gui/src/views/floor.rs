@@ -3,8 +3,8 @@
 //! from its OUTPUT or its BYPASS jack (rule R42): a click on a jack moves
 //! it there.
 
-use super::Scene;
-use crate::tuner_logic::TunerOutput;
+use super::{Scene, tuner};
+use crate::tuner_logic::{Lights, TunerOutput};
 use std::sync::atomic::Ordering;
 
 /// The cables layer, the TN-1's cable in OUTPUT…
@@ -18,10 +18,11 @@ const JACKS: [(&str, TunerOutput); 2] = [
     ("jack_bypass", TunerOutput::Bypass),
 ];
 
-/// The floor, then the pedals. A click on the TN-1's pedal opens the tuner;
-/// its CHECK LED is lit while the tuner is open. Returns the TN-1's jack
-/// clicked this frame, if any.
-pub fn paint_pedals(scene: &Scene) -> Option<TunerOutput> {
+/// The floor, then the pedals. A click on the TN-1's pedal opens the tuner.
+/// It shows `lights`, as the big view does, while there is a reading or the
+/// tuner is open, and is dark otherwise. Returns the TN-1's jack clicked
+/// this frame, if any.
+pub fn paint_pedals(scene: &Scene, lights: &Lights) -> Option<TunerOutput> {
     scene.object("floor").body();
     let tn1 = scene.object("tn1");
     if tn1.clicked("pedal") {
@@ -35,7 +36,8 @@ pub fn paint_pedals(scene: &Scene) -> Option<TunerOutput> {
     }
     tn1.body();
     let open = scene.shared.tuner_open.load(Ordering::Relaxed);
-    tn1.lamps(|name| open && name == "check");
+    let on = open || lights.reading.is_some();
+    tn1.lamps(|name| on && tuner::lit(name, lights));
     for name in ["clamp", "ember"] {
         let pedal = scene.object(name);
         pedal.pedal_switch();

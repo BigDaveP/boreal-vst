@@ -1,13 +1,19 @@
 //! The top bar: plate, display, live tuner, fork, IN/OUT meters, volume and
 //! cog.
 
-use super::{Meters, Scene};
-use crate::i18n::VFD_NO_NOTE;
+use super::{Meters, Scene, live_tuner};
+use crate::tuner_logic::TunerReading;
 use std::sync::atomic::Ordering;
 
-/// The bar with `vfd_text` on its display. A click on the fork opens or
-/// closes the tuner; `true` when the cog was clicked (the settings panel).
-pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> bool {
+/// The bar with `vfd_text` on its display and `reading` on the live tuner.
+/// A click on the fork opens or closes the tuner; `true` when the cog was
+/// clicked (the settings panel).
+pub fn paint(
+    scene: &Scene,
+    meters: Meters,
+    vfd_text: &str,
+    reading: Option<&TunerReading>,
+) -> bool {
     let bar = scene.object("topbar");
     if bar.clicked("fork") {
         scene.shared.tuner_open.fetch_xor(true, Ordering::Relaxed);
@@ -18,14 +24,7 @@ pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> bool {
     bar.display(vfd_text);
     bar.overlays();
 
-    // The live tuner: a click opens the TN-1.
-    let tuner = scene.object("live_tuner");
-    if tuner.clicked("open") {
-        scene.shared.tuner_open.store(true, Ordering::Relaxed);
-    }
-    tuner.body();
-    tuner.display(VFD_NO_NOTE);
-    tuner.overlays();
+    live_tuner::paint(scene, reading);
 
     for (name, pos) in [("vu_in", meters.vu_in), ("vu_out", meters.vu_out)] {
         let vu = scene.object(name);
