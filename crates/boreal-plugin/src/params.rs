@@ -6,7 +6,8 @@
 
 use boreal_dsp::amp::forge::FORGE_GEQ_RANGE_DB;
 use boreal_dsp::amp::{FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings};
-use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB};
+use boreal_dsp::cab::mic::DISTANCE_MAX_CM;
+use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
@@ -40,6 +41,14 @@ fn db(name: &str, default: f32, (min, max): (f32, f32)) -> FloatParam {
         .with_unit(" dB")
         .with_step_size(0.1)
         .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+/// A place on the cabinet's front, 0..1, shown in percent.
+fn place(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 1.0 })
+        .with_unit(" %")
+        .with_value_to_string(formatters::v2s_f32_percentage(0))
+        .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
 #[derive(Params)]
@@ -197,6 +206,12 @@ pub struct CabParams {
     pub on: BoolParam,
     #[id = "a_cab_level"]
     pub level: FloatParam,
+    #[id = "a_mic_x"]
+    pub mic_x: FloatParam,
+    #[id = "a_mic_y"]
+    pub mic_y: FloatParam,
+    #[id = "a_mic_distance"]
+    pub mic_distance: FloatParam,
 }
 
 impl Default for BorealParams {
@@ -388,6 +403,19 @@ impl CabParams {
         Self {
             on: BoolParam::new("CAB On", d.on),
             level: db("CAB Level", d.level_db, (LEVEL_MIN_DB, LEVEL_MAX_DB)),
+            mic_x: place("MIC Across", d.mic.x),
+            mic_y: place("MIC Down", d.mic.y),
+            mic_distance: FloatParam::new(
+                "MIC Distance",
+                d.mic.distance_cm,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: DISTANCE_MAX_CM,
+                },
+            )
+            .with_unit(" cm")
+            .with_step_size(0.1)
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
         }
     }
 }
@@ -417,6 +445,11 @@ impl BorealParams {
             cab: CabSettings {
                 on: self.cab_a.on.value(),
                 level_db: self.cab_a.level.value(),
+                mic: MicSettings {
+                    x: self.cab_a.mic_x.value(),
+                    y: self.cab_a.mic_y.value(),
+                    distance_cm: self.cab_a.mic_distance.value(),
+                },
             },
             out_db: self.out_volume.value(),
             board: self.board.order(),
@@ -503,6 +536,9 @@ mod tests {
             "a_forge_resonance",
             "a_cab_on",
             "a_cab_level",
+            "a_mic_x",
+            "a_mic_y",
+            "a_mic_distance",
         ]
         .iter()
         .map(|s| s.to_string())

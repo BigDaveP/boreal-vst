@@ -1,11 +1,13 @@
-//! The stage: FORGE A on its cab.
+//! The stage: the cabinet, and FORGE A beside it.
 
-use super::{Placed, Scene};
+use super::{Placed, Scene, cab, cables};
+use crate::layout::Floor;
 use crate::widgets::channel;
 
-pub fn paint(scene: &Scene) {
+pub fn paint(scene: &Scene, floor: &Floor) {
     scene.object("stage").body();
-    scene.object("cab_a").body();
+    cables::behind(scene, floor);
+    cab::paint(scene);
 
     let forge = scene.object("forge_a");
     forge.channel_buttons();

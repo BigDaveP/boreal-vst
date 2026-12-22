@@ -9,11 +9,13 @@
 
 pub mod channel;
 pub mod knob;
+pub mod mic;
 pub mod slider;
 pub mod switch;
 
 pub use channel::ChannelButtons;
 pub use knob::Knob;
+pub use mic::Mic;
 pub use slider::EqSlider;
 pub use switch::Switch;
 

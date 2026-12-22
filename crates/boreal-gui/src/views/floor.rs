@@ -6,13 +6,13 @@
 use super::browser::{INK_200, LINE_CONTROL, text};
 use super::{Placed, Scene, cables, tuner};
 use crate::app::{MEDIUM, SEMI_BOLD};
-use crate::board::{Part, TN1};
+use crate::board::TN1;
 use crate::i18n::{Lang, Text, tr};
 use crate::layout::{Floor, Spot};
 use crate::tuner_logic::{Lights, TunerOutput};
 use egui::{
     Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    pos2,
 };
 use std::sync::atomic::Ordering;
 
@@ -75,7 +75,6 @@ pub fn paint_pedals(scene: &Scene, look: &Look) -> Done {
         paint(&pedal, entry.id, look.lights, true);
     }
     cables::plugs(scene, spots, zoom, bypass);
-    parts(scene, look);
     done.browse = add_button(scene, look.lang);
     done
 }
@@ -83,7 +82,7 @@ pub fn paint_pedals(scene: &Scene, look: &Look) -> Done {
 /// The cables over the stage.
 pub fn paint_cables(scene: &Scene, floor: &Floor) {
     let bypass = scene.shared.tuner_bypass.load(Ordering::Relaxed);
-    cables::over_stage(scene, &floor.spots, floor.zoom, floor.two_rows, bypass);
+    cables::over_stage(scene, floor, bypass);
 }
 
 /// A drag of the box at `rect` started. Run before the pedal's controls,
@@ -159,24 +158,6 @@ pub fn unknown(scene: &Scene, spot: &Spot, zoom: f32) {
         MEDIUM,
         INK_200,
     );
-}
-
-/// The names of the two parts, once the second one has a pedal.
-fn parts(scene: &Scene, look: &Look) {
-    let spots = &look.floor.spots;
-    if !spots.iter().any(|s| s.place.part == Part::After) {
-        return;
-    }
-    for (part, name) in [
-        (Part::Before, Text::BeforeAmp),
-        (Part::After, Text::AfterAmp),
-    ] {
-        if let Some(first) = spots.iter().find(|s| s.place.part == part) {
-            let at = first.rect.left_top() + vec2(0.0, -10.0) + scene.origin.to_vec2();
-            let name = tr(name, look.lang);
-            text(scene, at, Align2::LEFT_BOTTOM, name, 13.0, MEDIUM, INK_200);
-        }
-    }
 }
 
 fn add_button(scene: &Scene, lang: Lang) -> bool {

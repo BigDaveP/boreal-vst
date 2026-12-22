@@ -66,8 +66,8 @@
   },
   "images": {
     "cab_a": {
-      "h": 170,
-      "w": 658
+      "h": 404,
+      "w": 412
     },
     "cal_marker": {
       "h": 18,
@@ -172,6 +172,14 @@
     "live_tuner_glare": {
       "h": 12,
       "w": 202
+    },
+    "mic": {
+      "h": 320,
+      "w": 208
+    },
+    "mic_shadow": {
+      "h": 320,
+      "w": 208
     },
     "plug_front": {
       "h": 34,
@@ -585,8 +593,8 @@
   "objects": {
     "cab_a": {
       "image": "cab_a",
-      "x": 271,
-      "y": 700
+      "x": 44,
+      "y": 446
     },
     "clamp": {
       "hits": [
@@ -870,8 +878,8 @@
           "up": "toggle_up"
         }
       ],
-      "x": 271,
-      "y": 474
+      "x": 512,
+      "y": 632
     },
     "live_tuner": {
       "hits": [
@@ -921,6 +929,14 @@
       },
       "x": 551,
       "y": 10
+    },
+    "mic": {
+      "image": "mic",
+      "sprites": [
+        "mic_shadow"
+      ],
+      "x": 0,
+      "y": 0
     },
     "patch": {
       "image": "plug_front",

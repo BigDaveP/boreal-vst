@@ -326,6 +326,8 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "latch_up",
     "live_tuner",
     "live_tuner_glare",
+    "mic",
+    "mic_shadow",
     "plug_front",
     "plug_l",
     "plug_r",

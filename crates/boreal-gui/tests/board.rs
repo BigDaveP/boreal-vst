@@ -7,7 +7,7 @@ use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::catalog::{Shelf, hundred};
 use boreal_gui::layout::{Floor, Line};
 use boreal_gui::{Board, BorealUi, Bridge, Shared, SharedBoard, UserSettings};
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::PathBuf;
@@ -62,6 +62,10 @@ const PARAMS: &[(&str, f32, f32)] = &[
     ("a_forge_geq_750", 0.4, 0.5),
     ("a_forge_geq_2200", 0.5, 0.5),
     ("a_forge_geq_6600", 0.65, 0.5),
+    ("a_mic_x", 0.32, 0.32),
+    ("a_mic_y", 0.32, 0.32),
+    ("a_mic_distance", 2.5 / 30.0, 2.5 / 30.0),
+    ("a_fx_loop", 1.0, 1.0),
 ];
 
 fn rig_with(name: &str, change: impl FnOnce(BorealUi) -> BorealUi) -> Rig {
@@ -103,6 +107,10 @@ fn names(part: &[boreal_gui::board::Slot]) -> Vec<&str> {
 }
 
 impl Rig {
+    fn value(&self, id: &str) -> f32 {
+        self.bridge.normalized(id)
+    }
+
     fn button(&mut self, at: Pos2, pressed: bool) {
         self.h.event(Event::PointerButton {
             pos: at,
@@ -440,6 +448,68 @@ fn unknown_pedals_keep_their_place() {
     r.press("EMBER");
 }
 
+/// The cabinet's front in the window, and the microphone's tip on it.
+const CAB: Rect = Rect {
+    min: pos2(44.0, 446.0),
+    max: pos2(456.0, 850.0),
+};
+
+fn mic_tip(r: &Rig) -> Pos2 {
+    CAB.min + vec2(r.value("a_mic_x"), r.value("a_mic_y")) * CAB.size()
+}
+
+/// Dragged by its body, the microphone keeps its distance to the pointer,
+/// in one gesture on each axis, and stays over the cloth.
+#[test]
+fn the_microphone_goes_where_it_is_dragged() {
+    let mut r = rig("mic");
+    let start = mic_tip(&r);
+    let body = start + vec2(40.0, 70.0);
+    let by = vec2(130.0, 90.0);
+    r.drag(body, body + by);
+    assert!((mic_tip(&r) - start - by).length() < 0.1);
+    let gestures =
+        |r: &Rig, want: fn(&Call) -> bool| r.bridge.calls().into_iter().filter(want).count();
+    assert_eq!(gestures(&r, |c| matches!(c, Call::Begin(_))), 2);
+    assert_eq!(gestures(&r, |c| matches!(c, Call::End(_))), 2);
+    assert_eq!(r.value("a_mic_distance"), 2.5 / 30.0);
+
+    let body = mic_tip(&r) + vec2(40.0, 70.0);
+    r.drag(body, pos2(1100.0, 100.0));
+    let tip = mic_tip(&r);
+    assert!(CAB.shrink(15.0).contains(tip), "{tip:?}");
+    assert!(tip.x > 430.0 && tip.y < 470.0, "{tip:?}");
+}
+
+/// The wheel over the cabinet, or Shift and a drag, moves it away from the
+/// cloth; a double-click puts it back.
+#[test]
+fn the_microphone_moves_back_and_returns() {
+    let mut r = rig("mic-far");
+    r.move_to(CAB.center());
+    r.h.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 6.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    r.h.run_steps(40);
+    let far = r.value("a_mic_distance");
+    assert!(far > 0.15, "{far}");
+    let calls = r.bridge.calls();
+    assert_eq!(calls.first(), Some(&Call::Begin("a_mic_distance".into())));
+    assert_eq!(calls.last(), Some(&Call::End("a_mic_distance".into())));
+
+    r.bridge.host_set("a_mic_x", 0.7);
+    r.h.run_steps(1);
+    let body = mic_tip(&r) + vec2(40.0, 70.0);
+    r.click(body);
+    r.click(body);
+    assert_eq!(r.value("a_mic_x"), 0.32);
+    assert_eq!(r.value("a_mic_distance"), 2.5 / 30.0);
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -471,6 +541,20 @@ mod snapshots {
         });
         r.h.run_steps(2);
         r.h.snapshot("snapshot_board_two_rows");
+    }
+
+    /// The pedals after the amp on the microphone's cable, which is far back
+    /// from another speaker.
+    #[test]
+    fn snapshot_after_the_mic() {
+        let mut r = rig("s-after");
+        r.board.edit(full);
+        for (id, v) in [("a_fx_loop", 0.0), ("a_mic_x", 0.7), ("a_mic_y", 0.62)] {
+            r.bridge.host_set(id, v);
+        }
+        r.bridge.host_set("a_mic_distance", 0.8);
+        r.h.run_steps(2);
+        r.h.snapshot("snapshot_after_the_mic");
     }
 
     #[test]

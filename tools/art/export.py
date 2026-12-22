@@ -27,6 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_pedals
+import cabinet
 import gear
 import gear2
 import kit
@@ -34,11 +35,11 @@ import installer_art
 import settings_art
 import tn1
 import window3
-from gear2 import DEFS
 from textpath import static_font
 from tokens import resolve
 
 gear.OUTLINE = True
+DEFS = gear2.DEFS.replace('</defs>', cabinet.DEFS + '</defs>')
 # The real drawings, kept for the lamp and toggle images while Capture has swapped them.
 _LED, _JEWEL, _TOGGLE, _TUBE_GLOW = gear2.led, gear2.jewel, gear2.toggle, gear2.tube_glow
 
@@ -440,33 +441,28 @@ def jack(name):
 
 # ---------- stage ----------
 
-STAGE_FADE = 40   # the bottom of the stage and of the cab fades out over this height
-
-
 def stage(ex):
     y0, y1 = window3.STAGE
     k = window3.AMP_SCALE
     (hw, hh), head_at = window3.HEAD, window3.HEAD_AT
-    (cw, ch), cab_at = window3.CAB, window3.CAB_AT
-    # The head's and the cab's images: whole pixels, centred, 0.2 px wider than the gear on each side.
+    cab_at = window3.CAB_AT
+    # The head's image: whole pixels, 0.2 px wider than the gear on each side.
     x, w = math.floor(head_at[0]), math.ceil(hw * k)
-    assert 2 * x + w == WIN_W
-    fade = (f'<defs>{window3.FADE_DOWN}</defs><rect x="0" y="{y1 - STAGE_FADE}" width="{WIN_W}" height="{STAGE_FADE}" '
-            'fill="url(#fadeDown)"/>')
 
-    def shadowed(at, width, height, fill='#000'):
-        return silhouette(*at, width * k, height * k, 7 * k, fill, k)
-    # The stage is still: the shadows of the head and cab fall on it, and the head's handle stands above the head.
-    body = (f'<rect x="0" y="{y0}" width="{WIN_W}" height="{y1 - y0}" style="fill:var(--bg-000)"/>'
-            + shadowed(cab_at, cw, ch, '#151413') + shadowed(head_at, hw, hh, '#161514')
-            + window3.placed(gear2.handle(hw / 2, 0), head_at, k) + fade)
+    # The stage is still: the shadows of the head and the cabinet fall on it, and the head's handle stands above it.
+    ground = (f'<ellipse cx="{head_at[0] + hw * k / 2}" cy="{head_at[1] + hh * k + 4}" rx="{hw * k / 2 + 12}" ry="12" fill="#000" '
+              'opacity=".85" filter="url(#cab-soft)"/>')
+    body = (f'<rect x="0" y="{y0}" width="{WIN_W}" height="{y1 - y0}" fill="url(#cab-room)"/>' + ground
+            + cabinet.ground(*cab_at) + window3.placed(gear2.handle(hw / 2, 0), head_at, k))
     ex.region('stage', 0, y0, WIN_W, y1 - y0, body)
     ex.objects['stage'] = {'image': 'stage', 'x': 0, 'y': y0}
 
-    # The cab down to the bottom of the window, with the head's shadow on its top edge and the stage's fade.
-    cab = window3.placed(body_without_drop(gear2.cab(0, 0, cw, ch, 'forge', (0.35, 0.45))), cab_at, k)
-    ex.region('cab_a', x, cab_at[1], w, y1 - cab_at[1], cab + shadowed(head_at, hw, hh) + fade)
-    ex.objects['cab_a'] = {'image': 'cab_a', 'x': x, 'y': cab_at[1]}
+    ex.region('cab_a', *cab_at, cabinet.W, cabinet.H, window3.placed(cabinet.box(), cab_at, 1))
+    ex.objects['cab_a'] = {'image': 'cab_a', 'x': cab_at[0], 'y': cab_at[1]}
+    # The tip of the microphone is the centre of its images: the plugin puts it where the player drags it.
+    for name, drawing in (('mic_shadow', cabinet.mic_shadow()), ('mic', cabinet.mic())):
+        ex.centred(name, 208, 320, drawing)
+    ex.objects['mic'] = {'image': 'mic', 'x': 0, 'y': 0, 'sprites': ['mic_shadow']}
 
     y, h = head_at[1], math.ceil(hh * k)
     with Capture(ex, origin=(x, y), at=head_at, scale=k) as cap:
