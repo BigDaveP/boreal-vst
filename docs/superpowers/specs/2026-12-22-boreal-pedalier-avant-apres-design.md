@@ -67,3 +67,19 @@ Le moteur suit `board` : `Board::order` en tire l'ordre des pédales connues, qu
 Pendant un essai dans le sélecteur, le moteur suit le pédalier essayé ; le projet garde le sien. Un changement gardé réécrit le paramètre d'allumage de la pédale déplacée, sans quoi l'hôte ne saurait pas que le projet a changé.
 
 Les favorites sont dans `pedals.toml`, à côté des réglages de l'utilisateur.
+
+## Révision du 2026-12-22 : boucle d'effets, cabinet et micro
+
+Cette partie remplace ce qui précède là où elles diffèrent.
+
+- **Deux branchements au choix** pour les pédales d'après l'ampli (`a_fx_loop`) : dans la boucle d'effets,
+  entre le préampli et la puissance (le défaut), ou sur le câble du micro. Dans la boucle, chaque côté a
+  sa puissance et son cabinet, donc le son est stéréo, et le deuxième étage de CLAMP passe avant les
+  pédales, donc il ne coupe pas leurs traînes. Sans pédale après l'ampli, la boucle n'existe pas.
+- **Compatibilité** : un projet sans `a_fx_loop` qui a des pédales après l'ampli reste sur le micro. La latence
+  est la même partout : 15 échantillons à 48 kHz (4 de plus qu'avant).
+- **Micro** (`a_mic_x`, `a_mic_y`, `a_mic_distance`) : la réponse du cabinet est un seul enregistrement réel.
+  Une autre place est cette réponse plus un écart calculé : effet de proximité (premier ordre) et perte
+  d'aigus du centre vers le bord, plus faible de loin. À la place d'origine, l'écart est nul au bit près.
+- **Fenêtre** : le cabinet complet à gauche, la tête à sa droite, le micro qu'on glisse devant. Aucun titre
+  de zone.

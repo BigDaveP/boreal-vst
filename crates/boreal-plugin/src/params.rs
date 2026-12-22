@@ -70,12 +70,12 @@ fn model_param(default: AmpModel) -> IntParam {
         .with_value_to_string(Arc::new(|n| match n {
             1 => "FORGE".to_owned(),
             2 => "RAMPART".to_owned(),
-            _ => "-".to_owned(),
+            n => n.to_string(),
         }))
         .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
             "FORGE" => Some(1),
             "RAMPART" => Some(2),
-            _ => None,
+            n => n.parse().ok().filter(|n| (1..=MODELS as i32).contains(n)),
         }))
 }
 
@@ -693,8 +693,8 @@ mod tests {
         for (n, name, model) in [
             (1, "FORGE", AmpModel::Forge),
             (2, "RAMPART", AmpModel::Rampart),
-            (3, "-", AmpModel::Forge),
-            (4, "-", AmpModel::Forge),
+            (3, "3", AmpModel::Forge),
+            (4, "4", AmpModel::Forge),
         ] {
             let v = boreal_gui::widgets::model::normalized(n);
             assert_eq!(p.model_a.preview_plain(v), n as i32);
@@ -703,6 +703,17 @@ mod tests {
             // SAFETY: test only. `p` outlives `ptr`, and nothing else holds it.
             unsafe { ptr._internal_set_normalized_value(v) };
             assert_eq!(p.chain_settings(-12.0, false).model, model);
+        }
+    }
+
+    /// Hosts read back what they show, for the empty places of the amp too.
+    #[test]
+    fn amp_model_names_round_trip() {
+        let p = model_param(AmpModel::Forge);
+        for k in 0..MODELS {
+            let v = k as f32 / (MODELS - 1) as f32;
+            let text = p.normalized_value_to_string(v, true);
+            assert_eq!(p.string_to_normalized_value(&text), Some(v), "{text}");
         }
     }
 
