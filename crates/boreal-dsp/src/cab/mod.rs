@@ -4,9 +4,11 @@
 
 pub mod convolver;
 pub mod ir;
+pub mod mic;
 
 pub use convolver::Convolver;
 pub use ir::{Ir, IrError};
+pub use mic::MicSettings;
 
 use crate::Mono;
 use crate::util::{Smoother, db_to_gain};
@@ -32,6 +34,10 @@ pub struct CabSettings {
     pub on: bool,
     /// Output level of the cabinet, -24..+12 dB (not applied when off).
     pub level_db: f32,
+    /// Place of the microphone in front of the cabinet. Settings saved before
+    /// it could move read as the recorded place.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mic: MicSettings,
 }
 
 impl Default for CabSettings {
@@ -39,12 +45,13 @@ impl Default for CabSettings {
         Self {
             on: true,
             level_db: 0.0,
+            mic: MicSettings::default(),
         }
     }
 }
 
 /// Cabinet simulation: convolution with the current IR (the embedded 4x12
-/// by default, or a user IR), output level, and a bypass that
+/// by default, or a user IR), microphone placement, output level, and a bypass that
 /// crossfades over 5 ms.
 ///
 /// The convolver keeps running while the cabinet is off, so switching it
@@ -56,6 +63,7 @@ pub struct Cab {
     /// The IR at its own sample rate; prepared again on every `prepare`.
     ir: Ir,
     conv: Convolver,
+    mic: mic::Mic,
     level: Smoother,
     /// Amount of cabinet in the output: 1 on, 0 off.
     mix: Smoother,
@@ -70,6 +78,7 @@ impl Cab {
             settings: CabSettings::default(),
             ir,
             conv: Convolver::new(&[], 0),
+            mic: mic::Mic::new(),
             level: Smoother::new(LEVEL_SMOOTH_MS),
             mix: Smoother::new(BYPASS_FADE_MS),
         };
@@ -79,6 +88,7 @@ impl Cab {
 
     pub fn set(&mut self, s: &CabSettings) {
         self.settings = *s;
+        self.mic.set(&s.mic);
         self.level.set_target(Self::level_gain(s.level_db));
         self.mix.set_target(Self::mix_target(s.on));
     }
@@ -133,12 +143,14 @@ impl Mono for Cab {
         self.level.prepare(sample_rate);
         self.mix.prepare(sample_rate);
         let s = self.settings;
+        self.mic.prepare(sample_rate, &s.mic);
         self.level.snap(Self::level_gain(s.level_db));
         self.mix.snap(Self::mix_target(s.on));
     }
 
     fn reset(&mut self) {
         self.conv.reset();
+        self.mic.reset();
     }
 
     fn process(&mut self, buf: &mut [f32]) {
@@ -147,6 +159,7 @@ impl Mono for Cab {
             let dry = &mut dry[..chunk.len()];
             dry.copy_from_slice(chunk);
             self.conv.process(chunk);
+            self.mic.process(chunk);
             for (y, &x) in chunk.iter_mut().zip(dry.iter()) {
                 let g = self.level.next();
                 let m = self.mix.next();

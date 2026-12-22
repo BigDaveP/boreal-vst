@@ -15,7 +15,11 @@ fn make(sr: f32, s: CabSettings) -> Cab {
 }
 
 fn settings(on: bool, level_db: f32) -> CabSettings {
-    CabSettings { on, level_db }
+    CabSettings {
+        on,
+        level_db,
+        ..CabSettings::default()
+    }
 }
 
 /// Steady-state gain of `c` at `hz` (dB), skipping the first 0.25 s (the IR
@@ -216,4 +220,144 @@ fn cab_no_alloc() {
         c.process(&mut buf); // larger than max_block
         c.reset();
     });
+}
+
+/// The top left speaker, `radius` cones from its centre, at `distance_cm`.
+fn mic_at(radius: f32, distance_cm: f32) -> CabSettings {
+    CabSettings {
+        mic: MicSettings {
+            x: (mic::SPEAKERS_CM[0][0] + radius * mic::CONE_CM) / mic::FRONT_CM[0],
+            y: mic::SPEAKERS_CM[0][1] / mic::FRONT_CM[1],
+            distance_cm,
+        },
+        ..CabSettings::default()
+    }
+}
+
+/// The recorded place adds nothing to the convolution, to the bit.
+#[test]
+fn mic_at_the_recorded_place_is_the_recording() {
+    for sr in RATES {
+        let x = noise(9, -12.0, (0.3 * sr) as usize);
+        let y = process_in_blocks(&mut make(sr, CabSettings::default()), &x, 64);
+        let ir = Ir::from_wav_bytes(include_bytes!(
+            "../../../assets/ir/4x12-v30/4x12-v30-dyn-even.wav"
+        ))
+        .unwrap();
+        let mut conv = Convolver::new(&ir.prepared(sr), 2048);
+        let mut z = x.clone();
+        z.chunks_mut(64).for_each(|c| conv.process(c));
+        // The bypass crossfade rounds: `x + 1 * (y - x)`.
+        z.iter_mut().zip(&x).for_each(|(z, &x)| *z = x + (*z - x));
+        assert_eq!(y, z, "sr {sr}");
+    }
+}
+
+/// Off centre is darker, step by step; the centre is brighter than recorded.
+#[test]
+fn mic_across_the_cone_changes_the_highs() {
+    for sr in RATES {
+        let gain = |s, hz| gain_at(sr, &mut make(sr, s), hz);
+        let highs: Vec<f32> = [0.0, 0.25, 0.5, 0.75, 1.0]
+            .iter()
+            .map(|&r| gain(mic_at(r, 2.5), 5000.0))
+            .collect();
+        assert!(highs.windows(2).all(|w| w[1] < w[0] - 0.8), "{highs:?}");
+        assert!(highs[0] - highs[4] > 6.0, "{highs:?}");
+        let lows = gain(mic_at(0.0, 2.5), 150.0) - gain(mic_at(1.0, 2.5), 150.0);
+        assert!(lows.abs() < 0.3, "sr {sr}: lows move by {lows} dB");
+    }
+}
+
+/// Moving back takes the lows away, keeps the mids, and narrows the
+/// difference between the centre and the edge.
+#[test]
+fn mic_distance_changes_the_lows() {
+    for sr in RATES {
+        let gain = |s, hz| gain_at(sr, &mut make(sr, s), hz);
+        let lows: Vec<f32> = [0.0, 5.0, 15.0, 30.0]
+            .iter()
+            .map(|&d| gain(mic_at(0.5, d), 100.0))
+            .collect();
+        assert!(lows.windows(2).all(|w| w[1] < w[0] - 1.5), "{lows:?}");
+        let mids = gain(mic_at(0.5, 0.0), 1500.0) - gain(mic_at(0.5, 30.0), 1500.0);
+        assert!(mids.abs() < 1.0, "sr {sr}: mids move by {mids} dB");
+        let spread = |d| gain(mic_at(0.0, d), 5000.0) - gain(mic_at(1.0, d), 5000.0);
+        assert!(spread(30.0) < 0.5 * spread(0.0));
+    }
+}
+
+/// Every speaker sounds the same: only the place on its cone counts.
+#[test]
+fn mic_radius_is_from_the_nearest_speaker() {
+    for c in mic::SPEAKERS_CM {
+        let m = MicSettings {
+            x: c[0] / mic::FRONT_CM[0],
+            y: c[1] / mic::FRONT_CM[1],
+            distance_cm: 0.0,
+        };
+        assert!(m.radius() < 1e-3);
+    }
+    let corner = MicSettings {
+        x: 0.0,
+        y: 0.0,
+        distance_cm: 0.0,
+    };
+    assert!((1.0..=1.25).contains(&corner.radius()));
+}
+
+/// Dragging the microphone while playing: no click, no allocation, and back
+/// at the recorded place the sound is the recording again.
+#[test]
+fn mic_moves_while_playing() {
+    for sr in RATES {
+        let x = sine(sr, 220.0, -12.0, 2.0);
+        let still = process_in_blocks(&mut make(sr, CabSettings::default()), &x, 64);
+        let mut c = make(sr, CabSettings::default());
+        let mut y = x.clone();
+        let blocks = y.len() / 64;
+        assert_no_alloc::assert_no_alloc(|| {
+            for (i, b) in y.chunks_mut(64).enumerate() {
+                let t = i as f32 / blocks as f32;
+                let away = if (0.2..0.5).contains(&t) { 1.0 } else { 0.0 };
+                let mut s = mic_at(away, 2.5 + 27.5 * away);
+                if away == 0.0 {
+                    s = CabSettings::default();
+                }
+                c.set(&s);
+                c.process(b);
+            }
+        });
+        assert_clean(&y);
+        let step = |v: &[f32]| {
+            v.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max)
+        };
+        let from = (0.25 * sr) as usize;
+        assert!(
+            step(&y[from..]) < 1.3 * step(&still[from..]),
+            "sr {sr}: click"
+        );
+        let last = y.len() - (0.2 * sr) as usize;
+        for (a, b) in y[last..].iter().zip(&still[last..]) {
+            assert!((a - b).abs() < 1e-6, "sr {sr}: {a} {b}");
+        }
+    }
+}
+
+#[test]
+fn mic_survives_bad_values() {
+    for bad in [f32::NAN, f32::INFINITY, -5.0, 1e9] {
+        let s = CabSettings {
+            mic: MicSettings {
+                x: bad,
+                y: bad,
+                distance_cm: bad,
+            },
+            ..CabSettings::default()
+        };
+        let x = noise(3, -12.0, 9600);
+        assert_clean(&process_in_blocks(&mut make(48_000.0, s), &x, 64));
+    }
 }
