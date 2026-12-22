@@ -1,6 +1,7 @@
-"""Mockups of three ways to pick a pedal, none of them a list by category: python3 tools/art/picker_mockup.py <out dir>.
+"""Mockups of three ways to pick a pedal: python3 tools/art/picker_mockup.py <out dir>.
 
-caisse: the road case opens under the rig; a pedal on the board leaves its hole empty in the foam.
+caisse: the road case opens under the rig, one lined compartment per kind of sound; a pedal on the board
+        leaves its hole empty. The one that was chosen.
 place:  the pedals turn in the empty place itself, already plugged in, so each is heard where it will be.
 banc:   one pedal at a time, close up, tried before it goes on the board.
 """
@@ -84,8 +85,9 @@ def run(items, y, w, amp_w=0, gap=30, x0=None):
 
 # ---------- 1. the road case ----------
 
-CASE_DEFS = '''<pattern id="foam" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#1c1f23"/>
-<circle cx="1.6" cy="1.8" r=".9" fill="#121417"/><circle cx="5" cy="4.9" r="1.1" fill="#14161a"/><circle cx="4.6" cy="1.2" r=".5" fill="#2a2e33"/><circle cx="1.4" cy="5.4" r=".5" fill="#282c31"/></pattern>
+CASE_DEFS = '''<pattern id="felt" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.4" r=".7" fill="#000" fill-opacity=".22"/>
+<circle cx="3.6" cy="3.7" r=".8" fill="#000" fill-opacity=".18"/><circle cx="3.5" cy="1" r=".45" fill="#fff" fill-opacity=".06"/></pattern>
+<linearGradient id="well" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".62"/><stop offset=".16" stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
 <linearGradient id="hole" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#020303"/><stop offset=".12" stop-color="#090a0c"/><stop offset="1" stop-color="#101215"/></linearGradient>'''
 
 
@@ -95,29 +97,37 @@ def tape(cx, y, s, tilt):
             + text(cx, y + 14.6, s, 12.5, '#17181a', 700, 'middle') + '</g>')
 
 
+# The compartments, in the order of the signal, each lined in its own colour.
+TRAYS = [('Accord et dynamique', '#24435a', ['tn1', 'clamp', 'press']), ('Filtre et hauteur', '#4a2f5e', ['howl', 'warp', 'delve']),
+         ('Saturation', '#6b2d1c', ['ember', 'anvil', 'burr']), ('Modulation', '#1d5149', ['tide', 'orbit', 'wake'])]
+
+
 def caisse():
     rig = ['tn1', 'clamp', None, 'ember', 'amp', 'orbit']
     line, hole = run(rig, 156, 86, amp_w=330, gap=34)
-    top, held = 258, 'burr'
+    top, held = 252, 'burr'
     g = [f'<rect y="56" width="{W}" height="{top - 56}" fill="url(#rails)"/>', line,
          f'<rect x="{f(hole[0])}" y="{f(hole[1])}" width="{f(hole[2])}" height="{f(hole[3])}" rx="6" style="fill:var(--ember-500);stroke:var(--ember-500)" fill-opacity=".18" stroke-width="2"/>']
-    # the case: a covered rim with metal corners, and the foam
-    g.append(f'<rect x="8" y="{top}" width="{W - 16}" height="{H - top + 40}" rx="12" fill="#0c0d0f" stroke="#33383f"/>'
-             f'<rect x="14" y="{top + 6}" width="{W - 28}" height="{H - top + 40}" rx="8" fill="none" stroke="url(#chromeLin)" stroke-width="3"/>'
-             + corners(8, top, W - 16, H - top + 60, 24)
-             + f'<rect x="30" y="{top + 22}" width="{W - 60}" height="{H - top}" rx="5" fill="url(#foam)" stroke="#000" stroke-width="2"/>')
-    pw, tilts = 122, (-1.2, .8, -.5, 1.4, .4, -1, .9, -.7, 1.1, -.4, -1.3, .6)
-    for i, n in enumerate(ORDER):
-        cx = 126 + (i % 6) * 189.6
-        cy = top + 154 + (i // 6) * 284
-        w, h = box(n, pw)
-        out = n in rig or n == held
-        g.append(f'<rect x="{f(cx - w / 2 - 6)}" y="{f(cy - h / 2 - 6)}" width="{f(w + 12)}" height="{f(h + 12)}" rx="9" fill="url(#hole)"/>'
-                 f'<path d="M{f(cx - w / 2 + 2)} {f(cy + h / 2 + 6.5)} h{f(w - 4)}" stroke="#4a5058" stroke-opacity=".7"/>')
-        if not out:
-            g.append(pedal(n, cx, cy, pw))
-        g.append(tape(cx, cy + 119, ROLE[n], tilts[i]))
-    g.append(f'<g transform="rotate(-6 {f(hole[0] + 74)} 200)">{pedal(held, hole[0] + 52, 196, 116)}</g>' + pointer(hole[0] + 60, 210))
+    # the case: a covered rim with metal corners, and four lined compartments
+    g.append(f'<rect x="8" y="{top}" width="{W - 16}" height="{H - top - 6}" rx="12" fill="#0c0d0f" stroke="#33383f"/>'
+             f'<rect x="14" y="{top + 6}" width="{W - 28}" height="{H - top - 18}" rx="8" fill="none" stroke="url(#chromeLin)" stroke-width="3"/>'
+             + corners(8, top, W - 16, H - top - 6, 24))
+    tw, th, pw, tilts = 566, 284, 102, (-1.2, .8, -.5, 1.4, .4, -1, .9, -.7, 1.1, -.4, -1.3, .6)
+    for t, (title, lining, names) in enumerate(TRAYS):
+        x, y = 28 + (t % 2) * (tw + 12), top + 18 + (t // 2) * (th + 10)
+        g.append(f'<rect x="{x}" y="{y}" width="{tw}" height="{th}" rx="5" fill="{lining}"/>'
+                 f'<rect x="{x}" y="{y}" width="{tw}" height="{th}" rx="5" fill="url(#felt)"/>'
+                 f'<rect x="{x}" y="{y}" width="{tw}" height="{th}" rx="5" fill="url(#well)" stroke="#000" stroke-width="2"/>'
+                 + text(x + 47, y + 28, title, 18, INK, 700))
+        for k, n in enumerate(names):
+            cx, cy = x + 103 + k * 180, y + 137
+            w, h = box(n, pw)
+            g.append(f'<rect x="{f(cx - w / 2 - 5)}" y="{f(cy - h / 2 - 5)}" width="{f(w + 10)}" height="{f(h + 10)}" rx="8" fill="url(#hole)"/>'
+                     f'<path d="M{f(cx - w / 2 + 2)} {f(cy + h / 2 + 5.5)} h{f(w - 4)}" stroke="#fff" stroke-opacity=".22"/>')
+            if n not in rig and n != held:
+                g.append(pedal(n, cx, cy, pw))
+            g.append(tape(cx, cy + 104, ROLE[n], tilts[t * 3 + k]))
+    g.append(f'<g transform="rotate(-6 {f(hole[0] + 74)} 200)">{pedal(held, hole[0] + 52, 176, 100)}</g>' + pointer(hole[0] + 60, 190))
     return frame(''.join(g), CASE_DEFS)
 
 
