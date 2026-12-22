@@ -312,14 +312,14 @@ fn chain_tuner_mutes() {
         let err = cents(r.freq_hz, 110.0);
         println!("sr {sr}: tuner {} Hz ({err} cents)", r.freq_hz);
         assert!(err.abs() <= 1.0, "sr {sr}: tuner reads {} Hz", r.freq_hz);
-        // Switched off: the sound comes back and the reading is cleared.
+        // Switched off: the sound comes back and the tuner keeps reading.
         c.set(&ChainSettings::default());
         let (l3, _) = run(&mut c, &x[..on_at], &[128]);
         assert!(
             peak_db(&l3[on_at / 2..]) > -40.0,
             "sr {sr}: no sound after the tuner"
         );
-        assert!(c.tuner().is_none());
+        assert!(c.tuner().is_some());
 
         // Tuner on from the start: muted from the first sample.
         let s = ChainSettings {
@@ -336,6 +336,45 @@ fn chain_tuner_mutes() {
             r.freq_hz
         );
     }
+}
+
+/// The tuner closed still listens (rule R45), and leaves the sound alone.
+#[test]
+fn chain_tuner_listens_while_closed() {
+    for sr in [44_100.0, 48_000.0] {
+        let x = sine(sr, 73.416, -20.0, 1.0);
+        let mut closed = make(sr, &ChainSettings::default(), 128);
+        let (l, r) = run(&mut closed, &x, &[128]);
+        let reading = closed.tuner().expect("tuner reading");
+        let err = cents(reading.freq_hz, 73.416);
+        assert!(err.abs() <= 1.0, "sr {sr}: {} Hz", reading.freq_hz);
+        // Sample for sample what is heard with the tuner open and passing
+        // the sound through: nothing is cut, closed.
+        let thru = ChainSettings {
+            tuner_on: true,
+            tuner_thru: true,
+            ..ChainSettings::default()
+        };
+        let (want_l, want_r) = run(&mut make(sr, &thru, 128), &x, &[128]);
+        assert!(peak_db(&want_l) > -40.0, "sr {sr}: silent");
+        assert_eq!((l, r), (want_l, want_r), "sr {sr}");
+    }
+}
+
+/// Opening the tuner on a note that is already read does not forget it.
+#[test]
+fn chain_tuner_keeps_its_reading_when_opened() {
+    let sr = 48_000.0;
+    let x = sine(sr, 73.416, -20.0, 1.0);
+    let mut c = make(sr, &ChainSettings::default(), 128);
+    run(&mut c, &x, &[128]);
+    let before = c.tuner();
+    assert!(before.is_some());
+    c.set(&ChainSettings {
+        tuner_on: true,
+        ..ChainSettings::default()
+    });
+    assert_eq!(c.tuner(), before);
 }
 
 /// The tuner on with `tuner_thru` (its BYPASS output, rule R42): it still

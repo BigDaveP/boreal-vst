@@ -472,9 +472,9 @@ fn settings_tuner_fields() {
     assert_eq!(stream.tuner_meter, Meter::Stream);
 
     for text in [
-        "tuner_mode = 99\ncal_dbfs = -20\n",
-        "tuner_mode = 14\ncal_dbfs = -20\n",
-        "tuner_mode = -1\ncal_dbfs = -20\n",
+        "version = 2\ntuner_mode = 99\ncal_dbfs = -20\n",
+        "version = 2\ntuner_mode = 14\ncal_dbfs = -20\n",
+        "version = 2\ntuner_mode = -1\ncal_dbfs = -20\n",
         "tuner_meter = \"x\"\ncal_dbfs = -20\n",
         "tuner_meter = \"CENT \"\ncal_dbfs = -20\n",
     ] {
@@ -563,5 +563,65 @@ fn settings_input_channel() {
         assert_eq!(s.tuner_output, TunerOutput::Bypass, "{text}");
     }
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file from before `version` (rule R47): only the tuner's mode goes back
+/// to the default.
+const V1_FILE: &str = "tuner_mode = 8\ncal_dbfs = -10.0\na4_hz = 441.0\n\
+                       ui_scale = 125\ninput_channel = \"right\"\n";
+
+fn v1_kept(mode: u8) -> UserSettings {
+    UserSettings {
+        tuner_mode: mode,
+        cal_dbfs: -10.0,
+        a4_hz: 441.0,
+        ui_scale: Some(UiScale::P125),
+        input_channel: InputChannel::Right,
+        ..UserSettings::default()
+    }
+}
+
+#[test]
+fn settings_v1_only_resets_the_mode() {
+    let dir = temp_dir("v1");
+    assert_eq!(load_text(&dir, V1_FILE), v1_kept(13));
+    let older = format!("version = 1\n{V1_FILE}");
+    assert_eq!(load_text(&dir, &older), v1_kept(13));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_v2_keeps_the_mode() {
+    let dir = temp_dir("v2");
+    let text = format!("version = 2\n{V1_FILE}");
+    assert_eq!(load_text(&dir, &text), v1_kept(8));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_written_as_v2() {
+    let dir = temp_dir("written-v2");
+    let path = dir.join("settings.toml");
+    std::fs::write(&path, V1_FILE).unwrap();
+    let mut mine = UserSettings::load_from(&path);
+    Change::TunerMode(8).apply(&mut mine);
+    mine.save_changes(&mut vec![Change::TunerMode(8).into()], &path)
+        .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("version = 2\n"), "{text}");
+    assert_eq!(UserSettings::load_from(&path), v1_kept(8));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The two transposed chromatic modes are gone (rule R46).
+#[test]
+fn settings_transposed_modes_fall_back() {
+    let dir = temp_dir("transposed");
+    for mode in [11, 12] {
+        let text = format!("version = 2\ntuner_mode = {mode}\ncal_dbfs = -20\n");
+        let s = load_text(&dir, &text);
+        assert_eq!((s.tuner_mode, s.cal_dbfs), (13, -20.0), "{mode}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

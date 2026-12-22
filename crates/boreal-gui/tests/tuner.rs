@@ -8,7 +8,7 @@ use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::settings::UserSettings;
 use boreal_gui::tuner_logic::{
     Lights, Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerOutput, TunerPanel,
-    TunerReading, read,
+    TunerReading, next_mode, read,
 };
 use boreal_gui::views::tuner::{SHADE, segments};
 use boreal_gui::{BorealApp, BorealUi, Shared};
@@ -109,93 +109,134 @@ fn chromatic_reading() {
     assert_eq!((r.glyph, r.sharp), ('F', true));
 }
 
+/// The frequency of MIDI note `midi` with A4 at 440 Hz.
+fn midi_hz(midi: i32) -> f32 {
+    440.0 * 2f32.powf((midi - 69) as f32 / 12.0)
+}
+
+/// What a reading names: letter, sharp dot and octave.
+fn name(r: TunerReading) -> (char, bool, i32) {
+    (r.glyph, r.sharp, r.octave)
+}
+
+fn mode_at(index: u8) -> TunerMode {
+    TunerMode::from_index(index).unwrap_or_else(|| panic!("no mode {index}"))
+}
+
+/// D standard (rule R45): the strings read as the notes they are, in
+/// chromatic ♭0 and in guitar ♭2.
 #[test]
-fn chromatic_flat_modes() {
-    let r = reading(77.78, chromatic(1));
-    assert_eq!((r.glyph, r.sharp), ('E', false));
-    assert!(r.in_tune, "{}", r.cents);
-    let r = reading(73.42, chromatic(2));
-    assert_eq!((r.glyph, r.sharp), ('E', false));
-    assert!(r.in_tune, "{}", r.cents);
+fn d_standard_reads_true_names() {
+    let strings = [
+        (73.42, 'D', 2),
+        (98.00, 'G', 2),
+        (130.81, 'C', 3),
+        (174.61, 'F', 3),
+        (220.00, 'A', 3),
+        (293.66, 'D', 4),
+    ];
+    for index in [13, 8] {
+        for (hz, letter, octave) in strings {
+            let r = reading(hz, mode_at(index));
+            assert_eq!(name(r), (letter, false, octave), "{hz} Hz, mode {index}");
+            assert!(r.cents.abs() < 1.0, "{hz} Hz, mode {index}: {}", r.cents);
+        }
+    }
 }
 
 #[test]
-fn guitar_strings() {
-    let r = reading(110.0, guitar(0));
-    assert_eq!(r.glyph, '5');
-    assert!(r.in_tune);
-    assert!(!r.sharp);
-    assert_eq!(reading(196.0, guitar(0)).glyph, '3');
-    assert_eq!(reading(329.63, guitar(0)).glyph, '1');
-    let r = reading(85.0, guitar(0));
-    assert_eq!(r.glyph, '6');
-    assert!(near(r.cents, 54.0, 1.0), "{}", r.cents);
-    assert!(!r.in_tune);
-
+fn guitar_shows_letters() {
+    // The 7-string guitar, lowest first: B1 E2 A2 D3 G3 B3 E4.
+    let strings = [
+        (35, 'B', 1),
+        (40, 'E', 2),
+        (45, 'A', 2),
+        (50, 'D', 3),
+        (55, 'G', 3),
+        (59, 'B', 3),
+        (64, 'E', 4),
+    ];
+    for (midi, letter, octave) in strings {
+        let r = reading(midi_hz(midi), guitar(0));
+        assert_eq!(name(r), (letter, false, octave), "{midi}");
+        assert!(r.in_tune, "{midi}: {}", r.cents);
+    }
+    // Guitar ♭1: string 6 is D#2; ♭6, A#1.
     let r = reading(77.78, guitar(1));
-    assert_eq!(r.glyph, '6');
-    assert!(r.in_tune, "{}", r.cents);
-    let r = reading(58.27, guitar(6));
-    assert_eq!(r.glyph, '6');
-    assert!(r.in_tune, "{}", r.cents);
-}
-
-#[test]
-fn bass_strings() {
-    let r = reading(41.20, bass(0));
-    assert_eq!(r.glyph, '4');
-    assert!(r.in_tune, "{}", r.cents);
-    assert_eq!(reading(98.0, bass(0)).glyph, '1');
-    let r = reading(34.65, bass(3));
-    assert_eq!(r.glyph, '4');
-    assert!(r.in_tune, "{}", r.cents);
-}
-
-/// The 7-string guitar (rule R42): string 7 is B1, shown `7`, lowered
-/// like the others in the ♭ modes.
-#[test]
-fn guitar_seven_strings() {
-    let r = reading(61.74, guitar(0));
-    assert_eq!((r.glyph, r.sharp), ('7', false));
+    assert_eq!(name(r), ('D', true, 2));
     assert!(r.in_tune, "{}", r.cents);
     let r = reading(58.27, guitar(1));
-    assert_eq!(r.glyph, '7');
+    assert_eq!(name(r), ('A', true, 1), "string 7");
+    let r = reading(58.27, guitar(6));
+    assert_eq!(name(r), ('A', true, 1), "string 6");
     assert!(r.in_tune, "{}", r.cents);
-    // The six others are still there.
-    assert_eq!(reading(82.41, guitar(0)).glyph, '6');
-    assert_eq!(reading(329.63, guitar(0)).glyph, '1');
+    // The deviation is from the string aimed at, not the nearest note.
+    let r = reading(85.0, guitar(0));
+    assert_eq!(name(r), ('E', false, 2));
+    assert!(near(r.cents, 54.0, 1.0), "{}", r.cents);
+    assert!(!r.in_tune);
     let r = reading(64.0, guitar(0));
-    assert_eq!(r.glyph, '7');
+    assert_eq!(name(r), ('B', false, 1));
     assert!(near(r.cents, 61.0, 1.5), "{}", r.cents);
-    assert_ne!(segments('7'), 0);
 }
 
-/// The 5- and 6-string bass (rule R42): low B0 shows `b`, high C3 shows
-/// `C`, E A D G stay 4 to 1.
 #[test]
-fn bass_five_six_strings() {
-    let r = reading(30.87, bass(0));
-    assert_eq!((r.glyph, r.sharp), ('b', false));
-    assert!(r.in_tune, "{}", r.cents);
-    let r = reading(130.81, bass(0));
-    assert_eq!((r.glyph, r.sharp), ('C', false));
-    assert!(r.in_tune, "{}", r.cents);
-    let r = reading(41.20, bass(0));
-    assert_eq!(r.glyph, '4');
-    assert!(r.in_tune, "{}", r.cents);
-    assert_eq!(reading(98.0, bass(0)).glyph, '1');
+fn bass_shows_letters() {
+    // The 6-string bass: B0 E1 A1 D2 G2 C3.
+    let strings = [
+        (23, 'B', 0),
+        (28, 'E', 1),
+        (33, 'A', 1),
+        (38, 'D', 2),
+        (43, 'G', 2),
+        (48, 'C', 3),
+    ];
+    for (midi, letter, octave) in strings {
+        let r = reading(midi_hz(midi), bass(0));
+        assert_eq!(name(r), (letter, false, octave), "{midi}");
+        assert!(r.in_tune, "{midi}: {}", r.cents);
+    }
     // Lowered with the others: B0 ♭1 is A#0, C3 ♭3 is A2.
     let r = reading(29.14, bass(1));
-    assert_eq!(r.glyph, 'b');
+    assert_eq!(name(r), ('A', true, 0));
     assert!(r.in_tune, "{}", r.cents);
     let r = reading(110.0, bass(3));
-    assert_eq!(r.glyph, 'C');
+    assert_eq!(name(r), ('A', false, 2));
     assert!(r.in_tune, "{}", r.cents);
-    // The display can show both, `b` as the note B does.
-    assert_ne!(segments('b'), 0);
-    assert_eq!(segments('b'), segments('B'));
-    assert_ne!(segments('C'), 0);
-    assert_ne!(segments('b'), segments('C'));
+}
+
+#[test]
+fn no_digit_in_any_mode() {
+    for index in 0..TunerMode::ALL.len() as u8 {
+        let Some(m) = TunerMode::from_index(index) else {
+            continue;
+        };
+        // 27.5 Hz (A0) to 1.3 kHz, by semitones.
+        for midi in 21..=88 {
+            let hz = midi_hz(midi);
+            let r = reading(hz, m);
+            assert!(
+                ('A'..='G').contains(&r.glyph),
+                "{hz} Hz in {m:?}: {}",
+                r.glyph
+            );
+            assert_ne!(segments(r.glyph), 0);
+        }
+    }
+}
+
+/// MODE goes from guitar ♭0 to chromatic ♭0 (rule R46): the transposed
+/// chromatic modes keep their place on the scale but cannot be chosen.
+#[test]
+fn mode_button_skips_transposed() {
+    let seen: Vec<u8> = std::iter::successors(Some(0), |&i| Some(next_mode(i)))
+        .skip(1)
+        .take(13)
+        .collect();
+    assert_eq!(seen, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 0, 1]);
+    assert_eq!((next_mode(11), next_mode(12)), (13, 13));
+    assert_eq!(TunerMode::from_index(11), None);
+    assert_eq!(TunerMode::from_index(12), None);
 }
 
 // ------------------------------------------------------------------ meters
@@ -205,6 +246,7 @@ fn off_by(cents: f32) -> TunerReading {
     TunerReading {
         glyph: 'E',
         sharp: false,
+        octave: 2,
         cents,
         in_tune: cents.abs() <= 2.0,
     }
@@ -434,9 +476,10 @@ fn in_tune_sweeps_once() {
 /// each sweeps, half a second after it came.
 #[test]
 fn in_tune_sweeps_for_each_note() {
-    let note = |glyph, sharp| TunerReading {
+    let note = |glyph, sharp, octave| TunerReading {
         glyph,
         sharp,
+        octave,
         ..off_by(0.5)
     };
     let swept = |s: &mut MeterState, r: TunerReading, frames: usize| {
@@ -449,20 +492,27 @@ fn in_tune_sweeps_for_each_note() {
         sweeps(&seen)
     };
     let mut s = MeterState::default();
-    // Another letter or string, then the same letter with its sharp.
-    for (glyph, sharp) in [('E', false), ('A', false), ('A', true), ('6', false)] {
-        let found = swept(&mut s, note(glyph, sharp), 90);
-        assert_eq!(found.len(), 1, "{glyph} {sharp}: {found:?}");
+    // Another letter, then the same letter with its sharp, then an octave up
+    // (the guitar's two E strings).
+    for (glyph, sharp, octave) in [
+        ('E', false, 2),
+        ('A', false, 2),
+        ('A', true, 2),
+        ('E', false, 2),
+        ('E', false, 4),
+    ] {
+        let found = swept(&mut s, note(glyph, sharp, octave), 90);
+        assert_eq!(found.len(), 1, "{glyph} {sharp} {octave}: {found:?}");
         assert!((29..=30).contains(&found[0].0), "{found:?}");
     }
 
     // The half second is each note's own: 0.4 s on E do not count for A.
     let mut s = MeterState::default();
-    assert!(swept(&mut s, note('E', false), 24).is_empty());
-    assert!(swept(&mut s, note('A', false), 24).is_empty());
+    assert!(swept(&mut s, note('E', false, 2), 24).is_empty());
+    assert!(swept(&mut s, note('A', false, 2), 24).is_empty());
     // A note that comes during a sweep stops it.
-    assert_eq!(swept(&mut s, note('A', false), 15).len(), 1);
-    assert!(swept(&mut s, note('D', false), 24).is_empty());
+    assert_eq!(swept(&mut s, note('A', false, 2), 15).len(), 1);
+    assert!(swept(&mut s, note('D', false, 2), 24).is_empty());
 
     // On the pedal: E2, then A2 at once.
     let settings = UserSettings::default();
@@ -791,8 +841,8 @@ fn mode_button_cycles() {
     let meter_leds = r.h.state().tuner_lights().leds.clone();
     assert!(!meter_leds.is_empty());
 
-    // From the default (chromatic ♭0, the last), round all 14 modes.
-    for want in 0..14 {
+    // From the default (chromatic ♭0, the last), round the 12 modes.
+    for want in (0..=10).chain([13]) {
         r.click(hit_at("tn1_big", "mode"));
         assert_eq!(usize::from(r.h.state().settings().tuner_mode), want);
         assert_eq!(usize::from(r.saved().tuner_mode), want, "saved");

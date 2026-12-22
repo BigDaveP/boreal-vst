@@ -3,7 +3,7 @@
 //! ```text
 //! input -> calibration -+-> CLAMP -> EMBER -> FORGE -> cabinet -> trim, volume -> L, R
 //!                       |
-//!                       +-> tuner (listens only; mutes the output while on)
+//!                       +-> tuner (always listens; mutes the output while on)
 //! ```
 //!
 //! A pedal's on/off crossfades over 5 ms between its output and its dry
@@ -12,9 +12,9 @@
 //! delayed by the pedal's own latency: `latency()` never changes with the
 //! switches, only with the sample rate.
 //!
-//! The tuner runs only while it is on; turning it on mutes the output with a
-//! 5 ms fade while the analysis goes on, unless `tuner_thru` lets the sound
-//! through (the tuner pedal's BYPASS output, rule R42).
+//! The tuner analyses every block, on or off (rule R45). Turning it on mutes
+//! the output with a 5 ms fade, unless `tuner_thru` lets the sound through
+//! (the tuner pedal's BYPASS output, rule R42).
 //!
 //! Two RMS meters feed the VU needles: the input after calibration, and the
 //! left output after the volume and the tuner mute.
@@ -265,10 +265,6 @@ impl Chain {
 
     /// Once per block. Knobs ramp over 20 ms, switches fade over 5 ms.
     pub fn set(&mut self, s: &ChainSettings) {
-        if s.tuner_on != self.settings.tuner_on {
-            // A fresh analysis each time the tuner opens; none while closed.
-            self.tuner.reset();
-        }
         self.settings = *s;
         self.cal.set_target(cal_gain(s.cal_dbfs));
         self.clamp.set(&s.clamp);
@@ -326,9 +322,7 @@ impl Chain {
             *b = x * self.cal.next();
         }
         self.in_meter.push(buf);
-        if self.settings.tuner_on {
-            self.tuner.push(buf);
-        }
+        self.tuner.push(buf);
         self.clamp_bypass.process(&mut self.clamp, buf, dry);
         self.ember_bypass.process(&mut self.ember, buf, dry);
         self.forge.process(buf);
@@ -348,8 +342,8 @@ impl Chain {
         self.clamp.latency() + self.ember.latency() + self.forge.latency() + self.cab.latency()
     }
 
-    /// The tuner's latest reading; `None` while the tuner is off or hears no
-    /// clear pitch.
+    /// The tuner's latest reading, on or off; `None` while it hears no clear
+    /// pitch.
     pub fn tuner(&self) -> Option<Reading> {
         self.tuner.reading()
     }

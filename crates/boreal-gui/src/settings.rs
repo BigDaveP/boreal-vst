@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+/// The layout of the file written here. Older ones (no `version`: 1) kept a
+/// tuner mode the player may never have chosen (rule R47).
+const FILE_VERSION: i64 = 2;
 /// Default reference A, Hz.
 pub const A4_DEFAULT_HZ: f32 = 440.0;
 /// Level read as 0 VU on the meters, dBFS: default and range.
@@ -139,7 +142,8 @@ pub struct UserSettings {
     /// The language chosen in the plugin; `None` defers to the installer's
     /// choice, then to the system (see [`crate::i18n::resolve_lang`]).
     pub language: Option<Lang>,
-    /// The TN-1's mode, an index in [`TunerMode::ALL`] (0..=13; rule R41).
+    /// The TN-1's mode, an index in [`TunerMode::ALL`] that
+    /// [`TunerMode::from_index`] accepts (rules R41 and R46).
     pub tuner_mode: u8,
     /// The TN-1's LED display.
     pub tuner_meter: Meter,
@@ -232,6 +236,7 @@ impl From<Change> for Unsaved {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
+    version: Option<i64>,
     cal_dbfs: Option<f32>,
     a4_hz: Option<f32>,
     vu_ref_dbfs: Option<f32>,
@@ -248,6 +253,7 @@ struct File {
 impl From<&UserSettings> for File {
     fn from(s: &UserSettings) -> Self {
         File {
+            version: Some(FILE_VERSION),
             cal_dbfs: Some(s.cal_dbfs),
             a4_hz: Some(s.a4_hz),
             vu_ref_dbfs: Some(s.vu_ref_dbfs),
@@ -268,8 +274,11 @@ fn bounded(v: Option<f32>, (min, max): (f32, f32), base: f32) -> f32 {
 }
 
 impl File {
-    /// Its values, brought into range; those of `base` where it has none.
+    /// Its values, brought into range; those of `base` where it has none. A
+    /// tuner mode from before [`FILE_VERSION`] counts as the default one
+    /// (rule R47).
     fn over(&self, base: &UserSettings) -> UserSettings {
+        let old = self.version.is_none_or(|v| v < FILE_VERSION);
         UserSettings {
             cal_dbfs: bounded(self.cal_dbfs, CAL_RANGE_DBFS, base.cal_dbfs),
             a4_hz: bounded(self.a4_hz, A4_RANGE_HZ, base.a4_hz),
@@ -285,6 +294,13 @@ impl File {
                 .or(base.language),
             tuner_mode: self
                 .tuner_mode
+                .map(|i| {
+                    if old {
+                        i64::from(TunerMode::DEFAULT_INDEX)
+                    } else {
+                        i
+                    }
+                })
                 .and_then(|i| u8::try_from(i).ok())
                 .filter(|&i| TunerMode::from_index(i).is_some())
                 .unwrap_or(base.tuner_mode),

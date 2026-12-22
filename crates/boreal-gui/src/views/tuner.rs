@@ -66,8 +66,7 @@ pub struct Shown {
 /// The 7-segment display's segments for `glyph`: bit 0 is segment `a`
 /// (top), then `b` (top right), `c`, `d` (bottom), `e`, `f` (top left) and
 /// bit 6 `g` (middle). The letters A to G (B and D as lower case `b` and
-/// `d`; `b` itself is the bass's low B) and the digits; anything else is
-/// dark.
+/// `d`, `b` as `B`) and the digits (the A4's); anything else is dark.
 pub fn segments(glyph: char) -> u8 {
     const A: u8 = 1;
     const B: u8 = 1 << 1;

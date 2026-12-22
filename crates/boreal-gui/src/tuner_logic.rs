@@ -1,12 +1,13 @@
-//! The TN-1 tuner's logic, without egui (rules R34 and R42): its 14 modes,
-//! the reading shown for a pitch (7-string guitar, 6-string bass), the
+//! The TN-1 tuner's logic, without egui (rules R34, R42, R45 and R46): the
+//! 14 modes printed on its scale, 12 of which can be chosen, the reading
+//! shown for a pitch (the true note; 7-string guitar, 6-string bass), the
 //! one-second hold, the cent and stream meters with the in-tune sweep,
 //! its two outputs, the STREAM / CENT button's long press (high
 //! brightness), and what the pedal lights in one frame.
 
 use crate::ballistics::Needle;
 use crate::settings::UserSettings;
-use boreal_dsp::tuner::{A4_RANGE_HZ, nearest_note};
+use boreal_dsp::tuner::{A4_RANGE_HZ, NoteReading, nearest_note};
 
 /// The three families of modes printed on the scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -54,9 +55,14 @@ impl TunerMode {
     /// Index of the default mode (chromatic ♭0) in [`ALL`](Self::ALL).
     pub const DEFAULT_INDEX: u8 = 13;
 
-    /// The mode at `index` in [`ALL`](Self::ALL); `None` past the last.
+    /// The mode that can be chosen at `index` in [`ALL`](Self::ALL); `None`
+    /// past the last, and for the transposed chromatic ♭2 and ♭1 (rule R46),
+    /// which stay only as printed positions on the scale.
     pub fn from_index(index: u8) -> Option<TunerMode> {
-        Self::ALL.get(usize::from(index)).copied()
+        Self::ALL
+            .get(usize::from(index))
+            .copied()
+            .filter(|m| m.kind != ModeKind::Chromatic || m.flats == 0)
     }
 }
 
@@ -66,14 +72,13 @@ impl Default for TunerMode {
     }
 }
 
-/// The index after `index` in [`TunerMode::ALL`], back to the first after
-/// the last (the MODE button). An index out of range starts again at 0.
+/// The index of the mode after `index` (the MODE button): the next one that
+/// can be chosen in [`TunerMode::ALL`], back to the first after the last. An
+/// index out of range starts again at 0.
 pub fn next_mode(index: u8) -> u8 {
-    if usize::from(index) + 1 < TunerMode::ALL.len() {
-        index + 1
-    } else {
-        0
-    }
+    (index.saturating_add(1)..=TunerMode::DEFAULT_INDEX)
+        .find(|&i| TunerMode::from_index(i).is_some())
+        .unwrap_or(0)
 }
 
 /// How the 21 LEDs show the deviation.
@@ -145,11 +150,14 @@ impl TunerOutput {
 /// What the pedal shows for a pitch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TunerReading {
-    /// The note's letter (chromatic) or the string's number.
+    /// The letter of the note, `A` to `G` (rule R45).
     pub glyph: char,
-    /// The sharp dot (chromatic only).
+    /// The sharp dot.
     pub sharp: bool,
-    /// Deviation from the note or string, cents (positive = sharp).
+    /// The note's octave, scientific pitch notation (A4 is the reference A).
+    pub octave: i32,
+    /// Deviation from the note, or from the string's note, cents (positive =
+    /// sharp).
     pub cents: f32,
     /// Within [`IN_TUNE_CENTS`].
     pub in_tune: bool,
@@ -158,26 +166,11 @@ pub struct TunerReading {
 /// A deviation this small, either way, is in tune.
 pub const IN_TUNE_CENTS: f32 = 2.0;
 
-/// Guitar strings in standard tuning, lowest first, as MIDI notes and what
-/// the display shows: B1 E2 A2 D3 G3 B3 E4 (strings 7 to 1; rule R42).
-const GUITAR: [(i32, char); 7] = [
-    (35, '7'),
-    (40, '6'),
-    (45, '5'),
-    (50, '4'),
-    (55, '3'),
-    (59, '2'),
-    (64, '1'),
-];
-/// Bass strings: low B0 (`b`), E1 A1 D2 G2 (4 to 1), high C3 (`C`).
-const BASS: [(i32, char); 6] = [
-    (23, 'b'),
-    (28, '4'),
-    (33, '3'),
-    (38, '2'),
-    (43, '1'),
-    (48, 'C'),
-];
+/// Guitar strings in standard tuning, lowest first, as MIDI notes:
+/// B1 E2 A2 D3 G3 B3 E4 (strings 7 to 1; rule R42).
+const GUITAR: [i32; 7] = [35, 40, 45, 50, 55, 59, 64];
+/// Bass strings: low B0, E1 A1 D2 G2 (4 to 1), high C3.
+const BASS: [i32; 6] = [23, 28, 33, 38, 43, 48];
 
 /// The reference A within its range; 440 Hz if it is not a number.
 fn a4_in_range(a4: f32) -> f32 {
@@ -191,50 +184,47 @@ fn a4_in_range(a4: f32) -> f32 {
 /// The reading of `hz` in `mode` with A4 at `a4` Hz; `None` when `hz` is
 /// not a finite, positive frequency.
 ///
-/// Chromatic ♭k shows the note of `hz` raised k semitones, so a guitar
-/// tuned k semitones down reads with the standard names. Guitar and bass
-/// ♭k show the number of the nearest string (in cents) of the standard
-/// tuning lowered k semitones, and the deviation from it.
+/// Every mode names a true note (rule R45). Chromatic shows the note nearest
+/// `hz`. Guitar and bass ♭k show the note of the nearest string (in cents) of
+/// the standard tuning lowered k semitones, and the deviation from that
+/// string.
 pub fn read(hz: f32, a4: f32, mode: TunerMode) -> Option<TunerReading> {
     if !(hz.is_finite() && hz > 0.0) {
         return None;
     }
     let a4 = a4_in_range(a4);
-    let (glyph, sharp, cents) = match mode.kind {
-        ModeKind::Chromatic => {
-            let raised = f64::from(hz) * 2f64.powf(f64::from(mode.flats) / 12.0);
-            let note = nearest_note(raised as f32, a4)?;
-            let glyph = note.name.chars().next()?;
-            (glyph, note.name.ends_with('#'), note.cents)
-        }
+    let note = match mode.kind {
+        ModeKind::Chromatic => nearest_note(hz, a4)?,
         ModeKind::Guitar => nearest_string(hz, a4, &GUITAR, mode.flats)?,
         ModeKind::Bass => nearest_string(hz, a4, &BASS, mode.flats)?,
     };
-    cents.is_finite().then_some(TunerReading {
-        glyph,
-        sharp,
-        cents,
-        in_tune: cents.abs() <= IN_TUNE_CENTS,
+    note.cents.is_finite().then_some(TunerReading {
+        glyph: note.name.chars().next()?,
+        sharp: note.name.ends_with('#'),
+        octave: note.octave,
+        cents: note.cents,
+        in_tune: note.cents.abs() <= IN_TUNE_CENTS,
     })
 }
 
-/// The string of `strings` (lowered `flats` semitones) nearest `hz` in
-/// cents: its glyph and the deviation.
-fn nearest_string(
-    hz: f32,
-    a4: f32,
-    strings: &[(i32, char)],
-    flats: u8,
-) -> Option<(char, bool, f32)> {
+/// The note of the string of `strings` (lowered `flats` semitones) nearest
+/// `hz` in cents, with the deviation of `hz` from it.
+fn nearest_string(hz: f32, a4: f32, strings: &[i32], flats: u8) -> Option<NoteReading> {
     let semis = 69.0 + 12.0 * (f64::from(hz) / f64::from(a4)).log2();
-    let (glyph, cents) = strings
+    let (midi, cents) = strings
         .iter()
-        .map(|&(midi, glyph)| {
-            let cents = 100.0 * (semis - f64::from(midi - i32::from(flats)));
-            (glyph, cents)
+        .map(|&midi| {
+            let midi = midi - i32::from(flats);
+            (midi, 100.0 * (semis - f64::from(midi)))
         })
         .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))?;
-    Some((glyph, false, cents as f32))
+    // Its name, whatever the reference A: the note's own pitch at 440 Hz.
+    let pitch = 440.0 * 2f64.powf(f64::from(midi - 69) / 12.0);
+    let note = nearest_note(pitch as f32, 440.0)?;
+    Some(NoteReading {
+        cents: cents as f32,
+        ..note
+    })
 }
 
 /// How long the last reading stays on after the pitch is lost, seconds.
@@ -311,8 +301,8 @@ pub struct MeterState {
     /// The stream's LED, −10.5 … 10.5 before rounding.
     stream: f32,
     sweep: InTune,
-    /// The note shown: its glyph and sharp dot.
-    note: Option<(char, bool)>,
+    /// The note shown: its letter, sharp dot and octave.
+    note: Option<(char, bool, i32)>,
     lit: [i8; 3],
     n_lit: usize,
     arrows: (bool, bool),
@@ -400,7 +390,7 @@ impl MeterState {
             self.arrows = (false, false);
             return;
         };
-        let note = Some((r.glyph, r.sharp));
+        let note = Some((r.glyph, r.sharp, r.octave));
         if self.note != note {
             self.note = note;
             self.sweep = InTune::Waiting;
@@ -648,6 +638,7 @@ mod tests {
     #[test]
     fn next_mode_wraps() {
         assert_eq!(next_mode(0), 1);
+        assert_eq!(next_mode(10), 13);
         assert_eq!(next_mode(12), 13);
         assert_eq!(next_mode(13), 0);
         assert_eq!(next_mode(200), 0);
@@ -682,6 +673,7 @@ mod tests {
         let r = TunerReading {
             glyph: 'E',
             sharp: false,
+            octave: 2,
             cents: f32::NAN,
             in_tune: false,
         };
