@@ -691,6 +691,63 @@ fn a_save_keeps_what_another_instance_wrote() {
     assert_eq!(one.saved().cal_dbfs, -12.0);
 }
 
+/// Another instance chose otherwise since: a click on the choice this one
+/// still shows is a choice too, and is saved.
+#[test]
+fn reselecting_writes_over_another_instance() {
+    let settings = UserSettings {
+        ui_scale: Some(UiScale::P100),
+        ..fr()
+    };
+    let mut one = rig("two-reselect", settings);
+    settings.save_to(&one.path).unwrap();
+    let mut two = other_instance(&one, settings);
+    one.open_panel();
+    two.open_panel();
+    let other = UserSettings {
+        input_channel: InputChannel::Right,
+        ui_scale: Some(UiScale::P125),
+        language: Some(Lang::En),
+        ..settings
+    };
+    for label in ["Droite", "125\u{a0}%", "English"] {
+        two.button_or_option(label);
+    }
+    assert_eq!(one.saved(), other);
+
+    one.button_or_option("Gauche");
+    let mut want = UserSettings {
+        input_channel: InputChannel::Left,
+        ..other
+    };
+    assert_eq!(one.saved(), want);
+    one.button_or_option("100\u{a0}%");
+    want.ui_scale = Some(UiScale::P100);
+    assert_eq!(one.saved(), want);
+    one.button_or_option("Français");
+    want.language = Some(Lang::Fr);
+    assert_eq!(one.saved(), want);
+    assert_eq!(one.settings(), settings, "nothing changed in this one");
+}
+
+/// The file already has the choice clicked again: it is not written.
+#[test]
+fn reselecting_what_the_file_has_writes_nothing() {
+    let settings = UserSettings {
+        ui_scale: Some(UiScale::P100),
+        ..fr()
+    };
+    let mut r = rig("reselect-same", settings);
+    settings.save_to(&r.path).unwrap();
+    let text = format!("# as is\n{}", std::fs::read_to_string(&r.path).unwrap());
+    std::fs::write(&r.path, &text).unwrap();
+    r.open_panel();
+    for label in ["Gauche", "100\u{a0}%", "Français"] {
+        r.button_or_option(label);
+        assert_eq!(std::fs::read_to_string(&r.path).unwrap(), text, "{label}");
+    }
+}
+
 impl Rig {
     /// The host closes the window and opens it again.
     fn reopen(&mut self) {
@@ -1260,7 +1317,8 @@ fn first_opening_takes_the_scale_saved_since() {
     let shared = Arc::new(Shared::default());
     let editor = create_editor(Arc::new(NoParams), shared, fr(), Some(path.clone())).unwrap();
     for (scale, want) in [(UiScale::P125, (1500, 1088)), (UiScale::P150, (1500, 1088))] {
-        fr().save_changes(&[Change::Scale(scale)], &path).unwrap();
+        fr().save_changes(&mut vec![Change::Scale(scale).into()], &path)
+            .unwrap();
         assert_eq!(editor.size(), NativeSize::new(want.0, want.1), "{scale:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);

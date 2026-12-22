@@ -1,7 +1,7 @@
 //! Global user settings: defaults, bounds, atomic saving, language choice.
 
 use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
-use boreal_gui::settings::{Change, InputChannel, UiScale, UserSettings};
+use boreal_gui::settings::{Change, InputChannel, UiScale, Unsaved, UserSettings};
 use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -112,7 +112,8 @@ fn first_window_scale() {
     let text = |changes: &[Change]| {
         let mut s = UserSettings::default();
         changes.iter().for_each(|c| c.apply(&mut s));
-        s.save_changes(changes, &path).unwrap();
+        let mut unsaved = changes.iter().copied().map(Unsaved::from).collect();
+        s.save_changes(&mut unsaved, &path).unwrap();
         std::fs::read_to_string(&path).unwrap()
     };
     assert!(!text(&[Change::A4(441.0)]).contains("ui_scale"));
@@ -321,7 +322,8 @@ fn simultaneous_saves_lose_nothing() {
             let mut mine = UserSettings::default();
             for i in 1..=40 {
                 change(i).apply(&mut mine);
-                mine.save_changes(&[change(i)], &path).unwrap();
+                mine.save_changes(&mut vec![change(i).into()], &path)
+                    .unwrap();
             }
         })
     };
@@ -348,7 +350,7 @@ fn a_read_only_file_fails_at_once() {
     std::fs::set_permissions(&path, read_only).unwrap();
 
     let start = std::time::Instant::now();
-    let saved = UserSettings::default().save_changes(&[Change::A4(441.0)], &path);
+    let saved = UserSettings::default().save_changes(&mut vec![Change::A4(441.0).into()], &path);
     let took = start.elapsed();
     if saved.is_err() {
         // The retries alone would take 200 ms.

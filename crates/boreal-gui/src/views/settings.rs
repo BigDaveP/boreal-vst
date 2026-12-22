@@ -411,7 +411,8 @@ impl Face<'_> {
     }
 
     /// Latching buttons, one of them pushed in: each choice with its zone
-    /// and its text. `Some` when another choice is clicked.
+    /// and its text. `Some` when one is clicked, also the one pushed in:
+    /// another instance may have saved another choice.
     fn latches<T: Copy + PartialEq>(&self, choices: &[(&str, T, String)], chosen: T) -> Option<T> {
         let mut picked = None;
         for (zone, value, label) in choices {
@@ -429,7 +430,7 @@ impl Face<'_> {
             let c = r.rect.center();
             self.paint_text(label, style, From::Middle(c.x), c.y + MIDDLE + down);
             self.feedback(&r);
-            if r.clicked() && !on {
+            if r.clicked() {
                 picked = Some(*value);
             }
         }

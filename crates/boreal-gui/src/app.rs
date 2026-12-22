@@ -8,7 +8,7 @@ use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::live::{Levels, Live};
 use crate::motion::{drive_vu, reduce_motion, work_area};
-use crate::settings::{Change, UiScale, UserSettings, step_vu_ref};
+use crate::settings::{Change, UiScale, Unsaved, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
@@ -136,7 +136,7 @@ pub struct BorealUi {
     scale: UiScale,
     /// The player's changes that no save has written yet: those since the
     /// first error.
-    unsaved: Vec<Change>,
+    unsaved: Vec<Unsaved>,
     /// Where the settings panel saves; `None` if the system has no
     /// configuration folder.
     settings_path: Option<PathBuf>,
@@ -305,43 +305,47 @@ impl BorealUi {
     fn change(&mut self, change: Change, row: Option<Row>) {
         change.apply(&mut self.settings);
         self.unsaved
-            .retain(|c| discriminant(c) != discriminant(&change));
-        self.unsaved.push(change);
+            .retain(|u| discriminant(&u.change) != discriminant(&change));
+        self.unsaved.push(change.into());
         self.save_changes(row);
     }
 
     /// Writes the player's changes to the settings file, from the interface
     /// thread; every save goes through here. One that succeeds writes them
-    /// all, so it clears the error.
+    /// all, so it clears the error. A change that an earlier save failed to
+    /// write gives way to a newer value in the file, which applies here.
     fn save_changes(&mut self, row: Option<Row>) {
         let Some(path) = &self.settings_path else {
             return;
         };
         // The folder does not exist before the first save.
         let dir = path.parent().unwrap_or(Path::new(""));
+        let input = self.settings.input_channel;
         let result = std::fs::create_dir_all(dir)
-            .and_then(|()| self.settings.save_changes(&self.unsaved, path));
-        if result.is_ok() {
-            self.unsaved.clear();
-        }
+            .and_then(|()| self.settings.save_changes(&mut self.unsaved, path));
         self.save_error = result.err().map(|e| SaveError {
             row,
             message: e.to_string(),
         });
+        self.tell_audio();
+        if self.settings.input_channel != input {
+            self.input_changed();
+        }
     }
 
     /// Takes in what the settings file holds by now: another instance of
     /// the plugin may have written it. The window keeps its size, and the
-    /// changes that could not be saved stay in force.
+    /// changes that could not be saved stay in force, unless the file has a
+    /// newer value.
     fn reload_settings(&mut self) {
         let Some(path) = &self.settings_path else {
             return;
         };
         let ui_scale = self.settings.ui_scale;
-        self.settings = self.settings.reload_from(path);
+        self.settings.reload(&mut self.unsaved, path);
         self.settings.ui_scale = ui_scale;
-        for change in &self.unsaved {
-            change.apply(&mut self.settings);
+        if self.unsaved.is_empty() {
+            self.save_error = None;
         }
         self.tell_audio();
     }
@@ -395,13 +399,8 @@ impl BorealUi {
             }
             Action::Input(channel) => {
                 self.shared.set_input_channel(channel);
-                // What was measured on another input does not hold.
                 if channel != s.input_channel {
-                    match Wizard::read(&self.shared) {
-                        Wizard::Measuring(_) => self.shared.request_measure(),
-                        Wizard::Done(_) => self.shared.cancel_measure(),
-                        Wizard::Idle => {}
-                    }
+                    self.input_changed();
                 }
                 (Change::InputChannel(channel), Row::GuitarInput)
             }
@@ -419,12 +418,37 @@ impl BorealUi {
             }
             Action::Language(lang) => (Change::Language(lang), Row::Language),
         };
-        // A step at its bound, or a choice already made, writes nothing. A
-        // calibration does: another instance may have saved another one.
-        let mut changed = s;
-        change.apply(&mut changed);
-        if changed != s || matches!(change, Change::Calibration(_)) {
+        // A step at its bound writes nothing. A calibration always does, and
+        // a choice made again does if the file has another one: another
+        // instance may have saved it.
+        let changes = |mut s: UserSettings| {
+            let before = s;
+            change.apply(&mut s);
+            s != before
+        };
+        let writes = match change {
+            Change::Calibration(_) => true,
+            Change::InputChannel(_) | Change::Scale(_) | Change::Language(_) => {
+                changes(s)
+                    || self
+                        .settings_path
+                        .as_deref()
+                        .is_some_and(|path| changes(UserSettings::load_from(path)))
+            }
+            _ => changes(s),
+        };
+        if writes {
             self.change(change, Some(row));
+        }
+    }
+
+    /// The guitar is on another input: what was measured on the old one
+    /// does not hold.
+    fn input_changed(&self) {
+        match Wizard::read(&self.shared) {
+            Wizard::Measuring(_) => self.shared.request_measure(),
+            Wizard::Done(_) => self.shared.cancel_measure(),
+            Wizard::Idle => {}
         }
     }
 
@@ -793,9 +817,13 @@ impl Interface {
 
     /// One frame of the window. Hidden, it has nothing to draw, and what it
     /// does must not come back: the tuner's mute, or a knob still held.
+    /// Whether it is hidden is read with the interface held: a
+    /// [`hide`](Self::hide) before that is seen, and one after it leaves the
+    /// clean-up to this frame, or does it once this frame has let go.
     fn frame(&self, ui: &mut egui::Ui) {
+        let mut slot = self.lock();
         if !self.0.hidden.load(Ordering::SeqCst)
-            && let Some(boreal) = &mut *self.lock()
+            && let Some(boreal) = &mut *slot
         {
             if self.0.shown_again.swap(false, Ordering::SeqCst) {
                 // The mouse may have let go of a control meanwhile, which
@@ -807,6 +835,7 @@ impl Interface {
             boreal.ui(ui);
             apply_pending_scale(ui.ctx(), boreal);
         }
+        drop(slot);
         self.clean_up();
     }
 }
@@ -922,6 +951,7 @@ impl NiceEguiApp for BorealApp {
 mod tests {
     use super::*;
     use crate::bridge::{Call, FakeBridge};
+    use crate::settings::{InputChannel, temp_path};
 
     /// One frame at 1200 × 870 paints the whole window in `bg-000`.
     #[test]
@@ -984,6 +1014,227 @@ mod tests {
         .join();
         drop(CloseOnDrop(interface.clone()));
         assert!(!interface.lock().as_ref().unwrap().settings_open());
+    }
+
+    /// The host hides the window as a frame starts, before the frame holds
+    /// the interface: the frame draws nothing and takes no key, whether the
+    /// clean-up is left to it or is already done.
+    #[test]
+    fn hidden_during_the_frame_stays_muted_off() {
+        for cleaned in [false, true] {
+            let shared = Arc::new(Shared::default());
+            let interface = Interface::new(shared.clone());
+            let boreal = BorealUi::new(
+                Box::new(FakeBridge::default()),
+                shared.clone(),
+                UserSettings::default(),
+            )
+            .with_settings_path(PathBuf::from("unused.toml"));
+            *interface.lock() = Some(boreal);
+
+            let mut held = interface.lock();
+            let (entering, entered) = std::sync::mpsc::channel();
+            let window = interface.clone();
+            let frame = std::thread::spawn(move || {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 870.0),
+                    )),
+                    // Opens the tuner, if the frame reads it.
+                    events: vec![egui::Event::Key {
+                        key: Key::T,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                };
+                let out = egui::Context::default().run_ui(input, |ui| {
+                    entering.send(()).unwrap();
+                    window.frame(ui);
+                });
+                let drawn = out.shapes.len();
+                out.drop_without_applying_deltas();
+                drawn
+            });
+            entered.recv().unwrap();
+            // Time for it to wait for the interface.
+            std::thread::sleep(Duration::from_millis(100));
+            interface.hide();
+            if cleaned {
+                // As when `hide` got the interface just before the frame.
+                interface.0.to_clean.store(false, Ordering::SeqCst);
+                held.as_mut().unwrap().editor_closed();
+            }
+            drop(held);
+
+            assert_eq!(frame.join().unwrap(), 0, "drawn, cleaned: {cleaned}");
+            assert!(!shared.tuner_open.load(Ordering::Relaxed), "{cleaned}");
+            assert!(!interface.0.to_clean.load(Ordering::SeqCst));
+            assert!(interface.lock().as_ref().unwrap().texture_scale().is_none());
+        }
+    }
+
+    /// A settings file that several instances share, and whose saves can be
+    /// made to fail while it can still be read.
+    struct SharedFile {
+        dir: PathBuf,
+        path: PathBuf,
+    }
+
+    impl SharedFile {
+        /// It holds the default settings.
+        fn new(name: &str) -> Self {
+            let id = std::process::id();
+            let dir = std::env::temp_dir().join(format!("boreal-gui-app-{id}-{name}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("settings.toml");
+            UserSettings::default().save_to(&path).unwrap();
+            Self { dir, path }
+        }
+
+        fn instance(&self) -> BorealUi {
+            BorealUi::new(
+                Box::new(FakeBridge::default()),
+                Arc::new(Shared::default()),
+                self.saved(),
+            )
+            .with_settings_path(self.path.clone())
+        }
+
+        fn saved(&self) -> UserSettings {
+            UserSettings::load_from(&self.path)
+        }
+
+        /// `boreal` changes a setting while a folder stands where the
+        /// temporary file goes.
+        fn fail_to_save(&self, boreal: &mut BorealUi, change: Change) {
+            let before = self.saved();
+            std::fs::create_dir(temp_path(&self.path)).unwrap();
+            boreal.change(change, None);
+            std::fs::remove_dir(temp_path(&self.path)).unwrap();
+            assert!(boreal.save_error.is_some());
+            assert_eq!(self.saved(), before);
+        }
+    }
+
+    impl Drop for SharedFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// A save that failed is tried again with the next one, but not over
+    /// what another instance saved since: that is newer, and applies here.
+    #[test]
+    fn failed_save_does_not_undo_a_newer_value() {
+        let file = SharedFile::new("newer");
+        let (mut a, mut b) = (file.instance(), file.instance());
+        file.fail_to_save(&mut a, Change::VuRef(-16.0));
+        assert_eq!(a.settings().vu_ref_dbfs, -16.0, "in force meanwhile");
+        b.change(Change::VuRef(-12.0), None);
+        // Failing once more does not make the newer value the old one.
+        file.fail_to_save(&mut a, Change::A4(441.0));
+        a.change(Change::TunerMode(4), None);
+        let want = UserSettings {
+            vu_ref_dbfs: -12.0,
+            a4_hz: 441.0,
+            tuner_mode: 4,
+            ..UserSettings::default()
+        };
+        assert_eq!(file.saved(), want);
+        assert_eq!(*a.settings(), want);
+        assert!(a.save_error.is_none() && a.unsaved.is_empty());
+
+        // The player's own next choice is newer still.
+        file.fail_to_save(&mut a, Change::VuRef(-11.0));
+        b.change(Change::VuRef(-20.0), None);
+        a.change(Change::VuRef(-10.0), None);
+        assert_eq!(file.saved().vu_ref_dbfs, -10.0);
+    }
+
+    #[test]
+    fn failed_save_is_retried_when_nothing_changed() {
+        let file = SharedFile::new("retried");
+        let mut a = file.instance();
+        file.fail_to_save(&mut a, Change::VuRef(-16.0));
+        a.change(Change::A4(441.0), None);
+        let want = UserSettings {
+            vu_ref_dbfs: -16.0,
+            a4_hz: 441.0,
+            ..UserSettings::default()
+        };
+        assert_eq!(file.saved(), want);
+        assert_eq!(*a.settings(), want);
+    }
+
+    /// There was no file when the save failed. The one another instance
+    /// makes holds every setting, most of them at their defaults: only a
+    /// value it chose is newer.
+    #[test]
+    fn failed_save_without_a_file() {
+        for (chosen, want) in [
+            (Change::Calibration(-20.0), 441.0),
+            (Change::A4(435.0), 435.0),
+        ] {
+            let file = SharedFile::new("no-file");
+            let (mut a, mut b) = (file.instance(), file.instance());
+            std::fs::remove_file(&file.path).unwrap();
+            file.fail_to_save(&mut a, Change::A4(441.0));
+            b.change(chosen, None);
+            a.change(Change::VuRef(-16.0), None);
+            assert_eq!(file.saved().a4_hz, want, "{chosen:?}");
+            assert_eq!(a.settings().a4_hz, want, "{chosen:?}");
+        }
+    }
+
+    /// The newer value of a setting the audio thread uses reaches it, and
+    /// ends what was measured on the input it replaces.
+    #[test]
+    fn failed_save_newer_input_reaches_the_audio() {
+        let file = SharedFile::new("input");
+        let (mut a, mut b) = (file.instance(), file.instance());
+        a.shared.set_input_channel(InputChannel::Right);
+        file.fail_to_save(&mut a, Change::InputChannel(InputChannel::Right));
+        b.change(Change::InputChannel(InputChannel::Sum), None);
+        a.shared.cal_state.store(CAL_DONE, Ordering::Relaxed);
+        a.change(Change::A4(441.0), None);
+        assert_eq!(a.settings().input_channel, InputChannel::Sum);
+        assert_eq!(a.shared.input_channel(), InputChannel::Sum);
+        assert_eq!(a.shared.cal_state.load(Ordering::Relaxed), CAL_IDLE);
+    }
+
+    /// A window that opens shows the newer value too, or still the unsaved
+    /// one if there is none.
+    #[test]
+    fn failed_save_when_the_window_opens_again() {
+        let file = SharedFile::new("reopened");
+        let (mut a, mut b) = (file.instance(), file.instance());
+        file.fail_to_save(&mut a, Change::VuRef(-16.0));
+        a.editor_opened();
+        assert_eq!(a.settings().vu_ref_dbfs, -16.0);
+        assert!(a.save_error.is_some());
+        b.change(Change::VuRef(-12.0), None);
+        a.editor_opened();
+        assert_eq!(a.settings().vu_ref_dbfs, -12.0);
+        assert!(a.save_error.is_none(), "nothing is left to save");
+        a.change(Change::A4(441.0), None);
+        assert_eq!(file.saved().vu_ref_dbfs, -12.0);
+    }
+
+    /// A step at its bound is no choice: it writes nothing, also when the
+    /// file has another value.
+    #[test]
+    fn a_step_at_its_bound_never_writes() {
+        let file = SharedFile::new("bounds");
+        let mut a = file.instance();
+        (a.settings.a4_hz, a.settings.vu_ref_dbfs) = (446.0, -6.0);
+        a.settings_action(Action::StepA4 { up: true });
+        a.settings_action(Action::StepVuRef { up: true });
+        assert_eq!(file.saved(), UserSettings::default());
     }
 
     /// The window is hidden with a knob held, and shown again after the

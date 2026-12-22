@@ -6,7 +6,8 @@
 //! Every instance of the plugin, in every host, shares the file. A save
 //! writes the settings its player changed over what the file holds by then
 //! ([`UserSettings::save_changes`]); an editor that opens reads the file
-//! again ([`UserSettings::reload_from`]).
+//! again ([`UserSettings::reload`]). A change whose save failed gives way to
+//! what another instance saved since ([`Unsaved`]).
 
 use crate::WINDOW_SIZE;
 use crate::i18n::Lang;
@@ -192,6 +193,37 @@ impl Change {
             Change::InputChannel(v) => s.input_channel = v,
         }
     }
+
+    /// Gives `to` the value `from` has for the setting this changes.
+    fn copy(self, from: &UserSettings, to: &mut UserSettings) {
+        match self {
+            Change::Calibration(_) => to.cal_dbfs = from.cal_dbfs,
+            Change::A4(_) => to.a4_hz = from.a4_hz,
+            Change::VuRef(_) => to.vu_ref_dbfs = from.vu_ref_dbfs,
+            Change::Scale(_) => to.ui_scale = from.ui_scale,
+            Change::Language(_) => to.language = from.language,
+            Change::TunerMode(_) => to.tuner_mode = from.tuner_mode,
+            Change::TunerMeter(_) => to.tuner_meter = from.tuner_meter,
+            Change::TunerOutput(_) => to.tuner_output = from.tuner_output,
+            Change::InputChannel(_) => to.input_channel = from.input_channel,
+        }
+    }
+}
+
+/// A change that no save has written yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Unsaved {
+    pub change: Change,
+    /// What the file held when it was first read since the change (the
+    /// defaults if there was none); `None` as long as it has not been. If it
+    /// holds another value for the setting later, that value is newer.
+    held: Option<UserSettings>,
+}
+
+impl From<Change> for Unsaved {
+    fn from(change: Change) -> Self {
+        Unsaved { change, held: None }
+    }
 }
 
 /// The file's layout. A value of the wrong type rejects the whole file; an
@@ -237,7 +269,7 @@ fn bounded(v: Option<f32>, (min, max): (f32, f32), base: f32) -> f32 {
 
 impl File {
     /// Its values, brought into range; those of `base` where it has none.
-    fn over(self, base: &UserSettings) -> UserSettings {
+    fn over(&self, base: &UserSettings) -> UserSettings {
         UserSettings {
             cal_dbfs: bounded(self.cal_dbfs, CAL_RANGE_DBFS, base.cal_dbfs),
             a4_hz: bounded(self.a4_hz, A4_RANGE_HZ, base.a4_hz),
@@ -292,6 +324,39 @@ impl UserSettings {
         Self::default().reload_from(path)
     }
 
+    /// Reads the file again, as [`reload_from`](Self::reload_from), but for
+    /// the `unsaved` changes: they stay in force, except those the file has
+    /// a newer value for, which are dropped.
+    pub fn reload(&mut self, unsaved: &mut Vec<Unsaved>, path: &Path) {
+        let _one = one_at_a_time();
+        if let Ok(file) = File::read(path) {
+            self.drop_outdated(file.as_ref(), unsaved);
+            if let Some(file) = file {
+                *self = file.over(self);
+            }
+        }
+        for u in unsaved {
+            u.change.apply(self);
+        }
+    }
+
+    /// Drops the `unsaved` changes that `file` has a newer value for, which
+    /// these settings take. Without a file, or with a damaged one, there is
+    /// none.
+    fn drop_outdated(&mut self, file: Option<&File>, unsaved: &mut Vec<Unsaved>) {
+        let holds = file.map_or_else(Self::default, |file| file.over(&Self::default()));
+        unsaved.retain_mut(|u| {
+            let held = *u.held.get_or_insert(holds);
+            let mut now = held;
+            u.change.copy(&holds, &mut now);
+            let newer = file.is_some() && now != held;
+            if newer {
+                u.change.copy(&holds, self);
+            }
+            !newer
+        });
+    }
+
     /// These settings with what the file at `path` holds by now: another
     /// instance of the plugin may have written it. What the file does not
     /// hold, all of it if the file is missing, damaged or unreadable, stays.
@@ -309,17 +374,23 @@ impl UserSettings {
         Some(file.over(&Self::default()))
     }
 
-    /// Writes `changes`, and them only, over what the file holds by now.
-    /// These settings, which have the changes, are what is written when
-    /// there is no file or it is damaged, and stand for what it lacks. A
-    /// file that is there and cannot be read is left alone: an error.
-    pub fn save_changes(&self, changes: &[Change], path: &Path) -> io::Result<()> {
+    /// Writes the `unsaved` changes, and them only, over what the file holds
+    /// by now; those it has a newer value for are dropped instead, and these
+    /// settings take that value. These settings, which have the changes, are
+    /// what is written when there is no file or it is damaged, and stand for
+    /// what it lacks. A file that is there and cannot be read is left alone:
+    /// an error. After an error, pass `unsaved` again to retry.
+    pub fn save_changes(&mut self, unsaved: &mut Vec<Unsaved>, path: &Path) -> io::Result<()> {
         let _one = one_at_a_time();
-        let mut settings = File::read(path)?.map_or(*self, |file| file.over(self));
-        for change in changes {
-            change.apply(&mut settings);
+        let file = File::read(path)?;
+        self.drop_outdated(file.as_ref(), unsaved);
+        let mut settings = file.map_or(*self, |file| file.over(self));
+        for u in &*unsaved {
+            u.change.apply(&mut settings);
         }
-        settings.save_to(path)
+        settings.save_to(path)?;
+        unsaved.clear();
+        Ok(())
     }
 
     /// Writes all the settings to `path` atomically: the text goes to a
@@ -362,7 +433,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// only replaces atomically within one file system). Another process, or the
 /// plugin's other format in this one, which has a [`SAVING`] of its own,
 /// writes to another name.
-fn temp_path(path: &Path) -> PathBuf {
+pub(crate) fn temp_path(path: &Path) -> PathBuf {
     let mut name: OsString = path.as_os_str().to_owned();
     let module = &raw const SAVING as usize;
     name.push(format!(".{:x}-{module:x}.tmp", std::process::id()));
