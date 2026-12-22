@@ -417,28 +417,27 @@ impl BorealUi {
             }
             Action::Language(lang) => (Change::Language(lang), Row::Language),
         };
-        // A step at its bound writes nothing. A calibration always does, and
-        // a choice made again does if the file has another one: another
-        // instance may have saved it.
-        let changes = |mut s: UserSettings| {
-            let before = s;
-            change.apply(&mut s);
-            s != before
-        };
+        // A step at its bound writes nothing; a calibration always does.
         let writes = match change {
             Change::Calibration(_) => true,
             Change::InputChannel(_) | Change::Scale(_) | Change::Language(_) => {
-                changes(s)
-                    || self
-                        .settings_path
-                        .as_deref()
-                        .is_some_and(|path| changes(UserSettings::load_from(path)))
+                self.choice_writes(change)
             }
-            _ => changes(s),
+            _ => changes(change, s),
         };
         if writes {
             self.change(change, Some(row));
         }
+    }
+
+    /// Whether a choice is to be saved. One made again is, if the file has
+    /// another one: another instance may have saved it.
+    fn choice_writes(&self, change: Change) -> bool {
+        changes(change, self.settings)
+            || self
+                .settings_path
+                .as_deref()
+                .is_some_and(|path| changes(change, UserSettings::load_from(path)))
     }
 
     /// The guitar is on another input: what was measured on the old one
@@ -479,8 +478,9 @@ impl BorealUi {
     fn set_tuner_output(&mut self, output: TunerOutput) {
         let bypass = output == TunerOutput::Bypass;
         self.shared.tuner_bypass.store(bypass, Ordering::Relaxed);
-        if output != self.settings.tuner_output {
-            self.change(Change::TunerOutput(output), None);
+        let change = Change::TunerOutput(output);
+        if self.choice_writes(change) {
+            self.change(change, None);
         }
     }
 
@@ -728,6 +728,13 @@ impl Drop for BorealUi {
     fn drop(&mut self) {
         self.bridge.end_open();
     }
+}
+
+/// Whether `change` changes anything in `s`.
+fn changes(change: Change, mut s: UserSettings) -> bool {
+    let before = s;
+    change.apply(&mut s);
+    s != before
 }
 
 /// A VU needle at rest on its lower stop.

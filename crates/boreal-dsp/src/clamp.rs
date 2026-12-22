@@ -428,3 +428,37 @@ impl Default for Clamp {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::gain_to_db;
+
+    /// The curves the author chose by ear (spec 5.3), against the string's
+    /// level over THRESH. A gate that closes more fails here too.
+    #[test]
+    fn clamp_curves_are_the_approved_ones() {
+        // over, pre dB, post dB, low-pass Hz, share left unfiltered.
+        for (over, pre, post, hz, dry) in [
+            (20.0, 0.0, 0.0, 16_000.0, 1.0),
+            (6.0, 0.0, 0.0, 5_091.2, 1.0),
+            (4.0, 0.0, 0.0, 3_600.0, 1.0 / 3.0),
+            (3.0, 0.0, 0.0, 3_027.2, 0.0),
+            (0.0, 0.0, 0.0, 1_800.0, 0.0),
+            (-6.0, -3.0, -3.0, 1_800.0, 0.0),
+            (-10.0, -5.0, -17.0, 1_800.0, 0.0),
+            (-20.0, -10.0, -52.0, 1_800.0, 0.0),
+        ] {
+            let near = |what: &str, got: f32, want: f32, tol: f32| {
+                assert!(
+                    (got - want).abs() <= tol,
+                    "{what} at {over} dB over THRESH: {got}, not {want}"
+                );
+            };
+            near("pre", gain_to_db(pre_gain(over)), pre, 0.01);
+            near("post", gain_to_db(post_gain(over)), post, 0.01);
+            near("low-pass", lowpass_hz(over), hz, 1.0);
+            near("dry share", dry_share(over), dry, 1e-4);
+        }
+    }
+}

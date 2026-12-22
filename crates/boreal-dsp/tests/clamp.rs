@@ -202,7 +202,10 @@ fn clamp_follows_a_dying_power_chord() {
 #[test]
 fn clamp_keeps_the_body_of_a_palm_mute() {
     for sr in RATES {
-        for hz in [73.42, 82.41, 110.0] {
+        // The most the body may lose, in dB: spec 5.3's limit, and what the
+        // low-pass at 1.8 kHz takes off an open high E (0.29 dB by its
+        // formula, up to 0.30 dB measured here).
+        for (hz, most) in [(73.42, 0.5), (82.41, 0.5), (110.0, 0.5), (329.63, 0.35)] {
             // A peak of -12 dBFS, 120 dB per second.
             let x = pluck(sr, hz, -12.0, 120.0, 0.4);
             let s = settings(-42.0, 188.0);
@@ -225,7 +228,7 @@ fn clamp_keeps_the_body_of_a_palm_mute() {
                 let what = format!("sr {sr}, {hz} Hz, {lo} to {hi} dB over THRESH");
                 println!("{what}: body loses {:.2} dB, {windows} windows", off - on);
                 assert!(windows > 0, "{what}: nothing to measure");
-                assert!(off - on <= 0.5, "{what}: body loses {} dB", off - on);
+                assert!(off - on <= most, "{what}: body loses {} dB", off - on);
             }
         }
     }
@@ -254,8 +257,8 @@ fn clamp_tames_noise_under_a_weak_note() {
 #[test]
 fn clamp_silence_is_silent() {
     for sr in RATES {
-        // 6 dB under, the curves chosen by ear take about 20 dB off, not the 25
-        // that spec 5.3 asks for.
+        // Spec 5.3: at least 25 dB less at 10 dB under THRESH, 55 dB at 20 dB
+        // under. The closing is gradual in between.
         for (under, want) in [(10.0, 25.0), (20.0, 55.0)] {
             let s = ClampSettings::default();
             let mut x = note(sr, 110.0, -20.0, 0.2);

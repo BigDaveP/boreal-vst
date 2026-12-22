@@ -708,11 +708,15 @@ fn reselecting_writes_over_another_instance() {
         input_channel: InputChannel::Right,
         ui_scale: Some(UiScale::P125),
         language: Some(Lang::En),
+        tuner_output: TunerOutput::Bypass,
         ..settings
     };
     for label in ["Droite", "125\u{a0}%", "English"] {
         two.button_or_option(label);
     }
+    two.h.key_press(Key::T);
+    two.frames(2);
+    two.click(tn1_big("jack_bypass"));
     assert_eq!(one.saved(), other);
 
     one.button_or_option("Gauche");
@@ -726,6 +730,11 @@ fn reselecting_writes_over_another_instance() {
     assert_eq!(one.saved(), want);
     one.button_or_option("Français");
     want.language = Some(Lang::Fr);
+    assert_eq!(one.saved(), want);
+    one.h.key_press(Key::T);
+    one.frames(2);
+    one.click(tn1_big("jack_output"));
+    want.tuner_output = TunerOutput::Output;
     assert_eq!(one.saved(), want);
     assert_eq!(one.settings(), settings, "nothing changed in this one");
 }
@@ -746,6 +755,10 @@ fn reselecting_what_the_file_has_writes_nothing() {
         r.button_or_option(label);
         assert_eq!(std::fs::read_to_string(&r.path).unwrap(), text, "{label}");
     }
+    r.h.key_press(Key::T);
+    r.frames(2);
+    r.click(tn1_big("jack_output"));
+    assert_eq!(std::fs::read_to_string(&r.path).unwrap(), text, "the jack");
 }
 
 impl Rig {
