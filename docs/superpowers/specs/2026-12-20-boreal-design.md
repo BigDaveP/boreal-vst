@@ -126,6 +126,8 @@ Le pédalier est **mono**, comme un vrai pédalier devant un ampli ; la largeur 
 
 Les modulations, delays et reverbs ont une **synchro au tempo** de l'hôte.
 
+*CLAMP a changé : il agit maintenant pendant le jeu, avant les pédales et après le baffle. Voir `2026-12-22-boreal-accordeur-fenetre-gate-design.md`, §5.*
+
 ### 5.3 Les amplis
 
 Deux amplis à l'écran (A et B). Chacun charge **un modèle** ou **une capture NAM**.
@@ -182,6 +184,8 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 - **Coupe le son** quand il est ouvert (comme une vraie pédale d'accordeur), raccourci `T`.
 - Aiguille avec la même inertie que les VU (section 6.4), plus lente et sans dépassement.
 
+*L'accordeur est maintenant toujours en marche et affiché en direct, et il nomme toujours la vraie note. Voir `2026-12-22-boreal-accordeur-fenetre-gate-design.md`, §3.*
+
 ### 5.9 Presets et comparaison
 
 - Presets de départ couvrant les six groupes (noms descriptifs, jamais de nom de groupe ni de marque, par exemple « 07 DROP C CHUG »).
@@ -213,6 +217,9 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 - **MIDI learn** : clic droit sur un contrôle → « Assigner », puis bouger un contrôleur MIDI.
 
 ### 6.4 Interface
+
+*La disposition de la fenêtre a changé (pédalier plus gros, pas de rack pour l'instant, accordeur en direct dans la barre du haut). Voir `2026-12-22-boreal-accordeur-fenetre-gate-design.md`, §4.*
+
 - La source des images est le **design system Boréal** : https://claude.ai/artifact/CTc2W5WMMK3NojeYjb1ULa (logo final : la plaque émaillée et son icône à l'épinette). Les dessins y sont générés en SVG par des scripts Python ; ces scripts entrent dans le dépôt (`tools/art/`) à l'étape 1, et produisent des PNG (rendu 1x et 2x) puis les *filmstrips* des knobs.
 - Les scripts couvrent : la plaque et l'icône, CLAMP, EMBER, ANVIL, WARP, HOWL, SPLIT, FORGE, Sovereign, les cabinets et micros, le rack (BLEND, DRIFT, VAULT), l'afficheur VFD, les VU, l'accordeur, les câbles et fiches. **À dessiner dans le même style** : les pédales encore à nommer, l'EQ 7 bandes, le looper, la vue acoustique et les amplis v1.1. Chaque nouveau dessin passe par l'auteur avant d'entrer dans l'interface.
 - Fenêtre de 1200 × 870 par défaut, redimensionnable par paliers (75 %, 100 %, 125 %, 150 %).

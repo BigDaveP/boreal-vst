@@ -8,9 +8,11 @@ La chaîne, toute en mono (la sortie est stéréo, le même signal des deux
 côtés) :
 
 ```text
-entrée → calibration → CLAMP (noise gate) → EMBER (overdrive) → FORGE (ampli 3 canaux + EQ 5 bandes) → baffle 4x12 → sortie
+entrée → calibration → CLAMP (noise gate) → EMBER (overdrive) → FORGE (ampli 3 canaux + EQ 5 bandes) → baffle 4x12 → CLAMP (suite) → sortie
                      └→ accordeur
 ```
+
+CLAMP agit à deux endroits : avant EMBER et après le baffle.
 
 Les modèles sont inspirés de styles d'amplis et de pédales, sans affiliation
 avec aucun fabricant.
@@ -20,9 +22,9 @@ avec aucun fabricant.
 Les étapes 1 à 3 du projet sont faites : le squelette, le premier son et
 l'interface de base.
 
-- Ce qui marche : la calibration d'entrée, l'accordeur TN-1, CLAMP, EMBER,
-  FORGE, le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits)
-  et la fenêtre qui les montre.
+- Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
+  marche), CLAMP, EMBER, FORGE, le baffle 4x12 (une vraie réponse
+  impulsionnelle, libre de droits) et la fenêtre qui les montre.
 - Ce qui n'y est pas encore : les autres pédales, le deuxième ampli, le rack
   d'effets et les presets.
 - Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
@@ -89,9 +91,10 @@ principale.
 
 Ce tableau dit quels formats chaque logiciel sait charger, d'après la
 documentation des éditeurs, décembre 2026. L'interface de
-cette étape n'a été vérifiée que dans **REAPER 7.86**, en VST3 et en CLAP : la
-version Linux, et la version Windows sous Wine. Elle n'a pas encore été
-vérifiée dans les autres, ni sur un vrai Windows.
+l'étape 3 a été vérifiée dans **REAPER 7.86**, en VST3 et en CLAP : la
+version Linux, et la version Windows sous Wine. Depuis, l'accordeur en direct,
+la nouvelle disposition de la fenêtre et le nouveau CLAMP n'ont pas été
+revérifiés dans un hôte.
 
 Dans Ableton, par exemple, activez les dossiers système VST3 dans les préférences des
 plug-ins, puis relancez l'analyse.
@@ -116,8 +119,8 @@ la guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **S
 
 ## Interface
 
-De haut en bas : la barre du haut, le pédalier (TN-1, CLAMP, EMBER), puis
-FORGE et son baffle.
+De haut en bas : la barre du haut, avec l'accordeur en direct ; le pédalier
+(TN-1, CLAMP, EMBER) en grandes pédales ; puis FORGE et son baffle, centrés.
 
 | Geste | Effet |
 |---|---|
@@ -128,7 +131,8 @@ FORGE et son baffle.
 | Clic sur le caoutchouc de CLAMP ou d'EMBER | allume ou éteint la pédale |
 | **I**, **II**, **III** sur FORGE | choisit le canal ; les six grands boutons montrent ses réglages |
 | Interrupteur **EQ** sur FORGE | allume l'égaliseur à curseurs |
-| **T**, ou le diapason en haut | ouvre et ferme l'accordeur |
+| **T**, le diapason ou l'afficheur de note en haut | ouvre et ferme l'accordeur |
+| Clic sur le caoutchouc de la TN-1 | ouvre l'accordeur |
 | Roue dentée en haut | ouvre les réglages |
 | **Échap** | ferme l'accordeur ou les réglages |
 
@@ -140,22 +144,68 @@ Les VU-mètres montrent le niveau moyen à l'entrée et à la sortie. 0 VU vaut
 
 ### Accordeur TN-1
 
-Cliquez sur la pédale, sur le diapason, ou appuyez sur **T** : la TN-1 s'ouvre
-en grand. Pour la fermer, refaites **T**, cliquez sur son caoutchouc ou à côté
-d'elle.
+L'accordeur est toujours en marche. Pendant que vous jouez, deux endroits
+montrent la note, sans rien ouvrir et sans couper le son :
 
-- **MODE** passe au mode suivant. Il y en a 14, imprimés sous l'échelle :
-  basse (♭3 à ♭0), guitare (♭6 à ♭0) et chromatique (♭2 à ♭0). Le chiffre des
-  bémols dit de combien de demi-tons l'instrument est accordé plus bas. En
-  guitare et en basse, l'afficheur donne la corde, jusqu'à 7 cordes à la
-  guitare et 6 à la basse.
-- **STREAM/CENT** change l'affichage. En CENT, une DEL vaut 5 cents. En
-  STREAM, les DEL défilent tant que la note n'est pas juste. Tenez le bouton
+- **l'afficheur en haut** donne la note et son octave (`D2`, `F#3`) et l'écart
+  sur 15 segments : vert au centre quand la note est juste, ambre près, rouge
+  loin ;
+- **la petite TN-1** du pédalier s'allume comme la grande.
+
+Quand il n'y a plus de note claire, la dernière reste affichée 1 seconde. Puis
+l'afficheur montre `--` et la petite pédale s'éteint.
+
+L'accordeur affiche toujours la vraie note, en lettre, avec `#` pour les
+altérations (un mi bémol s'écrit `D#`). En modes guitare et basse, il vise la
+corde la plus proche de l'accordage choisi : il montre la lettre de cette
+corde et l'écart par rapport à elle.
+
+Pour ouvrir la TN-1 en grand, cliquez sur le caoutchouc de la pédale, sur le diapason, sur
+l'afficheur en haut, ou appuyez sur **T**. Pour la fermer, refaites **T**,
+cliquez sur son caoutchouc ou à côté d'elle.
+
+- **MODE** passe au mode suivant. Il y en a 12 : basse (♭3 à ♭0), guitare
+  (♭6 à ♭0) et chromatique (♭0). Le chiffre des bémols dit de combien de
+  demi-tons l'instrument est accordé plus bas. La guitare va jusqu'à 7 cordes
+  et la basse jusqu'à 6. Les positions chromatiques ♭2 et ♭1 restent imprimées
+  sur la pédale, mais MODE les saute.
+- **STREAM/CENT** change l'affichage des DEL. En CENT, une DEL vaut 5 cents.
+  En STREAM, les DEL défilent tant que la note n'est pas juste. Tenez le bouton
   2 secondes pour la **haute luminosité**.
 - **PITCH ▼ ▲** règle le La de référence, de 432 à 446 Hz.
 - **OUTPUT** et **BYPASS** sont les deux sorties. Cliquez sur une prise pour y
-  brancher le câble. Avec OUTPUT, le son est coupé pendant l'accordage. Avec
-  BYPASS, on entend toujours la guitare.
+  brancher le câble. Avec OUTPUT, le son est coupé tant que la TN-1 est
+  ouverte. Avec BYPASS, on entend toujours la guitare.
+
+Après cette mise à jour, l'accordeur revient une fois au mode chromatique.
+Rechoisissez votre mode au besoin.
+
+### CLAMP, le noise gate
+
+CLAMP écoute votre guitare avant les pédales et l'ampli. Il baisse le son à
+l'entrée et après le baffle, là où le bruit est amplifié. Cliquez sur son
+caoutchouc pour l'allumer.
+
+**THRESH** (de −90 à −20 dB) est le seuil. CLAMP compare le niveau de la corde
+à ce seuil :
+
+- bien au-dessus du seuil, il ne touche pas au son ;
+- près du seuil, il retire d'abord des aigus ;
+- sous le seuil, il baisse tout le son, de plus en plus à mesure que la corde
+  s'éteint.
+
+Très bas, THRESH ne nettoie que les silences. Plus haut, il nettoie aussi les
+arrêts à l'intérieur d'un riff. Montez-le juste assez pour que vos arrêts
+soient propres. Si une note qui s'éteint se fait couper, redescendez un peu.
+Pour un son très saturé, −42 dB est un bon point de départ avec une guitare
+calibrée. Une guitare qui sort faible demande un seuil plus bas, ou une
+[calibration](#calibration) refaite.
+
+**DECAY** (de 5 à 500 ms) est le temps que CLAMP met à se refermer. Court pour
+des palm mutes serrés et des arrêts nets ; long pour des notes qui résonnent.
+Avec un DECAY long, les arrêts très courts restent bruyants.
+
+CLAMP n'enlève pas tout : le souffle sous une note encore forte reste là.
 
 ### Réglages
 

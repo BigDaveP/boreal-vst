@@ -11,6 +11,8 @@ An effect pedal seen from above, sitting on the pedalboard rails, powered and pa
 | **Treadle** | 116 to 128 × 214 | rocking plate on two pivot bolts, dotted rubber grip, 7-segment display or chrome toe strip | WARP (pitch shifter), HOWL (wah) |
 | **Splitter** | 112 × 176 | one input on the side, A and B outputs on the bottom edge, phase toggle | SPLIT |
 
+The proportions above are design units; the plugin window draws the pedals at 150 %.
+
 ## Hardware details (all of them, on every pedal)
 - **Bevel**: light from the top left, a bright 1px edge, a darker lower right.
 - **Finish**: powder coat with fine grain, or hammertone with lit relief.

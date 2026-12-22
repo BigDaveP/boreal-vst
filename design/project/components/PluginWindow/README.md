@@ -1,6 +1,8 @@
 # PluginWindow
 
-The whole plugin window (1200 × 800 at 100 %, resizable 75 to 150 %): a pedalboard, a stage with two amps, and a rack, connected by real cables.
+The whole plugin window (1200 × 870 at 100 %, resizable 75 to 150 %): a pedalboard, a stage with two amps, and a rack, connected by real cables.
+
+In the plugin today (the list below is the full target): the top bar with a live tuner display (note, octave, 15 segments) next to the preset display; the pedalboard with pedals at 150 %; one amp and its cabinet, centred, at 120 %. There is no rack until an effect exists; it will come back as a folding drawer. The preview still shows the earlier mockup.
 
 ## Top to bottom
 1. **Top bar** (`bg-000`): the icon and the enamel plate logo, preset number and name on an aurora VFD with ‹ ›, A/B compare, then the tuning fork (tuner), loop arrows (looper), IN and OUT VU meters, the master volume knob and settings.
