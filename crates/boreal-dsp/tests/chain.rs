@@ -1,4 +1,5 @@
 use boreal_dsp::amp::ForgeChannelSettings;
+use boreal_dsp::board::{BoardOrder, Pedal};
 use boreal_dsp::chain::{Chain, ChainSettings};
 use boreal_dsp::testkit::*;
 use boreal_dsp::util::{OnePole, db_to_gain};
@@ -893,4 +894,160 @@ fn chain_levels_follow_signal() {
         a.reset();
         assert_eq!(a.levels(), (0.0, 0.0), "sr {sr}: levels after reset");
     }
+}
+
+// ------------------------------------------------------- the board's order
+
+use Pedal::{Chorus, Clamp, Ember, Flanger, Phaser};
+
+/// Everything on, in the given order.
+fn on_board(before: &[Pedal], after: &[Pedal]) -> ChainSettings {
+    ChainSettings {
+        clamp_on: true,
+        ember_on: true,
+        chorus_on: true,
+        phaser_on: true,
+        flanger_on: true,
+        board: BoardOrder::new(before, after),
+        ..Default::default()
+    }
+}
+
+fn play_64(sr: f32, s: &ChainSettings, x: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    run(&mut make(sr, s, 64), x, &[64])
+}
+
+#[test]
+fn board_order_is_heard() {
+    let sr = 48_000.0;
+    let x = filtered_noise(3, sr, 1.0);
+    let base = play_64(sr, &on_board(&[Clamp, Ember, Phaser], &[]), &x);
+    let swapped = play_64(sr, &on_board(&[Clamp, Phaser, Ember], &[]), &x);
+    let after = play_64(sr, &on_board(&[Clamp, Ember], &[Phaser]), &x);
+    assert!(max_diff(&base.0, &swapped.0) > 0.01);
+    assert!(max_diff(&base.0, &after.0) > 0.01);
+}
+
+#[test]
+fn board_is_stereo_only_after_the_cabinet() {
+    let sr = 48_000.0;
+    let x = filtered_noise(4, sr, 2.0);
+    for p in [Chorus, Phaser, Flanger] {
+        let (l, r) = play_64(sr, &on_board(&[Clamp, Ember, p], &[]), &x);
+        assert_eq!(l, r, "{p:?} before the amp");
+        let (l, r) = play_64(sr, &on_board(&[Clamp, Ember], &[p]), &x);
+        let side: Vec<f32> = l.iter().zip(&r).map(|(l, r)| l - r).collect();
+        let side = rms_db(&side[48_000..]) - rms_db(&l[48_000..]);
+        assert!(side > -20.0, "{p:?} after the cabinet: side at {side} dB");
+    }
+}
+
+/// A pedal off the board is the same as a pedal switched off.
+#[test]
+fn board_absent_is_off() {
+    let sr = 48_000.0;
+    let x = filtered_noise(5, sr, 0.5);
+    let mut off = on_board(&[Clamp, Ember], &[Chorus]);
+    (off.clamp_on, off.ember_on, off.chorus_on) = (false, false, false);
+    assert_eq!(play_64(sr, &on_board(&[], &[]), &x), play_64(sr, &off, &x));
+}
+
+#[test]
+fn board_never_moves_the_latency() {
+    for sr in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        let want = make(sr, &ChainSettings::default(), 64).latency();
+        for (b, a) in [
+            (&[][..], &[][..]),
+            (&[Ember, Chorus], &[Clamp]),
+            (&[Clamp], &[Ember, Flanger]),
+        ] {
+            assert_eq!(make(sr, &on_board(b, a), 64).latency(), want);
+        }
+    }
+}
+
+fn shuffle() -> [ChainSettings; 6] {
+    [
+        on_board(&[Clamp, Ember], &[]),
+        on_board(&[Ember, Clamp], &[Chorus]),
+        on_board(&[Clamp, Phaser], &[Chorus, Ember]),
+        on_board(&[], &[Flanger, Chorus]),
+        on_board(&[Flanger, Ember, Clamp], &[Phaser]),
+        on_board(&[Clamp, Ember], &[]),
+    ]
+}
+
+/// Goes through `shuffle` while playing, a new order every `step` samples.
+fn play_orders(max_block: usize, chunk: usize, step: usize, x: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let orders = shuffle();
+    let mut c = make(48_000.0, &orders[0], max_block);
+    let (mut l, mut r) = (vec![0.0; x.len()], vec![0.0; x.len()]);
+    let mut at = 0;
+    while at < x.len() {
+        if at % step == 0 {
+            c.set(&orders[(at / step) % orders.len()]);
+        }
+        let end = (at + chunk).min(x.len()).min((at / step + 1) * step);
+        c.process(&x[at..end], &mut l[at..end], &mut r[at..end]);
+        at = end;
+    }
+    (l, r)
+}
+
+/// Also with orders that come faster than the 24 ms each one takes.
+#[test]
+fn board_change_does_not_depend_on_blocks() {
+    let x = filtered_noise(6, 48_000.0, 1.0);
+    for step in [6_000, 480] {
+        let a = play_orders(512, 512, step, &x);
+        let b = play_orders(64, 37, step, &x);
+        assert!(max_diff(&a.0, &b.0) < 1e-6 && max_diff(&a.1, &b.1) < 1e-6);
+    }
+}
+
+/// The output fades to nothing, stays there and comes back: no step that the
+/// sound itself does not make.
+#[test]
+fn board_change_does_not_click() {
+    let sr = 48_000.0;
+    let x = sine(sr, 110.0, -26.0, 1.5);
+    let step = 12_000;
+    let orders = shuffle();
+    let steepest = |(l, r): &(Vec<f32>, Vec<f32>)| {
+        [l, r]
+            .iter()
+            .flat_map(|y| y[4_800..].windows(2))
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    };
+    let alone = orders
+        .iter()
+        .map(|s| steepest(&play_64(sr, s, &x)))
+        .fold(0.0, f32::max);
+    let changing = play_orders(64, 64, step, &x);
+    let got = steepest(&changing);
+    assert!(got <= alone * 1.1, "slope {got} against {alone}");
+    for k in 1..orders.len() {
+        // 8 ms down (384 samples), then 8 ms of nothing.
+        let hold = &changing.0[k * step + 385..k * step + 767];
+        assert!(hold.iter().all(|y| *y == 0.0), "order {k} is taken aloud");
+    }
+}
+
+#[test]
+fn board_change_no_alloc() {
+    let orders = shuffle();
+    let mut c = make(48_000.0, &orders[0], 128);
+    let x = filtered_noise(7, 48_000.0, 0.01);
+    let (mut l, mut r) = (vec![0.0; x.len()], vec![0.0; x.len()]);
+    run_no_alloc(|| {
+        for _ in 0..4 {
+            for s in &orders {
+                c.set(s);
+                for _ in 0..4 {
+                    c.process(&x, &mut l, &mut r);
+                }
+            }
+        }
+    });
 }

@@ -13,8 +13,12 @@
 //! board) is kept as it was read and written back, so a project made with a
 //! later version loses nothing here.
 
+use boreal_dsp::board::{BoardOrder, Pedal};
+use nice_plug_core::params::persist::PersistentField;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 /// Version of the format written by this build.
 pub const BOARD_VERSION: u32 = 1;
@@ -117,6 +121,72 @@ impl Board {
         self.before
             .insert(0, first.unwrap_or_else(|| Slot::new(TN1)));
     }
+
+    /// What the audio thread plays of the board. The TN-1 is not part of it:
+    /// the tuner listens at the input whatever the order. A pedal this
+    /// version does not have lets the sound through.
+    pub fn order(&self) -> BoardOrder {
+        let pedals = |part: &[Slot]| -> Vec<Pedal> {
+            let pedal = |slot: &Slot| match slot.pedal.as_str() {
+                CLAMP => Some(Pedal::Clamp),
+                EMBER => Some(Pedal::Ember),
+                _ => None,
+            };
+            part.iter().filter_map(pedal).collect()
+        };
+        BoardOrder::new(&pedals(&self.before), &pedals(&self.after))
+    }
+}
+
+/// The project's board, shared by the host, the window and the audio thread.
+/// The last one only reads the order, from an atomic: it never waits.
+pub struct SharedBoard {
+    board: RwLock<Board>,
+    order: AtomicU64,
+}
+
+impl Default for SharedBoard {
+    fn default() -> Self {
+        let board = Board::default();
+        Self {
+            order: AtomicU64::new(board.order().to_bits()),
+            board: RwLock::new(board),
+        }
+    }
+}
+
+impl SharedBoard {
+    /// Audio thread.
+    pub fn order(&self) -> BoardOrder {
+        BoardOrder::from_bits(self.order.load(Ordering::Relaxed))
+    }
+
+    pub fn read(&self) -> RwLockReadGuard<'_, Board> {
+        self.board.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Changes the board, which stays playable ([`Board::tidy`]), and what
+    /// is heard with it.
+    pub fn edit(&self, change: impl FnOnce(&mut Board)) {
+        let mut board = self.board.write().unwrap_or_else(PoisonError::into_inner);
+        change(&mut board);
+        board.tidy();
+        // Under the lock: two changes publish their orders in their order.
+        self.order.store(board.order().to_bits(), Ordering::Relaxed);
+    }
+}
+
+impl<'a> PersistentField<'a, Board> for SharedBoard {
+    fn set(&self, new_value: Board) {
+        self.edit(|board| *board = new_value);
+    }
+
+    fn map<F, R>(&self, f: F) -> R
+    where
+        F: Fn(&Board) -> R,
+    {
+        f(&self.read())
+    }
 }
 
 #[cfg(test)]
@@ -176,5 +246,24 @@ mod tests {
         for bad in ["", "[]", "3", r#"{"before":[{"on":true}]}"#] {
             assert_eq!(Board::from_json(bad), None, "{bad}");
         }
+    }
+
+    /// The audio thread hears the known pedals, in both parts, as soon as
+    /// the board changes.
+    #[test]
+    fn the_order_follows_the_board() {
+        let shared = SharedBoard::default();
+        assert_eq!(shared.order(), BoardOrder::default());
+        shared.edit(|b| {
+            b.before = vec![Slot::new(EMBER), Slot::new("x.fuzz")];
+            b.after = vec![Slot::new("x.echo"), Slot::new(CLAMP)];
+        });
+        assert_eq!(names(&shared.read().before), [TN1, EMBER, "x.fuzz"]);
+        assert_eq!(
+            shared.order(),
+            BoardOrder::new(&[Pedal::Ember], &[Pedal::Clamp])
+        );
+        shared.set(Board::default());
+        assert_eq!(shared.order(), BoardOrder::default());
     }
 }

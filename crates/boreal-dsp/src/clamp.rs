@@ -279,6 +279,8 @@ pub struct Clamp {
     close: f32,
     pre_gain: Glide,
     post_gain: Glide,
+    /// `pre`'s gain at each sample of the block, from `listen` to `apply`.
+    gains: Vec<f32>,
     /// Share of the unfiltered sound, then the low-pass: coefficient, state.
     dry: Glide,
     lp_coef: Glide,
@@ -305,6 +307,7 @@ impl Clamp {
             close: 0.0,
             pre_gain: Glide::default(),
             post_gain: Glide::default(),
+            gains: Vec::new(),
             dry: Glide::default(),
             lp_coef: Glide::default(),
             lp: [0.0; 2],
@@ -321,6 +324,7 @@ impl Clamp {
         self.path_latency = path_latency;
         // `pre` gets ahead of `post` by a block and the path at most.
         self.heard = vec![0.0; (max_block + path_latency) / self.every + 2];
+        self.gains = vec![1.0; max_block];
         self.listener.prepare(self.control_rate());
         self.open = step_coef(OPEN_MS, sample_rate);
         self.close = step_coef(CLOSE_MS, sample_rate);
@@ -362,12 +366,12 @@ impl Clamp {
         self.listener.set(s, self.control_rate());
     }
 
-    /// Listens to the clean guitar in `buf`, then expands it in place. Runs
-    /// before `post` on every block, of at most `max_block` samples; off, it
-    /// still listens.
-    pub fn pre(&mut self, buf: &mut [f32]) {
-        for x in buf.iter_mut() {
-            self.listener.hear(*x);
+    /// Listens to the clean guitar in `x`, at most `max_block` samples. Runs
+    /// before `apply` and `post` on every block; off, it still listens.
+    pub fn listen(&mut self, x: &[f32]) {
+        debug_assert!(x.len() <= self.gains.len());
+        for (k, &x) in x.iter().enumerate() {
+            self.listener.hear(x);
             if self.pre_wait == 0 {
                 self.pre_wait = self.every;
                 let over = self.listener.over(self.every);
@@ -377,8 +381,24 @@ impl Clamp {
             }
             self.pre_wait -= 1;
             let g = self.pre_gain.next(self.open, self.close);
-            *x *= engaged(g, self.pre_on.next());
+            if let Some(gain) = self.gains.get_mut(k) {
+                *gain = engaged(g, self.pre_on.next());
+            }
         }
+    }
+
+    /// The first stage, wherever the pedal is on the board: expands the same
+    /// block in place.
+    pub fn apply(&self, buf: &mut [f32]) {
+        for (x, g) in buf.iter_mut().zip(&self.gains) {
+            *x *= g;
+        }
+    }
+
+    /// `listen` and `apply`, for a pedal that comes first.
+    pub fn pre(&mut self, buf: &mut [f32]) {
+        self.listen(buf);
+        self.apply(buf);
     }
 
     /// The amplified sound of the same block: closing low-pass, then expander.

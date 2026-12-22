@@ -10,7 +10,7 @@ use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
-use boreal_gui::Board;
+use boreal_gui::SharedBoard;
 use nice_plug::prelude::*;
 use std::sync::RwLock;
 
@@ -44,9 +44,9 @@ fn db(name: &str, default: f32, (min, max): (f32, f32)) -> FloatParam {
 #[derive(Params)]
 pub struct BorealParams {
     /// The pedals and their order, before and after the amp (rule R50).
-    /// Never read by the audio thread.
+    /// The audio thread only reads its order, from an atomic.
     #[persist = "board"]
-    pub board: RwLock<Board>,
+    pub board: SharedBoard,
     /// What a later version saved (see [`crate::state`]).
     #[persist = "kept"]
     pub(crate) kept: RwLock<Kept>,
@@ -158,7 +158,7 @@ impl Default for BorealParams {
     fn default() -> Self {
         let d = ChainSettings::default();
         Self {
-            board: RwLock::default(),
+            board: SharedBoard::default(),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
@@ -337,6 +337,9 @@ impl BorealParams {
                 level_db: self.cab_a.level.value(),
             },
             out_db: self.out_volume.value(),
+            board: self.board.order(),
+            // Not in this version yet: never on the board.
+            ..ChainSettings::default()
         }
     }
 }

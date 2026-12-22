@@ -17,7 +17,7 @@ pub mod views;
 pub mod widgets;
 
 pub use app::{BorealApp, BorealUi, ScaleRequest};
-pub use board::Board;
+pub use board::{Board, SharedBoard};
 pub use bridge::{Bridge, NiceBridge};
 pub use i18n::{Lang, Text, tr};
 pub use settings::{UiScale, UserSettings};

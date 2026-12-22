@@ -1,15 +1,22 @@
 //! The signal chain (spec §5.1), mono in, the same signal on both outputs:
 //!
 //! ```text
-//! input -> calibration -+-> CLAMP pre -> EMBER -> FORGE -> cabinet -> CLAMP post -> trim, volume -> L, R
-//!                       |       |                                        ^
-//!                       |       +------- the clean guitar's level -------+
+//! input -> calibration -+-> [before] -> FORGE -> cabinet -> CLAMP post -> [after] -> trim, volume -> L, R
+//!                       +-> CLAMP listens ----------------------^
 //!                       +-> tuner (always listens; mutes the output while on)
 //! ```
 //!
-//! CLAMP listens to the clean guitar and acts twice: on the guitar, and on
-//! the amplified sound, where the amplified noise is. It switches itself on
-//! and off.
+//! `[before]` and `[after]` are the pedals, in the order of the board
+//! ([`BoardOrder`], rule R50): mono before the amp, stereo after the cabinet.
+//! By default, CLAMP's first stage then EMBER, and nothing after. A new order
+//! is taken in a short silence: 8 ms down, 8 ms for the amp and the cabinet to
+//! settle, 8 ms up.
+//!
+//! CLAMP listens to the clean guitar wherever it is on the board, and acts
+//! twice: at its place, and on the amplified sound, where the amplified noise
+//! is. That second stage comes before the pedals of `[after]`, so it never
+//! cuts their tails; it is all that CLAMP does when it is put there itself.
+//! CLAMP switches itself on and off. Off the board, it is off.
 //!
 //! EMBER's on/off crossfades over 5 ms between its output and its dry
 //! input. Bypassed, it keeps running, so switching it back on fades in a
@@ -26,11 +33,15 @@
 
 use crate::Mono;
 use crate::amp::{Forge, ForgeSettings};
+use crate::board::{BoardOrder, Pedal};
 use crate::cab::{Cab, CabSettings};
 use crate::calibration::{REFERENCE_PEAK_DBFS, calibration_gain};
 use crate::clamp::{Clamp, ClampSettings};
 use crate::ember::{Ember, EmberSettings};
 use crate::meter::RmsMeter;
+use crate::modulation::{
+    Chorus, ChorusSettings, Flanger, FlangerSettings, Phaser, PhaserSettings, Stereo,
+};
 use crate::tuner::{Reading, Tuner};
 use crate::util::{Smoother, db_to_gain};
 
@@ -40,6 +51,8 @@ pub const OUT_RANGE_DB: (f32, f32) = (-60.0, 12.0);
 const SMOOTH_MS: f32 = 20.0;
 /// Pedal bypass and tuner mute fades.
 const FADE_MS: f32 = 5.0;
+/// Each of the three steps of a change of order.
+const REORDER_MS: f32 = 8.0;
 /// Fixed output trim, applied with the volume (gain staging, ruling R19).
 /// The DI notes at the -12 dBFS reference peak came out of the default
 /// chain (FORGE channel 3, cabinet on, which adds about 8 dB at 1 kHz) at
@@ -65,6 +78,22 @@ pub struct ChainSettings {
     pub cab: CabSettings,
     /// Output volume, -60..+12 dB.
     pub out_db: f32,
+    /// The pedals' order. Absent from older settings files, like the rest
+    /// below: the default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub board: BoardOrder,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub chorus_on: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub chorus: ChorusSettings,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub phaser_on: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub phaser: PhaserSettings,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub flanger_on: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub flanger: FlangerSettings,
 }
 
 impl Default for ChainSettings {
@@ -80,6 +109,13 @@ impl Default for ChainSettings {
             forge: ForgeSettings::default(),
             cab: CabSettings::default(),
             out_db: 0.0,
+            board: BoardOrder::default(),
+            chorus_on: false,
+            chorus: ChorusSettings::default(),
+            phaser_on: false,
+            phaser: PhaserSettings::default(),
+            flanger_on: false,
+            flanger: FlangerSettings::default(),
         }
     }
 }
@@ -161,14 +197,216 @@ impl Bypass {
     }
 }
 
+/// EMBER, one per side: the right one runs only after the cabinet.
+struct EmberPair {
+    pedals: [Ember; 2],
+    bypass: [Bypass; 2],
+}
+
+impl EmberPair {
+    fn new() -> Self {
+        Self {
+            pedals: [Ember::new(), Ember::new()],
+            bypass: [Bypass::new(), Bypass::new()],
+        }
+    }
+
+    fn set(&mut self, on: bool, s: &EmberSettings) {
+        self.pedals.iter_mut().for_each(|p| p.set(s));
+        self.bypass.iter_mut().for_each(|b| b.set(on));
+    }
+
+    fn prepare(&mut self, sr: f32, max_block: usize, on: bool) {
+        for (p, b) in self.pedals.iter_mut().zip(&mut self.bypass) {
+            p.prepare(sr, max_block);
+            b.prepare(sr, p.latency(), on);
+        }
+    }
+
+    fn reset(&mut self, on: bool) {
+        for (p, b) in self.pedals.iter_mut().zip(&mut self.bypass) {
+            p.reset();
+            b.dry_delay.reset();
+            b.mix.snap(Bypass::target(on));
+        }
+    }
+
+    fn process(&mut self, side: usize, buf: &mut [f32], dry: &mut [f32]) {
+        self.bypass[side].process(&mut self.pedals[side], buf, dry);
+    }
+
+    fn latency(&self) -> usize {
+        self.pedals[0].latency()
+    }
+}
+
+/// A stereo pedal and its on/off, a 5 ms crossfade. These pedals have no
+/// latency. Off, it keeps running, as the others do.
+struct Switched<P> {
+    pedal: P,
+    mix: Smoother,
+}
+
+impl<P: Stereo> Switched<P> {
+    fn new(pedal: P) -> Self {
+        Self {
+            pedal,
+            mix: Smoother::new(FADE_MS),
+        }
+    }
+
+    fn prepare(&mut self, sr: f32, on: bool) {
+        self.pedal.prepare(sr);
+        self.mix.prepare(sr);
+        self.mix.snap(Bypass::target(on));
+    }
+
+    fn reset(&mut self, on: bool) {
+        self.pedal.reset();
+        self.mix.snap(Bypass::target(on));
+    }
+
+    fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+        let (wl, wr) = self.pedal.tick(l, r);
+        let m = self.mix.next();
+        (l + m * (wl - l), r + m * (wr - r))
+    }
+
+    /// Before the amp: the left side alone.
+    fn process_mono(&mut self, buf: &mut [f32]) {
+        for x in buf.iter_mut() {
+            *x = self.tick(*x, *x).0;
+        }
+    }
+
+    fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (l, r) in l.iter_mut().zip(r) {
+            (*l, *r) = self.tick(*l, *r);
+        }
+    }
+}
+
+/// Where a change of the board's order is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Steady,
+    Down,
+    Silent,
+    Up,
+}
+
+/// Takes a new order while nothing is heard.
+struct Reorder {
+    /// The order heard, and the one asked for last.
+    now: BoardOrder,
+    want: BoardOrder,
+    step: Step,
+    /// Samples left in the step, out of `len`.
+    left: usize,
+    len: usize,
+}
+
+impl Reorder {
+    fn new() -> Self {
+        Self {
+            now: BoardOrder::default(),
+            want: BoardOrder::default(),
+            step: Step::Steady,
+            left: 0,
+            len: 1,
+        }
+    }
+
+    fn prepare(&mut self, sr: f32) {
+        self.len = (REORDER_MS * 0.001 * sr).round().max(1.0) as usize;
+        self.settle();
+    }
+
+    /// Straight to the order asked for.
+    fn settle(&mut self) {
+        self.now = self.want;
+        self.step = Step::Steady;
+        self.left = 0;
+    }
+
+    /// Asks for an order. Tells whether it is taken at once.
+    fn set(&mut self, want: BoardOrder) -> bool {
+        self.want = want;
+        if want == self.now {
+            return false;
+        }
+        match self.step {
+            Step::Steady => (self.step, self.left) = (Step::Down, self.len),
+            // Back down from the level reached.
+            Step::Up => (self.step, self.left) = (Step::Down, self.len - self.left),
+            Step::Down | Step::Silent => {}
+        }
+        self.left == 0 && self.finish()
+    }
+
+    /// Samples of the next `n` that belong to the current step.
+    fn span(&self, n: usize) -> usize {
+        match self.step {
+            Step::Steady => n,
+            _ => n.min(self.left),
+        }
+    }
+
+    /// The step's last sample is past: the next one. Tells whether the order
+    /// has changed.
+    fn finish(&mut self) -> bool {
+        let next = |s: &mut Self, step| (s.step, s.left) = (step, s.len);
+        match self.step {
+            Step::Steady => false,
+            Step::Up => {
+                self.step = Step::Steady;
+                false
+            }
+            Step::Silent if self.want == self.now => {
+                next(self, Step::Up);
+                false
+            }
+            Step::Down | Step::Silent => {
+                let new = self.want != self.now;
+                self.now = self.want;
+                next(self, Step::Silent);
+                new
+            }
+        }
+    }
+
+    /// The output's gain at the sample `k` of the span.
+    fn gain(&self, k: usize) -> f32 {
+        let left = (self.left - k) as f32 / self.len as f32;
+        match self.step {
+            Step::Steady => 1.0,
+            Step::Down => left,
+            Step::Silent => 0.0,
+            Step::Up => 1.0 - left,
+        }
+    }
+
+    /// `n` samples of the step went by. Tells whether the order has changed.
+    fn advance(&mut self, n: usize) -> bool {
+        if self.step == Step::Steady {
+            return false;
+        }
+        self.left -= n;
+        self.left == 0 && self.finish()
+    }
+}
+
 pub struct Chain {
     max_block: usize,
     settings: ChainSettings,
     cal: Smoother,
     tuner: Tuner,
     clamp: Clamp,
-    ember: Ember,
-    ember_bypass: Bypass,
+    ember: EmberPair,
+    chorus: Switched<Chorus>,
+    phaser: Switched<Phaser>,
+    flanger: Switched<Flanger>,
+    order: Reorder,
     forge: Forge,
     cab: Cab,
     volume: Smoother,
@@ -215,8 +453,11 @@ impl Chain {
             cal: Smoother::new(SMOOTH_MS),
             tuner: Tuner::new(48_000.0),
             clamp: Clamp::new(),
-            ember: Ember::new(),
-            ember_bypass: Bypass::new(),
+            ember: EmberPair::new(),
+            chorus: Switched::new(Chorus::new()),
+            phaser: Switched::new(Phaser::new()),
+            flanger: Switched::new(Flanger::new()),
+            order: Reorder::new(),
             forge: Forge::new(),
             cab: Cab::new(),
             volume: Smoother::new(SMOOTH_MS),
@@ -237,20 +478,25 @@ impl Chain {
         let max_block = max_block.max(1);
         self.max_block = max_block;
         let s = self.settings;
+        self.order.set(s.board);
+        self.order.prepare(sr);
         // Each processor gets the settings before `prepare`, which snaps
         // its smoothing to them: a fresh activation does not ramp.
-        self.ember.set(&s.ember);
-        self.ember.prepare(sr, max_block);
+        self.set_pedals(&s);
+        let ember_on = self.runs(Pedal::Ember, s.ember_on);
+        self.ember.prepare(sr, max_block, ember_on);
+        self.chorus.prepare(sr, s.chorus_on);
+        self.phaser.prepare(sr, s.phaser_on);
+        self.flanger.prepare(sr, s.flanger_on);
         self.forge.set(&s.forge);
         self.forge.prepare(sr, max_block);
         self.cab.set(&s.cab);
         self.cab.prepare(sr, max_block);
-        self.clamp.set(s.clamp_on, &s.clamp);
-        // The path from `pre` to `post`. The cabinet reports no latency: its
-        // IR peaks within 0.2 ms, and CLAMP opens that much ahead of it.
+        // The path from the guitar to `post`. The cabinet reports no latency:
+        // its IR peaks within 0.2 ms, and CLAMP opens that much ahead of it.
+        // With EMBER after the cabinet the path is a few samples shorter:
+        // CLAMP then opens that much late, which its slopes hide.
         self.clamp.prepare(sr, max_block, self.latency());
-        self.ember_bypass
-            .prepare(sr, self.ember.latency(), s.ember_on);
         self.tuner = Tuner::new(sr);
         self.in_meter.prepare(sr);
         self.out_meter.prepare(sr);
@@ -266,17 +512,54 @@ impl Chain {
         self.dry = vec![0.0; max_block];
     }
 
-    /// Once per block. Knobs ramp over 20 ms, switches fade over 5 ms.
+    /// Whether a pedal switched `on` is heard: it is, if it is on the board.
+    fn runs(&self, pedal: Pedal, on: bool) -> bool {
+        on && self.order.now.holds(pedal)
+    }
+
+    fn set_pedals(&mut self, s: &ChainSettings) {
+        let clamp_on = self.runs(Pedal::Clamp, s.clamp_on);
+        let ember_on = self.runs(Pedal::Ember, s.ember_on);
+        self.clamp.set(clamp_on, &s.clamp);
+        self.ember.set(ember_on, &s.ember);
+        self.chorus.pedal.set(&s.chorus);
+        self.chorus.mix.set_target(Bypass::target(s.chorus_on));
+        self.phaser.pedal.set(&s.phaser);
+        self.phaser.mix.set_target(Bypass::target(s.phaser_on));
+        self.flanger.pedal.set(&s.flanger);
+        self.flanger.mix.set_target(Bypass::target(s.flanger_on));
+    }
+
+    fn reset_pedals(&mut self) {
+        let s = self.settings;
+        let ember_on = self.runs(Pedal::Ember, s.ember_on);
+        self.ember.reset(ember_on);
+        self.chorus.reset(s.chorus_on);
+        self.phaser.reset(s.phaser_on);
+        self.flanger.reset(s.flanger_on);
+    }
+
+    /// The order has just changed, and nothing is heard: the pedals start
+    /// afresh in their new places.
+    fn reordered(&mut self) {
+        let s = self.settings;
+        self.set_pedals(&s);
+        self.reset_pedals();
+    }
+
+    /// Once per block. Knobs ramp over 20 ms, switches fade over 5 ms, a new
+    /// order of the pedals takes 24 ms.
     pub fn set(&mut self, s: &ChainSettings) {
         self.settings = *s;
         self.cal.set_target(cal_gain(s.cal_dbfs));
-        self.clamp.set(s.clamp_on, &s.clamp);
-        self.ember.set(&s.ember);
-        self.ember_bypass.set(s.ember_on);
+        self.set_pedals(s);
         self.forge.set(&s.forge);
         self.cab.set(&s.cab);
         self.volume.set_target(volume_gain(s.out_db));
         self.mute.set_target(mute_target(s));
+        if self.order.set(s.board) {
+            self.reordered();
+        }
     }
 
     /// Clears the internal state (no allocation); settings jump to their targets.
@@ -284,13 +567,13 @@ impl Chain {
         self.tuner.reset();
         self.in_meter.reset();
         self.out_meter.reset();
+        self.order.settle();
+        let s = self.settings;
+        self.set_pedals(&s);
         self.clamp.reset();
-        self.ember.reset();
+        self.reset_pedals();
         self.forge.reset();
         self.cab.reset();
-        self.ember_bypass.dry_delay.reset();
-        let s = self.settings;
-        self.ember_bypass.mix.snap(Bypass::target(s.ember_on));
         self.cal.snap(cal_gain(s.cal_dbfs));
         self.volume.snap(volume_gain(s.out_db));
         self.mute.snap(mute_target(&s));
@@ -302,12 +585,15 @@ impl Chain {
         let n = input.len().min(out_l.len()).min(out_r.len());
         let mut start = 0;
         while start < n {
-            let end = (start + self.max_block).min(n);
+            let end = start + self.order.span((n - start).min(self.max_block));
             self.process_chunk(
                 &input[start..end],
                 &mut out_l[start..end],
                 &mut out_r[start..end],
             );
+            if self.order.advance(end - start) {
+                self.reordered();
+            }
             start = end;
         }
     }
@@ -322,16 +608,54 @@ impl Chain {
         }
         self.in_meter.push(buf);
         self.tuner.push(buf);
-        self.clamp.pre(buf);
-        self.ember_bypass.process(&mut self.ember, buf, dry);
+        self.clamp.listen(buf);
+        let order = self.order.now;
+        for pedal in order.before() {
+            match pedal {
+                Pedal::Clamp => self.clamp.apply(buf),
+                Pedal::Ember => self.ember.process(0, buf, dry),
+                Pedal::Chorus => self.chorus.process_mono(buf),
+                Pedal::Phaser => self.phaser.process_mono(buf),
+                Pedal::Flanger => self.flanger.process_mono(buf),
+            }
+        }
+        if !order.holds(Pedal::Ember) {
+            // Off: only its latency, so that the plugin's never changes.
+            self.ember.process(0, buf, dry);
+        }
         self.forge.process(buf);
         self.cab.process(buf);
         self.clamp.post(buf);
-        for ((&x, l), r) in buf.iter().zip(out_l.iter_mut()).zip(out_r.iter_mut()) {
-            let y = x * self.volume.next() * self.mute.next();
-            let y = if y.abs() < 1e-18 { 0.0 } else { y };
-            *l = y;
-            *r = y;
+        out_l.copy_from_slice(buf);
+        out_r.copy_from_slice(buf);
+        for pedal in order.after() {
+            match pedal {
+                // Its second stage has just run.
+                Pedal::Clamp => {}
+                Pedal::Ember => {
+                    self.ember.process(0, out_l, dry);
+                    self.ember.process(1, out_r, dry);
+                }
+                Pedal::Chorus => self.chorus.process(out_l, out_r),
+                Pedal::Phaser => self.phaser.process(out_l, out_r),
+                Pedal::Flanger => self.flanger.process(out_l, out_r),
+            }
+        }
+        if self.order.step != Step::Steady {
+            for (k, (l, r)) in out_l.iter_mut().zip(out_r.iter_mut()).enumerate() {
+                let g = self.order.gain(k);
+                *l *= g;
+                *r *= g;
+            }
+        }
+        for (l, r) in out_l.iter_mut().zip(out_r.iter_mut()) {
+            let (volume, mute) = (self.volume.next(), self.mute.next());
+            for y in [l, r] {
+                *y = *y * volume * mute;
+                if y.abs() < 1e-18 {
+                    *y = 0.0;
+                }
+            }
         }
         self.out_meter.push(out_l);
     }

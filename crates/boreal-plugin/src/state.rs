@@ -83,6 +83,7 @@ pub fn prepare(state: &mut PluginState) {
 mod tests {
     use super::*;
     use crate::Boreal;
+    use boreal_dsp::board::{BoardOrder, Pedal};
 
     fn project(params: &[(&str, f32)], fields: &[(&str, &str)]) -> PluginState {
         let params: BTreeMap<_, _> = params
@@ -116,14 +117,14 @@ mod tests {
     #[test]
     fn an_old_project_gets_the_default_board() {
         let p = BorealParams::default();
-        p.board.write().unwrap().before.pop();
-        assert_ne!(*p.board.read().unwrap(), Board::default());
+        p.board.edit(|b| drop(b.before.pop()));
+        assert_ne!(*p.board.read(), Board::default());
         open(&p, project(&[("ember_drive", 7.7)], &[]));
-        assert_eq!(*p.board.read().unwrap(), Board::default());
+        assert_eq!(*p.board.read(), Board::default());
 
-        p.board.write().unwrap().before.pop();
+        p.board.edit(|b| drop(b.before.pop()));
         open(&p, project(&[], &[(BOARD, "not a board")]));
-        assert_eq!(*p.board.read().unwrap(), Board::default());
+        assert_eq!(*p.board.read(), Board::default());
     }
 
     #[test]
@@ -132,7 +133,10 @@ mod tests {
         let p = BorealParams::default();
         let saved = open(&p, project(&[], &[(BOARD, board)]));
         assert_eq!(saved[BOARD], board);
-        assert_eq!(p.board.read().unwrap().after.len(), 2);
+        assert_eq!(p.board.read().after.len(), 2);
+        // And it is heard: EMBER before the amp, CLAMP after.
+        let order = p.chain_settings(-12.0, false).board;
+        assert_eq!(order, BoardOrder::new(&[Pedal::Ember], &[Pedal::Clamp]));
     }
 
     /// A later version's project, opened and saved here twice: its

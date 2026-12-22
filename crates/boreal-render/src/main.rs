@@ -169,9 +169,8 @@ fn read_wav(path: &Path) -> Result<(Vec<f32>, u32)> {
     Ok((samples, spec.sample_rate))
 }
 
-/// Writes the same signal on both channels of a 24-bit WAV, clipped to
-/// full scale.
-fn write_stereo_wav(path: &Path, rate: u32, x: &[f32]) -> Result<()> {
+/// Writes the two sides to a 24-bit WAV, clipped to full scale.
+fn write_stereo_wav(path: &Path, rate: u32, l: &[f32], r: &[f32]) -> Result<()> {
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: rate,
@@ -180,11 +179,10 @@ fn write_stereo_wav(path: &Path, rate: u32, x: &[f32]) -> Result<()> {
     };
     let err = |e: hound::Error| format!("{}: {e}", path.display());
     let mut w = hound::WavWriter::create(path, spec).map_err(err)?;
-    for &v in x {
+    for v in l.iter().zip(r).flat_map(|(&l, &r)| [l, r]) {
         let q = (v * FULL_SCALE_24)
             .round()
             .clamp(-FULL_SCALE_24, FULL_SCALE_24 - 1.0) as i32;
-        w.write_sample(q).map_err(err)?;
         w.write_sample(q).map_err(err)?;
     }
     w.finalize().map_err(err)
@@ -224,9 +222,14 @@ fn load_settings(path: &Path) -> Result<ChainSettings> {
 // ------------------------------------------------------------------- render
 
 /// Runs `input` through a chain with `settings` at `rate`, in blocks of
-/// `block` samples as a host would. The output has the input's length and is
+/// `block` samples as a host would. The output, left and right, has the input's length and is
 /// aligned with it: the chain's latency is compensated.
-fn render_signal(input: &[f32], rate: u32, block: usize, settings: &ChainSettings) -> Vec<f32> {
+fn render_signal(
+    input: &[f32],
+    rate: u32,
+    block: usize,
+    settings: &ChainSettings,
+) -> (Vec<f32>, Vec<f32>) {
     let mut chain = Chain::new();
     // Settings before `prepare`, so the render starts on them without a ramp.
     chain.set(settings);
@@ -245,7 +248,8 @@ fn render_signal(input: &[f32], rate: u32, block: usize, settings: &ChainSetting
         chain.process(x, l, r);
     }
     out_l.drain(..latency);
-    out_l
+    out_r.drain(..latency);
+    (out_l, out_r)
 }
 
 /// Where a render's input calibration (`cal_dbfs`) comes from.
@@ -285,8 +289,8 @@ fn render_file(
     };
     let rate = rate.unwrap_or(file_rate);
     let x = resample(&x, file_rate, rate)?;
-    let y = render_signal(&x, rate, block, &settings);
-    write_stereo_wav(output, rate, &y)?;
+    let (y, right) = render_signal(&x, rate, block, &settings);
+    write_stereo_wav(output, rate, &y, &right)?;
     Ok(Rendered {
         cal_dbfs: settings.cal_dbfs,
         peak_dbfs: peak_dbfs(&y),

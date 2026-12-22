@@ -88,6 +88,34 @@ fn render_writes_stereo_wav() {
     assert!(samples.chunks(2).all(|f| f[0] == f[1]));
 }
 
+/// A settings file may put the pedals in order and, after the cabinet, in
+/// stereo: both sides reach the file.
+#[test]
+fn render_keeps_the_two_sides() {
+    let dir = scratch("render-sides");
+    let (input, output) = (dir.join("sine.wav"), dir.join("out.wav"));
+    write_wav(&input, 48_000, &sine(48_000, 220.0, -12.0, 1.0));
+    let clean = std::fs::read_to_string(settings_dir().join("clean.toml")).unwrap();
+    let settings = dir.join("chorus.toml");
+    std::fs::write(
+        &settings,
+        format!("chorus_on = true\n{clean}\n[board]\nbefore = [\"clamp\", \"ember\"]\nafter = [\"chorus\"]\n"),
+    )
+    .unwrap();
+    run(&[
+        "render",
+        "--input",
+        input.to_str().unwrap(),
+        "--settings",
+        settings.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ]);
+    let mut r = hound::WavReader::open(&output).unwrap();
+    let samples: Vec<i32> = r.samples::<i32>().map(Result::unwrap).collect();
+    assert!(samples.chunks(2).any(|f| f[0] != f[1]));
+}
+
 #[test]
 fn render_resamples_to_rate() {
     let dir = scratch("render-rate");
