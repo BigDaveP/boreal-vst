@@ -14,7 +14,7 @@
     {"id": "attack", "label": "ATTACK", "name": {"fr": "Attaque", "en": "Attack"}, "default": 4},
     {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5}
   ],
-  "face": {"drawing": "press"},
+  "face": {"drawing": "tamp"},
   "sound": {
     "version": 1,
     "trims": [

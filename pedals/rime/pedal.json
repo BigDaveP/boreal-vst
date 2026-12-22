@@ -14,7 +14,7 @@
     {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 5},
     {"id": "mix", "label": "MIX", "name": {"fr": "Mélange", "en": "Mix"}, "default": 5}
   ],
-  "face": {"drawing": "tide"},
+  "face": {"drawing": "rime"},
   "sound": {
     "version": 1,
     "trims": [

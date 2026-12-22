@@ -5,16 +5,18 @@
 //! cargo run --release -p boreal-blocks --example standard -- [--out <dir>] <folder>...
 //! ```
 //!
-//! The knobs and the trims are all turned. With `--out`, `<id>.wav` holds
-//! real notes through FORGE and the cabinet, without the pedal then with it,
-//! at the same loudness. Exits with 3 if a rule is broken.
+//! The knobs and the trims are all turned. The report ends with what the pedal
+//! and each knob do to real notes, band by band: nothing there is judged. With
+//! `--out`, `<id>.wav` holds the same notes through FORGE and the cabinet,
+//! without the pedal then with it, at the same loudness: on the clean channel,
+//! then on the lead one. Exits with 3 if a rule is broken.
 
 use boreal_blocks::{BlockPedal, Pedal};
 use boreal_dsp::Mono;
 use boreal_dsp::amp::{Forge, ForgeSettings};
 use boreal_dsp::cab::{Cab, CabSettings};
 use boreal_dsp::standard::{Candidate, Place, Sheet, check};
-use boreal_dsp::testkit::{peak_db, rms_db};
+use boreal_dsp::testkit::{band, peak_db, rms_db};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -115,10 +117,13 @@ fn phrase() -> Result<Vec<f32>, String> {
 }
 
 /// The phrase through the rig, with or without the pedal.
-fn rig(x: &[f32], pedal: Option<&Pedal>, place: Place) -> [Vec<f32>; 2] {
+fn rig(x: &[f32], channel: u8, pedal: Option<&Pedal>, place: Place) -> [Vec<f32>; 2] {
     let mut sides = pedal.map(|p| Sides::new(p, place));
     let (mut forge, mut cab) = (Forge::new(), Cab::new());
-    forge.set(&ForgeSettings::default());
+    forge.set(&ForgeSettings {
+        channel,
+        ..ForgeSettings::default()
+    });
     cab.set(&CabSettings::default());
     forge.prepare(SR, BLOCK);
     cab.prepare(SR, BLOCK);
@@ -140,15 +145,22 @@ fn rig(x: &[f32], pedal: Option<&Pedal>, place: Place) -> [Vec<f32>; 2] {
     [l, r]
 }
 
+/// Clean without the pedal, clean with it, then the same on the lead channel.
 fn play(pedal: &Pedal, place: Place, out: &Path) -> Result<(), String> {
     let x = phrase()?;
-    let mut takes = [rig(&x, None, place), rig(&x, Some(pedal), place)];
+    let mut takes = Vec::new();
+    for channel in [1, 3] {
+        for pedal in [None, Some(pedal)] {
+            takes.push(rig(&x, channel, pedal, place));
+        }
+    }
     // As loud as each other, then as loud as they go under -1 dBFS.
     let level = |t: &[Vec<f32>; 2]| 0.5 * (rms_db(&t[0]) + rms_db(&t[1]));
-    let mut gains = [0.0, level(&takes[0]) - level(&takes[1])];
     let peak = |t: &[Vec<f32>; 2]| peak_db(&t[0]).max(peak_db(&t[1]));
-    let top = (peak(&takes[0]) + gains[0]).max(peak(&takes[1]) + gains[1]);
-    gains.iter_mut().for_each(|g| *g += -1.0 - top);
+    let top = takes
+        .iter()
+        .map(|t| peak(t) - level(t))
+        .fold(f32::MIN, f32::max);
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: SR as u32,
@@ -157,8 +169,8 @@ fn play(pedal: &Pedal, place: Place, out: &Path) -> Result<(), String> {
     };
     let err = |e: hound::Error| format!("{}: {e}", out.display());
     let mut wav = hound::WavWriter::create(out, spec).map_err(err)?;
-    for (take, g) in takes.iter_mut().zip(gains) {
-        let g = 10f32.powf(g / 20.0);
+    for take in &takes {
+        let g = 10f32.powf((-1.0 - top - level(take)) / 20.0);
         for (l, r) in take[0].iter().zip(&take[1]) {
             for v in [l, r] {
                 wav.write_sample((v * g * 8_388_607.0) as i32)
@@ -170,6 +182,56 @@ fn play(pedal: &Pedal, place: Place, out: &Path) -> Result<(), String> {
         }
     }
     wav.finalize().map_err(err)
+}
+
+/// Name of each band of a guitar, and where it stops, Hz.
+const BANDS: [(&str, f32, f32); 4] = [
+    ("lows", 60.0, 200.0),
+    ("low mids", 200.0, 600.0),
+    ("mids", 600.0, 2_000.0),
+    ("highs", 2_000.0, 8_000.0),
+];
+/// A knob does next to nothing when the sound at 10 differs from the sound at 0
+/// by less than this, dB. The bands alone would miss what a chorus does.
+const NOTHING: f32 = -20.0;
+
+/// What the pedal alone does to the phrase, by band, and what each knob
+/// changes from 0 to 10 with the others as shipped. For who cannot hear it.
+fn portrait(pedal: &Pedal, place: Place, knobs: &[(&str, f32)]) -> Result<String, String> {
+    let x = phrase()?;
+    let bands = |x: &[f32]| BANDS.map(|(_, lo, hi)| rms_db(&band(x, SR, lo, hi)));
+    let with = |k: usize, v: f32| {
+        let mut sides = Sides::new(pedal, place);
+        let mut at: Vec<f32> = knobs.iter().map(|k| k.1).collect();
+        if let Some(knob) = at.get_mut(k) {
+            *knob = v;
+        }
+        sides.set(&at);
+        sides.prepare(SR, BLOCK);
+        let (mut l, mut r) = (x.clone(), x.clone());
+        for (l, r) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
+            sides.process(l, r);
+        }
+        l
+    };
+    let line = |name: &str, from: &[f32], to: &[f32]| {
+        let cells: String = bands(from)
+            .iter()
+            .zip(bands(to))
+            .map(|(a, b)| format!("{:>+10.1}", b - a))
+            .collect();
+        let apart: Vec<f32> = from.iter().zip(to).map(|(a, b)| b - a).collect();
+        let idle = rms_db(&apart) - rms_db(from).max(rms_db(to)) < NOTHING;
+        let note = if idle { "   next to nothing" } else { "" };
+        format!("  {name:<24}{cells}{note}\n")
+    };
+    let heads: String = BANDS.iter().map(|b| format!("{:>10}", b.0)).collect();
+    let mut out = format!("  {:<24}{heads}   (dB, not judged)\n", "what it does");
+    out += &line("pedal, as shipped", &x, &with(usize::MAX, 0.0));
+    for (k, (name, _)) in knobs.iter().enumerate() {
+        out += &line(&format!("{name}, 0 to 10"), &with(k, 0.0), &with(k, 10.0));
+    }
+    Ok(out)
 }
 
 /// The report of one pedal, and whether it follows the standard.
@@ -207,7 +269,10 @@ fn measure(folder: &Path, out: Option<&Path>) -> Result<(String, bool), String> 
     if let Some(out) = out {
         play(&pedal, place, &out.join(format!("{}.wav", fiche.id)))?;
     }
-    Ok((report.to_string(), report.passes()))
+    Ok((
+        format!("{report}{}", portrait(&pedal, place, &knobs)?),
+        report.passes(),
+    ))
 }
 
 fn main() -> ExitCode {

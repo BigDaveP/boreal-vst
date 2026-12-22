@@ -69,7 +69,7 @@ def test_a_good_sheet_passes():
     (('knobs', 0, 'default'), float('nan'), 'B4'),
     (('sound', 'circuit'), [], 'B5'), (('sound', 'circuit', 1, 'q', 'knob'), 'ghost', 'B5'),
     (('sound',), [], 'F8'), (('sound', 'version'), '1', 'F8'),
-    (('name',), 'KLON', 'M1'), (('name',), 'RAT', 'M1'), (('about', 'en'), 'Sounds like a Tube Screamer.', 'M1'),
+    (('name',), 'KLON', 'M1'), (('name',), 'RAT', 'M1'), (('name',), 'MUFFIN', 'M1'), (('about', 'en'), 'Sounds like a Tube Screamer.', 'M1'),
     (('about', 'fr'), 'Le son des amplis Mésa.', 'M1'), (('knobs', 0, 'label'), 'BOSS', 'M1'),
     (('face', 'enclosure'), 'round', 'A1'), (('face', 'paint'), 'pink', 'A1'), (('face', 'drawing'), 'ember', 'F1'),
     (('face', 'enclosure'), 'compact', 'A2'), (('face', 'mark', 'stroke'), 40, 'A2'),

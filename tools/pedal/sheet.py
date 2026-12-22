@@ -45,7 +45,8 @@ MARKS = ('boss', 'ibanez', 'tube screamer', 'electro-harmonix', 'electro harmoni
          'mesa', 'fender', 'gibson', 'vox', 'blackstar', 'orange amps', 'peavey', 'soldano', 'friedman', 'diezel',
          'engl', 'bogner', 'hiwatt', 'ampeg', 'roland', 'korg', 'behringer', 'maxon', 'revv', 'fortin', 'darkglass',
          'metal zone', 'blues driver', 'dark terror', 'uni-vibe', 'univibe', 'small clone', 'phase 90', 'rat pedal')
-NAME_MARKS = ('rat', 'centaur', 'muff', 'screamer', 'boreal')
+NAME_MARKS = ('rat', 'centaur', 'boreal')
+INSIDE_NAMES = ('muff', 'scream', 'whamm', 'klon')          # even inside another word, as in a pun
 
 FILES = {'pedal.json', 'README.md', 'LICENSE', 'LICENCE'}
 
@@ -181,7 +182,8 @@ def check_sheet(sheet, folder_name=None, boreal=False):
     texts = []
     if _match(p, 'T1', '`name`', sheet['name'], NAME, 'must be 2 to 10 capital letters or digits, without accents'):
         texts.append(('`name`', sheet['name']))
-        for mark in marks_in(sheet['name'], NAME_MARKS):
+        inside = [m for m in INSIDE_NAMES if m in _plain(sheet['name'])]
+        for mark in marks_in(sheet['name'], NAME_MARKS) + inside:
             p.add('M1', f'`name`: "{mark}" belongs to someone else')
     if _both(p, 'T2', '`about`', sheet['about'], 90, 10):
         texts += [(f'`about.{k}`', v) for k, v in sheet['about'].items()]

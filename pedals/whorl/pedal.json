@@ -14,7 +14,7 @@
     {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 6},
     {"id": "feedback", "label": "FEEDBACK", "name": {"fr": "Retour", "en": "Feedback"}, "default": 3}
   ],
-  "face": {"drawing": "orbit"},
+  "face": {"drawing": "whorl"},
   "sound": {
     "version": 1,
     "trims": [
