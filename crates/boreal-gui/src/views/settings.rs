@@ -176,7 +176,7 @@ pub enum Action {
     Measure,
     /// Take this suggestion as the calibration.
     Apply(f32),
-    /// Forget the result of the measure.
+    /// Stop the measure, or forget its result.
     Cancel,
     Input(InputChannel),
     StepA4 {
@@ -195,6 +195,8 @@ pub enum Action {
 pub struct Panel<'a> {
     pub lang: Lang,
     pub settings: &'a UserSettings,
+    /// The guitar's peak, linear.
+    pub in_peak: f32,
     pub error: Option<&'a SaveError>,
 }
 
@@ -491,7 +493,7 @@ impl Face<'_> {
         let calibration = self.tr(Text::Calibration);
         self.text(calibration, HEADING, LABEL_X, CALIBRATION_Y);
         self.text(self.tr(Text::PlayHard), HINT, LABEL_X, HINT_Y);
-        self.ladder(20.0 * self.scene.shared.in_peak.load().log10(), cal);
+        self.ladder(20.0 * self.panel.in_peak.log10(), cal);
 
         let wizard = Wizard::read(self.scene.shared);
         let (shown, caption) = match wizard {
@@ -512,7 +514,13 @@ impl Face<'_> {
                     action = Some(Action::Measure);
                 }
             }
-            Wizard::Measuring(done) => self.progress(done),
+            Wizard::Measuring(done) => {
+                self.progress(done);
+                // The host may not be calling the plugin: it would never end.
+                if self.button("cancel", self.tr(Text::Cancel)) {
+                    action = Some(Action::Cancel);
+                }
+            }
             Wizard::Done(suggest) => {
                 if let Some(v) = suggest {
                     if self.button("measure", self.tr(Text::Apply)) {

@@ -92,16 +92,19 @@ fn telemetry_is_published() {
         freq_hz: 82.4,
         clarity: 0.97,
     };
-    run_no_alloc(|| shared.publish((0.25, 0.5), 0.4, Some(reading)));
+    run_no_alloc(|| shared.publish(64, (0.25, 0.5), 0.4, Some(reading)));
     assert_eq!(shared.in_rms.load(), 0.25);
     assert_eq!(shared.out_rms.load(), 0.5);
     assert_eq!(shared.in_peak.load(), 0.4);
     assert_eq!(shared.tuner_hz.load(), 82.4);
 
-    shared.publish((0.0, 0.0), 0.0, None);
+    shared.publish_host(48_000.0, 128, 0);
+    shared.publish(96, (0.0, 0.0), 0.0, None);
+    assert_eq!(shared.blocks(), (2, 0.002));
     assert_eq!(shared.tuner_hz.load(), 0.0);
     for bad in [f32::NAN, f32::INFINITY, 0.0, -10.0] {
         shared.publish(
+            64,
             (0.0, 0.0),
             0.0,
             Some(Reading {

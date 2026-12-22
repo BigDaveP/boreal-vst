@@ -6,6 +6,7 @@ use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
+use crate::live::{Levels, Live};
 use crate::motion::{drive_vu, reduce_motion};
 use crate::settings::{Change, UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
@@ -140,6 +141,9 @@ pub struct BorealUi {
     assets: Option<Assets>,
     vu_in: Needle,
     vu_out: Needle,
+    live: Live,
+    /// The levels and the pitch this frame shows.
+    levels: Levels,
     /// The system's reduced-motion setting, read at most once a second.
     reduce_motion: (bool, Option<Instant>),
     /// The TN-1 open in full: its hold, meter and button feedback.
@@ -177,6 +181,8 @@ impl BorealUi {
             assets: None,
             vu_in: resting_vu(),
             vu_out: resting_vu(),
+            live: Live::default(),
+            levels: Levels::default(),
             reduce_motion: (false, None),
             tuner: TunerPanel::default(),
             tuner_was_open: false,
@@ -213,12 +219,15 @@ impl BorealUi {
         value
     }
 
-    /// Moves both VU needles toward the levels the audio thread published.
+    /// Takes the levels and the pitch for this frame, and moves both VU
+    /// needles toward the levels.
     fn step_meters(&mut self, dt: f32) {
         let reduce = self.reduce_motion(Instant::now());
         let reference = self.settings.vu_ref_dbfs;
-        let in_rms = self.shared.in_rms.load();
-        let out_rms = self.shared.out_rms.load();
+        self.levels = self.live.read(&self.shared, dt);
+        let Levels {
+            in_rms, out_rms, ..
+        } = self.levels;
         drive_vu(&mut self.vu_in, in_rms, reference, dt, reduce);
         drive_vu(&mut self.vu_out, out_rms, reference, dt, reduce);
     }
@@ -366,7 +375,7 @@ impl BorealUi {
                 return;
             }
             Action::Cancel => {
-                self.end_measure();
+                self.shared.cancel_measure();
                 return;
             }
             Action::Apply(cal) => {
@@ -428,7 +437,7 @@ impl BorealUi {
             .modes
             .get(usize::from(self.settings.tuner_mode))
             .map_or(0, |m| m.led);
-        let hz = self.shared.tuner_hz.load();
+        let hz = self.levels.tuner_hz;
         self.tuner
             .frame(hz, &self.settings, mode_led, now, dt, reduce)
     }
@@ -662,6 +671,7 @@ impl BorealUi {
             let panel = Panel {
                 lang: self.lang(),
                 settings: &self.settings,
+                in_peak: self.levels.in_peak,
                 error: self.save_error.as_ref(),
             };
             let action = self.over_scene(&ctx, views::settings::OBJECT, |scene| {
@@ -1066,6 +1076,24 @@ mod tests {
             boreal.step_meters(1.0 / 60.0);
         }
         assert!((boreal.vu_in.pos() - VU_STOPS.0).abs() < 1e-3);
+
+        // The host stops calling the plugin with the last level high: the
+        // same as silence, at once with reduced motion.
+        for reduce in [false, true] {
+            let now = Instant::now() + Duration::from_secs(60);
+            boreal.reduce_motion = (reduce, Some(now));
+            for _ in 0..120 {
+                shared.publish(512, (0.126, 0.126), 0.2, None);
+                boreal.step_meters(1.0 / 60.0);
+            }
+            assert!(boreal.vu_in.pos() > 0.7 && boreal.vu_out.pos() > 0.7);
+            for _ in 0..if reduce { 14 } else { 60 } {
+                boreal.step_meters(1.0 / 60.0);
+            }
+            for vu in [&boreal.vu_in, &boreal.vu_out] {
+                assert!((vu.pos() - VU_STOPS.0).abs() < 1e-3, "{reduce} {vu:?}");
+            }
+        }
 
         // The cached value is the opposite of what the system reports, so a re-read shows.
         let system = reduce_motion();

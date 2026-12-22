@@ -44,6 +44,11 @@ pub struct Host {
 
 #[derive(Debug)]
 pub struct Shared {
+    /// How many blocks the audio thread has published (it wraps), and the
+    /// samples in the last: a count that stands still is a host that has
+    /// stopped calling the plugin ([`crate::live`]).
+    blocks: AtomicU32,
+    block_samples: AtomicU32,
     /// RMS levels, linear, published every block by the audio thread:
     /// input after calibration, output after the volume and the mute.
     pub in_rms: AtomicF32,
@@ -89,6 +94,8 @@ impl Shared {
     /// At rest, with the calibration level `cal_dbfs` (from the settings).
     pub fn new(cal_dbfs: f32) -> Self {
         Self {
+            blocks: AtomicU32::new(0),
+            block_samples: AtomicU32::new(0),
             in_rms: AtomicF32::new(0.0),
             out_rms: AtomicF32::new(0.0),
             in_peak: AtomicF32::new(0.0),
@@ -180,9 +187,28 @@ impl Shared {
         }
     }
 
-    /// Audio thread, after every block: the RMS levels, the guitar's peak
-    /// and the tuner's pitch (0 without a reading).
-    pub fn publish(&self, (in_rms, out_rms): (f32, f32), in_peak: f32, tuner: Option<Reading>) {
+    /// The blocks published so far, and the length of the last, seconds (0
+    /// before the host has set a sample rate).
+    pub fn blocks(&self) -> (u32, f32) {
+        let sample_rate = self.sample_rate.load();
+        let samples = self.block_samples.load(Ordering::Relaxed);
+        let secs = if sample_rate > 0.0 {
+            samples as f32 / sample_rate
+        } else {
+            0.0
+        };
+        (self.blocks.load(Ordering::Relaxed), secs)
+    }
+
+    /// Audio thread, after every block, of `samples`: the RMS levels, the
+    /// guitar's peak and the tuner's pitch (0 without a reading).
+    pub fn publish(
+        &self,
+        samples: usize,
+        (in_rms, out_rms): (f32, f32),
+        in_peak: f32,
+        tuner: Option<Reading>,
+    ) {
         self.in_rms.store(in_rms);
         self.out_rms.store(out_rms);
         self.in_peak.store(in_peak);
@@ -191,6 +217,9 @@ impl Shared {
             .filter(|f| f.is_finite() && *f > 0.0)
             .unwrap_or(0.0);
         self.tuner_hz.store(hz);
+        self.block_samples
+            .store(samples.min(u32::MAX as usize) as u32, Ordering::Relaxed);
+        self.blocks.fetch_add(1, Ordering::Relaxed);
     }
 }
 

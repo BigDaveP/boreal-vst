@@ -130,8 +130,12 @@ impl Boreal {
             self.chain.process(input, l, r);
             start = end;
         }
-        self.shared
-            .publish(self.chain.levels(), self.in_peak.peak(), self.chain.tuner());
+        self.shared.publish(
+            n,
+            self.chain.levels(),
+            self.in_peak.peak(),
+            self.chain.tuner(),
+        );
     }
 }
 

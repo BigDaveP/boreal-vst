@@ -2,11 +2,13 @@
 //! meters, the one-second hold, its MODE, STREAM / CENT and PITCH buttons,
 //! and opening and closing it.
 
+use boreal_dsp::tuner::Reading;
 use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::settings::UserSettings;
 use boreal_gui::tuner_logic::{
-    Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerOutput, TunerPanel, TunerReading, read,
+    Lights, Meter, MeterState, ModeKind, TunerHold, TunerMode, TunerOutput, TunerPanel,
+    TunerReading, read,
 };
 use boreal_gui::views::tuner::{SHADE, segments};
 use boreal_gui::{BorealApp, BorealUi, Shared};
@@ -1079,6 +1081,26 @@ fn tuner_opens_and_mutes() {
     shared.tuner_open.store(true, Ordering::Relaxed);
     app.editor_closed();
     assert!(!shared.tuner_open.load(Ordering::Relaxed));
+}
+
+/// The host stops calling the plugin with a note held: the open tuner goes
+/// dark, as when the note ends.
+#[test]
+fn tuner_goes_dark_when_the_host_stops() {
+    let mut r = rig("stopped");
+    r.shared.tuner_open.store(true, Ordering::Relaxed);
+    let note = Reading {
+        freq_hz: 110.0,
+        clarity: 1.0,
+    };
+    for _ in 0..60 {
+        r.shared.publish(512, (0.1, 0.1), 0.1, Some(note));
+        r.frames(1);
+    }
+    assert_eq!(r.h.state().tuner_lights().glyph, Some('A'));
+    // 0.2 s, the tuner's own second of hold, and a frame.
+    r.frames(80);
+    assert_eq!(*r.h.state().tuner_lights(), Lights::default());
 }
 
 /// STREAM / CENT held two seconds: high brightness, the display kept; a

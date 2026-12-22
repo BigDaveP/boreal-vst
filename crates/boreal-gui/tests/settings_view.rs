@@ -245,6 +245,20 @@ fn calibration_flow() {
     let fill = r.bar_fill();
     assert!((fill - 0.4).abs() < 0.01, "{fill}");
 
+    // « Annuler » stops it there, and the calibration stays.
+    r.button("Annuler");
+    assert_eq!(r.cal_state(), CAL_IDLE);
+    assert!(r.has("Mesurer 5 s") && !r.has("Annuler"));
+    assert!(r.has(&dbfs_fr(-12.0)));
+    // So it does before the audio thread has started, which it may never do
+    // if the host does not call the plugin.
+    r.button("Mesurer 5 s");
+    assert!(r.shared.cal_request.load(Ordering::Relaxed));
+    r.button("Annuler");
+    assert!(!r.shared.cal_request.load(Ordering::Relaxed));
+    assert!(r.has("Mesurer 5 s"));
+    r.button("Mesurer 5 s");
+
     // Done: the suggestion, « Appliquer » and « Annuler ».
     r.audio(CAL_DONE, 1.0, -9.5);
     assert!(r.h.query_by_role(Role::ProgressIndicator).is_none());
@@ -346,6 +360,29 @@ fn ladder_segments() {
         let value = ladder.accesskit_node().numeric_value().unwrap();
         assert!((value - f64::from(peak)).abs() < 0.01, "{value}");
     }
+}
+
+/// The host stops calling the plugin: the ladder falls to nothing at the
+/// peak's own speed, and comes back with the host.
+#[test]
+fn ladder_falls_when_the_host_stops() {
+    let mut r = rig("ladder-stopped", fr());
+    r.open_panel();
+    let play = |r: &Rig| r.shared.publish(512, (0.1, 0.1), db_to_gain(-1.0), None);
+    for _ in 0..60 {
+        play(&r);
+        r.frames(1);
+        assert_eq!(r.lit_drawn(), 31);
+    }
+    // 0.2 s before it counts as stopped, then 20 dB in a second.
+    r.frames(72);
+    let after = r.lit_drawn();
+    assert!((17..=19).contains(&after), "{after}");
+    r.frames(120);
+    assert_eq!(r.lit_drawn(), 0);
+    play(&r);
+    r.frames(1);
+    assert_eq!(r.lit_drawn(), 31);
 }
 
 /// The sprites are the colours their names say, at both scales.

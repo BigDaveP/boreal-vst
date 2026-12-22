@@ -6,6 +6,7 @@ pub mod assets;
 pub mod ballistics;
 pub mod bridge;
 pub mod i18n;
+pub mod live;
 pub mod motion;
 pub mod settings;
 pub mod shared;
