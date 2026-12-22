@@ -32,7 +32,8 @@ Ce document garde la trace des choix faits pendant la construction. Chaque déci
 | Ouverture en 0,2 ms et détection d'attaque à 10 dB gardées. | 0,5 ms mangeait l'attaque ; 6 dB aggravait un cas à 65 Hz. | Un petit tic sur des notes graves jouées doucement en canal clair, 23 à 44 dB sous la note. À écouter. |
 | Grande TN-1 ouverte, l'accordeur en direct reste sous le voile ; un clic dessus ou sur le diapason ouvre et ferme. | Simple et cohérent avec le diapason. | Un afficheur peu lisible pendant que la TN-1 est ouverte. |
 | Les segments de l'afficheur gardent les couleurs de la maquette approuvée, pas les jetons du design system. | La maquette fait foi. | Trois constantes. |
-| La zone de clic de la petite TN-1 doit couvrir tout le boîtier (décidé, pas encore fait). | La face devient un afficheur qu'on veut cliquer. | Un rectangle dans le manifeste. |
+| La zone de clic de la petite TN-1 couvre tout le boîtier. Les deux prises gardent la leur. | La face devient un afficheur qu'on veut cliquer. | Un rectangle dans `export.py`. |
+| Une nouvelle note s'affiche après 70 ms de lecture, ou 120 ms si elle est exactement à une octave de la note affichée. Un silence de 60 ms ou moins met ce compte en pause ; une autre note le remet à zéro. | Sur les prises de l'auteur, l'affichage clignotait : 122 notes de 50 ms ou moins, contre 0 avec cette règle. À chaque coup de médiator, la lecture se perd de 20 à 60 ms. | La lettre arrive environ 80 ms après la première lecture et des notes très rapides ne s'affichent pas. Trois constantes. |
 
 ## Valeurs finales du gate
 
@@ -67,23 +68,22 @@ Machine virtuelle partagée à 4 cœurs, 48 kHz, blocs de 64.
 ## Points reportés
 
 **Gate**
-- un commentaire du test `clamp.rs` et une ligne du plan citent encore l'ancien critère de 25 dB à 6 dB sous THRESH ;
-- aucun test ne fixe les courbes exactes (`pre_gain`, `post_gain`, coupure et mélange du filtre), ne joue 330 ou 440 Hz, ni n'allume CLAMP pendant une note forte ;
-- une note aiguë (à partir du la 4 environ) tenue juste au-dessus de THRESH perd plus de 0,5 dB de corps ; la spec admet environ 1,4 dB ;
+- aucun test n'allume CLAMP pendant une note forte (vérifié à la main : pas de clic) ;
+- une note aiguë (à partir du ré 4 environ) tenue juste au-dessus de THRESH perd plus de 0,5 dB de corps ; la spec admet environ 1,4 dB ;
 - une note très faible jouée après un silence, à peine au-dessus de THRESH, peut perdre le début de son attaque ;
 - les battements lents (tierce grave, drop B) peuvent encore faire bouger le gate sous THRESH ;
 - les arrêts très courts à DECAY long restent bruyants.
 
 **Accordeur et fenêtre**
-- seule la moitié basse de la petite TN-1 répond au clic ; l'élargir à tout le boîtier ;
-- aucun test ne vérifie la place et la taille des zones de clic ;
-- l'arrondi au pixel espace inégalement les contrôles répétés de l'ampli (1 px à 100 %) ;
+- des notes très rapides ne s'affichent pas : 12 des 157 notes jouées à 60 images par seconde, 37 sur 172 à 30 images par seconde ;
+- en jeu rapide, la DEL de la petite TN-1 est en retard sur la barre du haut : les deux sont de côtés opposés dans 11 % des images où elles sont allumées ;
+- avec des blocs de 4096 échantillons ou plus dans l'hôte, une lecture fausse isolée peut s'afficher : un seul bloc dure plus que les 70 ms de la règle (93 ms à 44,1 kHz) ;
+- un vibrato large d'un demi-ton, rapide (vers 6 Hz) et présent dès l'attaque peut laisser l'afficheur éteint, parfois plusieurs secondes ;
 - un `settings.toml` d'une version plus récente que 2 est réécrit en version 2 à l'enregistrement.
 
 **Réglages** (défauts mineurs trouvés à la revue des correctifs d'enregistrement)
 - recliquer une option avec un fichier illisible le compare aux valeurs par défaut ; un fichier absent au moment de l'échec aussi ;
 - un échec de création du dossier saute la mise de côté de la valeur ;
-- recliquer la prise de la TN-1 ne compare pas avec le fichier ;
 - un test attend 100 ms avec une pause.
 
 **Vérification**

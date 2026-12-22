@@ -34,6 +34,8 @@ L'auteur a installé Boréal sur Windows et a joué avec. Trois choses l'ont gê
 
 Sans note claire, la dernière lecture reste 1 s, puis l'afficheur montre `--` et la petite pédale s'éteint.
 
+Une nouvelle note s'affiche après 70 ms de lecture, ou 120 ms si elle est exactement à une octave de la note affichée ; un silence de 60 ms ou moins met ce compte en pause, une autre note le remet à zéro.
+
 **Toujours la vraie note, jamais un chiffre**
 - Un D joué affiche D, dans tous les modes. `#` pour les altérations.
 - GUITAR et BASS gardent leur utilité : ils visent la corde la plus proche de l'accordage choisi. Ils affichent la **lettre** de cette corde au lieu de son numéro. Une corde visée altérée (E♭) s'affiche en dièse (D#).

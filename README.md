@@ -132,7 +132,7 @@ De haut en bas : la barre du haut, avec l'accordeur en direct ; le pédalier
 | **I**, **II**, **III** sur FORGE | choisit le canal ; les six grands boutons montrent ses réglages |
 | Interrupteur **EQ** sur FORGE | allume l'égaliseur à curseurs |
 | **T**, le diapason ou l'afficheur de note en haut | ouvre et ferme l'accordeur |
-| Clic sur le caoutchouc de la TN-1 | ouvre l'accordeur |
+| Clic n'importe où sur la petite TN-1 | ouvre l'accordeur |
 | Roue dentée en haut | ouvre les réglages |
 | **Échap** | ferme l'accordeur ou les réglages |
 
@@ -155,14 +155,17 @@ montrent la note, sans rien ouvrir et sans couper le son :
 Quand il n'y a plus de note claire, la dernière reste affichée 1 seconde. Puis
 l'afficheur montre `--` et la petite pédale s'éteint.
 
+Une note s'affiche quand elle est tenue environ un dixième de seconde ; les
+notes très rapides peuvent ne pas apparaître.
+
 L'accordeur affiche toujours la vraie note, en lettre, avec `#` pour les
 altérations (un mi bémol s'écrit `D#`). En modes guitare et basse, il vise la
 corde la plus proche de l'accordage choisi : il montre la lettre de cette
 corde et l'écart par rapport à elle.
 
-Pour ouvrir la TN-1 en grand, cliquez sur le caoutchouc de la pédale, sur le diapason, sur
-l'afficheur en haut, ou appuyez sur **T**. Pour la fermer, refaites **T**,
-cliquez sur son caoutchouc ou à côté d'elle.
+Pour ouvrir la TN-1 en grand, cliquez n'importe où sur la petite TN-1, sur le
+diapason, sur l'afficheur en haut, ou appuyez sur **T**. Pour la fermer,
+refaites **T**, cliquez sur son caoutchouc ou à côté d'elle.
 
 - **MODE** passe au mode suivant. Il y en a 12 : basse (♭3 à ♭0), guitare
   (♭6 à ♭0) et chromatique (♭0). Le chiffre des bémols dit de combien de
@@ -179,6 +182,9 @@ cliquez sur son caoutchouc ou à côté d'elle.
 
 Après cette mise à jour, l'accordeur revient une fois au mode chromatique.
 Rechoisissez votre mode au besoin.
+
+CLAMP a changé aussi. Un projet enregistré garde ses réglages, mais le gate se
+ferme maintenant peu à peu. Réécoutez vos arrêts et ajustez THRESH au besoin.
 
 ### CLAMP, le noise gate
 

@@ -133,7 +133,7 @@ Faits **à l'étape 3** :
 - coefficients de l'égaliseur graphique recalculés à chaque échantillon suréchantillonné pendant une rampe.
 
 À faire **à l'étape 7** (WARP, HOWL) :
-- CLAMP contre le souffle : il ferme dans les silences, mais la queue des notes le tient ouvert et le souffle s'entend dans les sons très saturés. À revoir : réglages par défaut, câblage à quatre câbles, expandeur ;
+- CLAMP contre le souffle : il ferme dans les silences, mais la queue des notes le tient ouvert et le souffle s'entend dans les sons très saturés. À revoir : réglages par défaut, câblage à quatre câbles, expandeur. **Fait le 22 décembre 2026** : voir `2026-12-22-accordeur-fenetre-gate-decisions.md` ;
 - redessiner ANVIL, WARP, HOWL et SPLIT avec le kit (R39) dans la maquette, ainsi que les aperçus du design system : la carte « Pedal » dessine encore les anciennes CLAMP et EMBER (`previews3.py`), et la carte « Tuner » montre l'ancienne aiguille et n'a pas de générateur dans le dépôt.
 
 Sans échéance (tests à renforcer, documentation, confort) :
