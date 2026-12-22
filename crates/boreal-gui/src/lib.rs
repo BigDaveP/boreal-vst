@@ -154,6 +154,7 @@ impl Editor for BorealEditor {
             gui_context,
             host,
         )?;
+        wait_until_running(&window);
         Ok(SpawnedEditor {
             handle: BorealEditorHandle(handle),
             window: BorealWindow {
@@ -180,6 +181,17 @@ impl Editor for BorealEditor {
     unsafe fn assume_standalone_in_process(&self) {
         // SAFETY: the caller upholds the same invariants.
         unsafe { self.inner.assume_standalone_in_process() }
+    }
+}
+
+/// On Linux the window has a thread of its own, whose loop, when it starts,
+/// forgets that it was asked to stop: closed before that, the window waits
+/// for its thread for ever, and the host with it (baseview 0.4.2,
+/// `WindowThreadHandle::drop`). A request is answered from the loop: this
+/// one, for the size the window has, changes nothing.
+fn wait_until_running(window: &baseview::Window) {
+    if cfg!(target_os = "linux") {
+        let _ = window.resize(window.size().physical);
     }
 }
 
