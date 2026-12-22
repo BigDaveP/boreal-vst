@@ -67,12 +67,12 @@ CLAMP écoute toujours la **guitare propre**, à son entrée, et agit à deux en
 
 1. **À l'entrée, un expandeur doux** remplace la porte : plus la corde descend vers le seuil, plus le signal baisse. Pas de coupure sèche.
 2. **À la sortie, un deuxième expandeur** suit la même corde.
-3. **À la sortie, un filtre qui se referme** : quand la corde n'a plus d'aigus, les aigus de la sortie ne sont que du souffle. Le filtre descend de 16 kHz (corde brillante) jusqu'à 1,8 kHz (corde éteinte), et se rouvre à l'attaque.
+3. **À la sortie, un filtre qui se referme** : quand la corde s'éteint, les aigus de la sortie ne sont plus que du souffle. Le filtre descend de 16 kHz (corde forte) jusqu'à 1,8 kHz (corde éteinte), et se rouvre à l'attaque. Il suit le **niveau** de la corde, pas ses aigus : la guitare de l'auteur est sombre (la bande 2,5-6 kHz est près de 50 dB sous le total), un filtre qui suivrait les aigus se refermerait sur des notes pleines.
 
 ### 5.2 Les boutons
 
 Les mêmes, avec les mêmes identifiants et les mêmes plages :
-- **THRESH** : le niveau du bruit de la guitare. Tout ce qui est nettement au-dessus passe intact ; plus on s'en approche, plus ça baisse.
+- **THRESH** : jusqu'où la corde peut descendre avant que le gate la retienne. Bas, il ne nettoie que les silences ; monté, il nettoie aussi les arrêts et les fins de notes pendant le jeu.
 - **DECAY** : la vitesse à laquelle le gate se referme.
 - La lampe CHECK garde son comportement actuel.
 
@@ -86,9 +86,10 @@ Valeurs de départ, tirées de l'essai sur le riff de l'auteur : expandeur d'ent
 - Corde de −34 à −50 dBFS : au plus 2 dB d'écart (aujourd'hui : 5 à 10 dB de bruit en trop).
 - Corde sous −60 dBFS : au moins 25 dB de moins qu'aujourd'hui sans gate.
 - Note tenue : la descente est continue, sans saut de plus de 6 dB en 20 ms.
+- **Sur le vrai riff de l'auteur** (prise sèche, ses réglages, EMBER à 7,7), écart des aigus entre les moments joués (corde au-dessus de −30 dBFS) et les arrêts (corde sous −48 dBFS). Aujourd'hui : 0,3 dB, donc les arrêts sont aussi bruyants que les notes. Avec THRESH à −42 : au moins 6 dB ; à −36 : au moins 12 dB. Les moments joués ne bougent pas de plus de 0,5 dB. Cette prise reste locale : un test du dépôt reproduit la situation avec un signal fabriqué.
 - Aucune latence ajoutée. L'écoute de la corde est retardée de la latence d'EMBER et de l'ampli, pour que la sortie se referme au bon moment.
 
-L'essai utilise un bruit **simulé**. La validation finale se fait à l'oreille par l'auteur, avec sa guitare et son vrai bruit.
+Le bruit de −62 dBFS est **simulé** : la vraie guitare de l'auteur est beaucoup plus silencieuse (−94 dBFS). Ce qu'il entend vient surtout du gain d'EMBER et de l'ampli, qui remonte les petits bruits de cordes. La validation finale se fait à son oreille.
 
 ## 6. Approches considérées
 
