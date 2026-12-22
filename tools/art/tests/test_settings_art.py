@@ -47,7 +47,7 @@ def test_sprites_sizes(exported):
     assert w == 520 and 470 <= h <= 540
     panel = ex.objects['settings_panel']
     assert 0 <= panel['x'] and panel['x'] + w <= export.WIN_W
-    assert export.FLOOR[0] <= panel['y'] and panel['y'] + h <= export.WIN_H
+    assert export.window3.FLOOR[0] <= panel['y'] and panel['y'] + h <= export.WIN_H
 
     # whole-pixel centres at both scales; a pair is the same size, so nothing moves when it switches
     assert set(panel['sprites']) == set(settings_art.SPRITES)

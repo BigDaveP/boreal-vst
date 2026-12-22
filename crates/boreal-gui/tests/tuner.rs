@@ -793,37 +793,28 @@ impl Rig {
         })
     }
 
-    /// Centres of the lit dots of the top bar's display painted this frame.
+    /// Centres of the lit dots of the top bar's display painted this frame,
+    /// not the live tuner's beside it.
     fn vfd_dot_centres(&self) -> Vec<Pos2> {
-        let color = Manifest::embedded().objects["topbar"]
-            .vfd
-            .as_ref()
-            .unwrap()
-            .color;
+        let bar = &Manifest::embedded().objects["topbar"];
+        let vfd = bar.vfd.as_ref().unwrap();
+        let [x, y, w, h] = vfd.rect;
+        let display = egui::Rect::from_min_size(pos2(bar.x + x, bar.y + y), vec2(w, h));
         self.h
             .output()
             .shapes
             .iter()
             .filter_map(|s| match &s.shape {
-                Shape::Rect(r) if r.fill == color => Some(r.rect.center()),
+                Shape::Rect(r) if r.fill == vfd.color => Some(r.rect.center()),
                 _ => None,
             })
+            .filter(|&dot| display.contains(dot))
             .collect()
     }
 
     /// Lit dots of the top bar's display painted this frame.
     fn vfd_dots(&self) -> usize {
-        let color = Manifest::embedded().objects["topbar"]
-            .vfd
-            .as_ref()
-            .unwrap()
-            .color;
-        self.h
-            .output()
-            .shapes
-            .iter()
-            .filter(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == color))
-            .count()
+        self.vfd_dot_centres().len()
     }
 }
 

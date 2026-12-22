@@ -54,8 +54,8 @@ PITCH_Y = 241             # the PITCH triangles' centre line
 PITCH = {'pitch_down': 112, 'pitch_up': 328}
 SCREWS = ((44, 42, 20), (396, 42, -35), (44, 240, 65), (396, 240, 5))
 # The output jacks' centre heights (the input jack is level with OUTPUT), and how far the bare nuts stand out
-# of the box. On the board the face is 100 px wide and the plugs are window3's; here they are drawn
-# PLUG_SCALE times larger, the same size against the face.
+# of the box. On the board the face is 100 units wide (window3.BOARD) and the plugs are window3's; here they are
+# drawn PLUG_SCALE times larger, the same size against the face.
 JACK_Y = {'output': 303, 'bypass': 425}
 PLUG_SCALE = W / 100
 OUTSIDE_W = 28

@@ -117,7 +117,7 @@ la guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **S
 ## Interface
 
 De haut en bas : la barre du haut, le pédalier (TN-1, CLAMP, EMBER), puis
-FORGE et son baffle. Le bas de la fenêtre attend le rack.
+FORGE et son baffle.
 
 | Geste | Effet |
 |---|---|

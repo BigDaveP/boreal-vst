@@ -350,11 +350,11 @@ def slider_cap(sx, cy):
     return (f'<rect x="{sx-5}" y="{f(cy-3)}" width="10" height="6" rx="1.5" fill="url(#chromeV)" stroke="#222" stroke-width=".4"/>'
             f'<line x1="{sx-4}" y1="{f(cy)}" x2="{sx+4}" y2="{f(cy)}" stroke="#111" stroke-width="1"/>')
 
-def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)', parts='all'):
-    """`parts='fixed'` leaves out the caps (the plugin export draws them apart)."""
+def eq_sliders(x, y, vals, h=40, ink='var(--ink-100)', parts='all', xs=None):
+    """`parts='fixed'` leaves out the caps (the plugin export draws them apart, and gives the tracks' centres
+    `xs`, moved to whole pixels)."""
     g = []
-    for i, v in enumerate(vals):
-        sx = x + i*13
+    for sx, v in zip(xs or [x + i*13 for i in range(len(vals))], vals):
         g.append(f'<rect x="{sx-1.2}" y="{y}" width="2.4" height="{h}" rx="1.2" fill="#000"/>')
         if parts != 'fixed':
             g.append(slider_cap(sx, y + h - v*h))
@@ -371,11 +371,11 @@ def chan_lamp(cx, cy, i, on):
     return ((f'<circle cx="{cx}" cy="{cy}" r="5" fill="{col}" opacity=".6" filter="url(#glow)"/>' if on else '')
             + f'<circle cx="{cx}" cy="{cy}" r="2.4" fill="{col if on else "#2a2420"}"/>')
 
-def chan_buttons(x, y, active=2, ink='var(--ink-100)', parts='all'):
-    """`parts='fixed'` leaves out the lamps (the plugin export draws them apart)."""
+def chan_buttons(x, y, active=2, ink='var(--ink-100)', parts='all', xs=None):
+    """`parts='fixed'` leaves out the lamps (the plugin export draws them apart, and gives the buttons' centres
+    `xs`, moved to whole pixels)."""
     g = []
-    for i, lab in enumerate(['I', 'II', 'III']):
-        bx = x + i*22
+    for i, (bx, lab) in enumerate(zip(xs or [x + i*22 for i in range(3)], ['I', 'II', 'III'])):
         g.append(f'<rect x="{bx-7}" y="{y-6}" width="14" height="12" rx="2" fill="url(#chromeV)" stroke="#222" stroke-width=".5"/>')
         if parts != 'fixed':
             g.append(chan_lamp(bx, y-16, i, i == active))

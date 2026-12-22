@@ -326,8 +326,8 @@ def knob(cx, cy, r, v, style='black'):
 
 def knob_reach(r):
     """How far a knob's drawing reaches from its centre: its drop shadow, offset 5 and blurred by 4,
-    up to 2.5 standard deviations (what lies beyond does not show)."""
-    return r + 2.5 * 4 + 5
+    up to 2.3 standard deviations (what lies beyond does not show)."""
+    return r + 2.3 * 4 + 5
 
 
 def led(cx, cy, r, on):

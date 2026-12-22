@@ -19,14 +19,17 @@ def icon_cog(x, y, c='var(--ink-200)'):
 
 # Top bar geometry (the plugin export reads it too).
 VFD = (232, 11, 290, 34, 2.2)        # x, y, w, h, dot
+TUNER = (552, 11, 208, 34, 2.2)      # the live tuner's display: the note, then its strip of segments
+TUNER_STRIP = {'x': 71, 'y': 12, 'step': 8.6, 'w': 4.6, 'h': 10, 'count': 15}   # from the display's corner
 VU_IN, VU_OUT = (928, 12, 76, 34), (1016, 12, 76, 34)
-FORK, COG = (860, 28), (1166, 28)
+FORK, COG = (776, 28), (1166, 28)
 
 def topbar(W, step3=False):
-    """step3: the bar of the plugin's step 3 (rule R32): no preset arrows, A/B or looper; the VFD, VU faces and
-    knob cap are left to the plugin (it draws the dots, the needles and the cap)."""
-    if step3:  # the plugin places the needles, the fork and the cog from these constants
-        assert (W-272, W-184, W-340, W-34) == (VU_IN[0], VU_OUT[0], FORK[0], COG[0])
+    """step3: the bar of the plugin's step 3 (rule R32): no preset arrows, A/B or looper, and the fork beside the
+    live tuner; the VFD, VU faces and knob cap are left to the plugin (it draws the dots, the needles and the
+    cap), and the live tuner is an object of its own."""
+    if step3:  # the plugin places the needles and the cog from these constants
+        assert (W-272, W-184, W-34) == (VU_IN[0], VU_OUT[0], COG[0])
     g = [f'<rect x="0" y="0" width="{W}" height="56" style="fill:var(--bg-000)"/>', f'<line x1="0" y1="55.5" x2="{W}" y2="55.5" style="stroke:var(--line-100)"/>']
     g.append(icon6(36, 28, 34, uid='tb'))
     g.append(logo_a2(132, 28, 136, 38, 25))
@@ -38,7 +41,7 @@ def topbar(W, step3=False):
         g.append(chevron(538, '\u203a'))
         g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
         g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
-    g.append(icon_fork(W-340, 28) + ('' if step3 else icon_loop(W-302, 29)))
+    g.append(icon_fork(*FORK) if step3 else icon_fork(W-340, 28) + icon_loop(W-302, 29))
     parts = 'bezel' if step3 else 'all'
     g.append(vu(W-272, 12, 76, 34, 0.45, 'IN', parts=parts) + vu(W-184, 12, 76, 34, 0.68, 'OUT', parts=parts))
     g.append(knob(W-80, 28, 14, 0.62, 'chrome'))
@@ -155,16 +158,49 @@ def amp_input(x, y, w, h):
     py, ph = y + h*0.44 + 20, h*0.56 - 30
     return (x + w - 28, py + ph/2 + 8)
 
+# ---------- the plugin's window ----------
+# Its zones and its gear: three pedals and one amp, larger than on the mockup, which keeps its own geometry
+# above. Pedals and amp are laid out in their own units (the mockup's sizes) and drawn at these scales; the
+# export rasterises them at the size they have in the window.
+FLOOR, STAGE = (56, 430), (430, 870)     # y0, y1
+PEDAL_SCALE, AMP_SCALE = 1.5, 1.2
+BOARD_AT = (-4, 112)                     # where the board's (0, 0) is in the window
+BOARD = {'tn1': (60, 0, 100, 177), 'clamp': (206, 0, 100, 177), 'ember': (352, 0, 100, 177)}   # board units
+HEAD, CAB = (548, 180), (548, 170)       # amp units
+HEAD_AT = (round((1200 - HEAD[0]*AMP_SCALE)/2, 3), 474)   # centred
+CAB_AT = (HEAD_AT[0], 700)               # it leaves by the bottom of the window
+
+def placed(svg, at, scale):
+    """`svg`, drawn in its own units, at `at` in the window."""
+    return f'<g transform="translate({at[0]} {at[1]}) scale({scale})">{svg}</g>'
+
+def in_window(x, y, at, scale):
+    """Where the point (x, y) of a drawing placed(svg, at, scale) falls in the window."""
+    return round(at[0] + x*scale, 3), round(at[1] + y*scale, 3)
+
+def board_rects():
+    """x, y, w, h of the plugin's pedals in the window, whole pixels."""
+    return {k: (*(round(v) for v in in_window(x, y, BOARD_AT, PEDAL_SCALE)), int(w*PEDAL_SCALE), int(h*PEDAL_SCALE))
+            for k, (x, y, w, h) in BOARD.items()}
+
 def tn1_outputs(P):
     """Heights of the TN-1's two output jacks on the board (rule R42): OUTPUT, then BYPASS below it."""
     x, y, w, h = P['tn1']
     return {name: y + round(jy * w / kit.W) for name, jy in tn1.JACK_Y.items()}
 
-def cables_step3(W=1200, bypass=False):
+def with_room(svg, blur, deviation):
+    """`svg` with gear2's filter `blur` (a Gaussian of that standard deviation) given all the room it needs.
+    gear2's stays within the shape's own box and a little around it, which cuts the blur of a thin shape
+    (a cable that hangs straight down, a tube): at the window's scales, the cut shows."""
+    return (f'<defs><filter id="{blur}Room" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1400" height="1100">'
+            f'<feGaussianBlur stdDeviation="{deviation}"/></filter></defs>' + svg.replace(f'#{blur})', f'#{blur}Room)'))
+
+def cables_step3(bypass=False):
     """The cables of the plugin's step 3: guitar into the TN-1, then CLAMP, EMBER and FORGE A. The TN-1's
     cable to CLAMP leaves from its OUTPUT jack, or from its BYPASS jack with `bypass`; the other jack shows its
-    bare nut. Returns (behind, front): the cables run behind the pedals, the plugs sit in front of them."""
-    P = pedal_rects(56)
+    bare nut. Returns (behind, front), in the window: the cables run behind the pedals, the plugs sit in front
+    of them."""
+    P = BOARD
     behind, front, ends = [], [], {}
     chain = ('tn1', 'clamp', 'ember')
     outs = tn1_outputs(P)
@@ -182,12 +218,14 @@ def cables_step3(W=1200, bypass=False):
     behind.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
     for a, b in zip(chain, chain[1:]):
         behind.append(loop(ends[(a, 'r')], ends[(b, 'l')], depth=58))
-    # EMBER's output drops off the board, crosses to the gap between the heads (as SPLIT's cable does) and
-    # comes into FORGE A's input from the right.
-    (sx, sy), (jx, jy) = ends[('ember', 'r')], amp_input(*amp_rects(W, 338)['amp_a'])
-    behind.append(cable(f'M{sx} {sy} C {sx} {sy+150}, {W/2-40} {sy+150}, {W/2} {338+30} S {W/2} {f(jy-30)}, {W/2-6} {f(jy-6)} S {jx+18} {f(jy)}, {jx} {f(jy)}'))
-    front.append(plug_front(jx, jy))
-    return ''.join(behind), ''.join(front)
+    # EMBER's output crosses the board to the right, runs down beside the head and comes into FORGE A's input
+    # from the right, clear of its controls.
+    sx, sy = in_window(*ends[('ember', 'r')], BOARD_AT, PEDAL_SCALE)
+    jx, jy = in_window(*amp_input(0, 0, *HEAD), HEAD_AT, AMP_SCALE)
+    amp = cable(f'M{f(sx)} {f(sy)} C {f(sx)} {f(sy+190)}, {f(sx+250)} {f(sy+120)}, {f(jx+70)} {STAGE[0]+60} '
+                f'S {f(jx+60)} {f(jy)}, {f(jx)} {f(jy)}', w=9)
+    return (with_room(placed(''.join(behind), BOARD_AT, PEDAL_SCALE) + amp, 'cableShadow', 3),
+            placed(''.join(front), BOARD_AT, PEDAL_SCALE) + placed(plug_front(0, 0), (jx, jy), AMP_SCALE))
 
 FADE_DOWN = '<linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b10" stop-opacity="0"/><stop offset="1" stop-color="#080b10"/></linearGradient>'
 

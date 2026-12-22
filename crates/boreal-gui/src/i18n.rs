@@ -119,6 +119,9 @@ pub const DBFS: &str = "dBFS";
 /// languages.
 pub const VFD_INIT: &str = "INIT";
 
+/// What the live tuner shows without a note, the same in both languages.
+pub const VFD_NO_NOTE: &str = "--";
+
 /// What the display shows for 1.5 s after a PITCH click on the tuner (rule
 /// R40): the reference A in whole hertz, `A4 441HZ`, the same in both
 /// languages.

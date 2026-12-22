@@ -1,21 +1,22 @@
 //! The window's layers, painted in the order of `tools/art/window3.py`:
 //! the floor and its pedals, the stage with FORGE and its cab, the cables
-//! over them, the rack, and the top bar over everything.
+//! over them, and the top bar over everything.
 
 pub mod floor;
-pub mod rack;
 pub mod settings;
 pub mod stage;
 pub mod topbar;
 pub mod tuner;
 
-use crate::assets::{Assets, Object};
+use crate::assets::{self, Assets, Object};
 use crate::bridge::Bridge;
 use crate::shared::Shared;
 use crate::tuner_logic::{Press, TunerOutput};
 use crate::vfd;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
-use egui::{CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use egui::{
+    CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
+};
 
 /// Every object of the scene, in painting order. The TN-1 is on the floor,
 /// at the head of the board; its big view ([`VIEWS`]) is not part of the
@@ -29,8 +30,8 @@ pub const OBJECTS: &[&str] = &[
     "cab_a",
     "forge_a",
     "floor_cables",
-    "rack",
     "topbar",
+    "live_tuner",
     "vu_in",
     "vu_out",
 ];
@@ -90,7 +91,6 @@ pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str) -> Painted {
     let jack = floor::paint_pedals(scene);
     stage::paint(scene);
     floor::paint_cables(scene);
-    rack::paint(scene);
     let cog = topbar::paint(scene, meters, vfd_text);
     Painted { cog, jack }
 }
@@ -143,6 +143,18 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
 /// A knob's grab zone is its filmstrip cell shrunk by this much on each
 /// side, so that neighbouring knobs never overlap.
 const KNOB_HIT_INSET: f32 = 2.0;
+
+/// The grab zone of `knob`, whose filmstrip has cells of `cell` pixels:
+/// relative to its object, like the manifest's.
+pub fn knob_zone(knob: &assets::Knob, cell: Vec2) -> Rect {
+    Rect::from_center_size(pos2(knob.cx, knob.cy), cell).shrink(KNOB_HIT_INSET)
+}
+
+/// The grab zone of `slider`, whose cap is `cap` pixels: the cap's whole
+/// travel, relative to its object.
+pub fn slider_zone(slider: &assets::Slider, cap: Vec2) -> Rect {
+    Rect::from_x_y_ranges(slider.cx..=slider.cx, slider.top..=slider.bottom).expand2(cap / 2.0)
+}
 
 /// One object of the manifest, placed on screen.
 pub struct Placed<'a> {
@@ -282,18 +294,15 @@ impl Placed<'_> {
     /// Each knob, turned by the user, then at its parameter's value.
     pub fn knobs(&self, channel: usize) {
         for knob in &self.object.knobs {
-            let center = self.point(knob.cx, knob.cy);
             if let (Some(param), Some(strip)) = (
                 param(self.name, &knob.label, channel),
                 self.scene.assets.filmstrip(&knob.filmstrip),
             ) {
-                let rect = Rect::from_center_size(
-                    center,
-                    strip.cell - vec2(KNOB_HIT_INSET, KNOB_HIT_INSET) * 2.0,
-                );
+                let rect = knob_zone(knob, strip.cell).translate(self.at.to_vec2());
                 let id = self.id("knob", &knob.label);
                 Knob { id, param, rect }.show(self.scene.ui, self.scene.bridge);
             }
+            let center = self.point(knob.cx, knob.cy);
             let v = self.value(&knob.label, channel);
             self.scene
                 .assets
@@ -330,11 +339,7 @@ impl Placed<'_> {
             ) {
                 let bottom = self.at.y + slider.bottom;
                 let top = self.at.y + slider.top;
-                let rect = Rect::from_x_y_ranges(
-                    self.at.x + slider.cx - cap.size.x / 2.0
-                        ..=self.at.x + slider.cx + cap.size.x / 2.0,
-                    top - cap.size.y / 2.0..=bottom + cap.size.y / 2.0,
-                );
+                let rect = slider_zone(slider, cap.size).translate(self.at.to_vec2());
                 let id = self.id("slider", &slider.label);
                 EqSlider {
                     id,
@@ -449,10 +454,7 @@ mod tests {
                 .iter()
                 .map(|k| {
                     let [w, h] = manifest.filmstrips[&k.filmstrip].cell;
-                    Rect::from_center_size(
-                        Pos2::new(k.cx, k.cy),
-                        vec2(w as f32, h as f32) - vec2(KNOB_HIT_INSET, KNOB_HIT_INSET) * 2.0,
-                    )
+                    knob_zone(k, vec2(w as f32, h as f32))
                 })
                 .collect();
             for (i, a) in zones.iter().enumerate() {

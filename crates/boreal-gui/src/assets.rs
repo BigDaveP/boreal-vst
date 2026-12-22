@@ -274,20 +274,21 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "floor_cables_bypass",
     "forge_a",
     "forge_glow",
-    "jewel_r6_5_off",
-    "jewel_r6_5_on",
-    "knob_chrome_r12_5",
+    "jewel_r7_8_off",
+    "jewel_r7_8_on",
+    "knob_chrome_r10_8",
     "knob_chrome_r14",
-    "knob_chrome_r9",
-    "knob_skirt_black_r11_36",
-    "knob_skirt_cream_r11_36",
-    "knob_skirt_cream_r8_18",
+    "knob_chrome_r15",
+    "knob_skirt_black_r17_05",
+    "knob_skirt_cream_r12_27",
+    "knob_skirt_cream_r17_05",
     "ladder_amber",
     "ladder_green",
     "ladder_red",
     "latch_down",
     "latch_up",
-    "rack",
+    "live_tuner",
+    "live_tuner_glare",
     "settings_panel",
     "settings_shadow",
     "settings_vfd_124",
@@ -336,7 +337,38 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "tn1_big_sharp_on",
     "tn1_body",
     "tn1_check_on",
+    "tn1_flat_arrow_on",
+    "tn1_led_-10_on",
+    "tn1_led_-1_on",
+    "tn1_led_-2_on",
+    "tn1_led_-3_on",
+    "tn1_led_-4_on",
+    "tn1_led_-5_on",
+    "tn1_led_-6_on",
+    "tn1_led_-7_on",
+    "tn1_led_-8_on",
+    "tn1_led_-9_on",
+    "tn1_led_0_on",
+    "tn1_led_10_on",
+    "tn1_led_1_on",
+    "tn1_led_2_on",
+    "tn1_led_3_on",
+    "tn1_led_4_on",
+    "tn1_led_5_on",
+    "tn1_led_6_on",
+    "tn1_led_7_on",
+    "tn1_led_8_on",
+    "tn1_led_9_on",
+    "tn1_seg_a_on",
+    "tn1_seg_b_on",
+    "tn1_seg_c_on",
+    "tn1_seg_d_on",
+    "tn1_seg_e_on",
+    "tn1_seg_f_on",
+    "tn1_seg_g_on",
     "tn1_shadow",
+    "tn1_sharp_arrow_on",
+    "tn1_sharp_on",
     "toggle_down",
     "toggle_up",
     "topbar",
@@ -699,20 +731,20 @@ mod tests {
         let assets = Assets::load(2, &ctx);
         // floor@2x is 2400 px wide: two tiles of 1200 px, 600 logical each.
         let floor = assets.image("floor").unwrap();
-        assert_eq!(floor.size, Vec2::new(1200.0, 282.0));
+        assert_eq!(floor.size, Vec2::new(1200.0, 374.0));
         let rects: Vec<Rect> = floor.tiles.iter().map(|(r, _)| *r).collect();
         assert_eq!(
             rects,
             [
-                Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(600.0, 282.0)),
-                Rect::from_min_size(pos2(600.0, 0.0), Vec2::new(600.0, 282.0)),
+                Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(600.0, 374.0)),
+                Rect::from_min_size(pos2(600.0, 0.0), Vec2::new(600.0, 374.0)),
             ]
         );
         for (_, t) in floor.tiles.iter() {
             assert!(t.size().iter().all(|&s| s <= MAX_TEXTURE_SIDE));
         }
-        let strip = assets.filmstrip("knob_chrome_r12_5").unwrap();
-        assert_eq!(strip.cell, Vec2::new(40.0, 40.0));
-        assert_eq!(strip.texture.size(), [16 * 80, 8 * 80]);
+        let strip = assets.filmstrip("knob_chrome_r15").unwrap();
+        assert_eq!(strip.cell, Vec2::new(44.0, 44.0));
+        assert_eq!(strip.texture.size(), [16 * 88, 8 * 88]);
     }
 }
