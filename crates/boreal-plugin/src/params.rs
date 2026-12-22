@@ -10,9 +10,10 @@ use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
+use boreal_dsp::modulation::{ChorusSettings, FlangerSettings, PhaserSettings};
 use boreal_gui::SharedBoard;
 use nice_plug::prelude::*;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use crate::state::Kept;
 
@@ -46,7 +47,7 @@ pub struct BorealParams {
     /// The pedals and their order, before and after the amp (rule R50).
     /// The audio thread only reads its order, from an atomic.
     #[persist = "board"]
-    pub board: SharedBoard,
+    pub board: Arc<SharedBoard>,
     /// What a later version saved (see [`crate::state`]).
     #[persist = "kept"]
     pub(crate) kept: RwLock<Kept>,
@@ -58,6 +59,12 @@ pub struct BorealParams {
     pub clamp: ClampParams,
     #[nested(group = "EMBER")]
     pub ember: EmberParams,
+    #[nested(group = "TIDE")]
+    pub tide: TideParams,
+    #[nested(group = "ORBIT")]
+    pub orbit: OrbitParams,
+    #[nested(group = "WAKE")]
+    pub wake: WakeParams,
     #[nested(group = "FORGE A")]
     pub forge_a: ForgeParams,
     #[nested(group = "CAB A")]
@@ -84,6 +91,44 @@ pub struct EmberParams {
     pub tone: FloatParam,
     #[id = "ember_level"]
     pub level: FloatParam,
+}
+
+#[derive(Params)]
+pub struct TideParams {
+    #[id = "tide_on"]
+    pub on: BoolParam,
+    #[id = "tide_rate"]
+    pub rate: FloatParam,
+    #[id = "tide_depth"]
+    pub depth: FloatParam,
+    #[id = "tide_mix"]
+    pub mix: FloatParam,
+}
+
+#[derive(Params)]
+pub struct OrbitParams {
+    #[id = "orbit_on"]
+    pub on: BoolParam,
+    #[id = "orbit_rate"]
+    pub rate: FloatParam,
+    #[id = "orbit_depth"]
+    pub depth: FloatParam,
+    #[id = "orbit_feedback"]
+    pub feedback: FloatParam,
+}
+
+#[derive(Params)]
+pub struct WakeParams {
+    #[id = "wake_on"]
+    pub on: BoolParam,
+    #[id = "wake_rate"]
+    pub rate: FloatParam,
+    #[id = "wake_depth"]
+    pub depth: FloatParam,
+    #[id = "wake_regen"]
+    pub regen: FloatParam,
+    #[id = "wake_mix"]
+    pub mix: FloatParam,
 }
 
 #[derive(Params)]
@@ -158,11 +203,14 @@ impl Default for BorealParams {
     fn default() -> Self {
         let d = ChainSettings::default();
         Self {
-            board: SharedBoard::default(),
+            board: Arc::default(),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
+            tide: TideParams::new(d.chorus_on, &d.chorus),
+            orbit: OrbitParams::new(d.phaser_on, &d.phaser),
+            wake: WakeParams::new(d.flanger_on, &d.flanger),
             forge_a: ForgeParams::new(&d.forge),
             cab_a: CabParams::new(&d.cab),
         }
@@ -197,6 +245,40 @@ impl EmberParams {
             drive: knob("EMBER Drive", d.drive),
             tone: knob("EMBER Tone", d.tone),
             level: knob("EMBER Level", d.level),
+        }
+    }
+}
+
+impl TideParams {
+    fn new(on: bool, d: &ChorusSettings) -> Self {
+        Self {
+            on: BoolParam::new("TIDE On", on),
+            rate: knob("TIDE Rate", d.rate),
+            depth: knob("TIDE Depth", d.depth),
+            mix: knob("TIDE Mix", d.mix),
+        }
+    }
+}
+
+impl OrbitParams {
+    fn new(on: bool, d: &PhaserSettings) -> Self {
+        Self {
+            on: BoolParam::new("ORBIT On", on),
+            rate: knob("ORBIT Rate", d.rate),
+            depth: knob("ORBIT Depth", d.depth),
+            feedback: knob("ORBIT Feedback", d.feedback),
+        }
+    }
+}
+
+impl WakeParams {
+    fn new(on: bool, d: &FlangerSettings) -> Self {
+        Self {
+            on: BoolParam::new("WAKE On", on),
+            rate: knob("WAKE Rate", d.rate),
+            depth: knob("WAKE Depth", d.depth),
+            regen: knob("WAKE Regen", d.regen),
+            mix: knob("WAKE Mix", d.mix),
         }
     }
 }
@@ -338,8 +420,25 @@ impl BorealParams {
             },
             out_db: self.out_volume.value(),
             board: self.board.order(),
-            // Not in this version yet: never on the board.
-            ..ChainSettings::default()
+            chorus_on: self.tide.on.value(),
+            chorus: ChorusSettings {
+                rate: self.tide.rate.value(),
+                depth: self.tide.depth.value(),
+                mix: self.tide.mix.value(),
+            },
+            phaser_on: self.orbit.on.value(),
+            phaser: PhaserSettings {
+                rate: self.orbit.rate.value(),
+                depth: self.orbit.depth.value(),
+                feedback: self.orbit.feedback.value(),
+            },
+            flanger_on: self.wake.on.value(),
+            flanger: FlangerSettings {
+                rate: self.wake.rate.value(),
+                depth: self.wake.depth.value(),
+                regen: self.wake.regen.value(),
+                mix: self.wake.mix.value(),
+            },
         }
     }
 }
@@ -382,6 +481,19 @@ mod tests {
             "ember_tone",
             "ember_level",
             "a_forge_channel",
+            "tide_on",
+            "tide_rate",
+            "tide_depth",
+            "tide_mix",
+            "orbit_on",
+            "orbit_rate",
+            "orbit_depth",
+            "orbit_feedback",
+            "wake_on",
+            "wake_rate",
+            "wake_depth",
+            "wake_regen",
+            "wake_mix",
             "a_forge_geq_on",
             "a_forge_geq_80",
             "a_forge_geq_240",

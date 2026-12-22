@@ -415,12 +415,7 @@ impl UserSettings {
     /// folder must exist. On failure the temporary file is removed.
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
         let text = toml::to_string(&File::from(self)).map_err(io::Error::other)?;
-        let tmp = temp_path(path);
-        let result = write_synced(&tmp, text.as_bytes()).and_then(|()| replace_file(&tmp, path));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        result
+        write_atomically(path, text.as_bytes())
     }
 
     /// `<config dir>/Boreal/settings.toml` (`%APPDATA%\Boreal\settings.toml`
@@ -437,11 +432,21 @@ impl UserSettings {
     }
 }
 
+/// `bytes` to `path`, as [`UserSettings::save_to`] says.
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = temp_path(path);
+    let result = write_synced(&tmp, bytes).and_then(|()| replace_file(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Reading the file, changing it and writing it back is one step for the
 /// instances of this process.
 static SAVING: Mutex<()> = Mutex::new(());
 
-fn one_at_a_time() -> MutexGuard<'static, ()> {
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
     SAVING.lock().unwrap_or_else(|e| e.into_inner())
 }
 

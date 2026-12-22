@@ -1,0 +1,501 @@
+//! The board in the window: the floor, the browser, and the pedals moved
+//! from one to the other.
+
+use boreal_dsp::board::{BoardOrder, Pedal};
+use boreal_gui::board::{CLAMP, EMBER, ORBIT, TIDE, TN1, WAKE};
+use boreal_gui::bridge::{Call, FakeBridge};
+use boreal_gui::catalog::{Shelf, hundred};
+use boreal_gui::layout::{Floor, Line};
+use boreal_gui::{Board, BorealUi, Bridge, Shared, SharedBoard, UserSettings};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+struct Rig {
+    h: Harness<'static, BorealUi>,
+    bridge: FakeBridge,
+    board: Arc<SharedBoard>,
+    dir: PathBuf,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+const PARAMS: &[(&str, f32, f32)] = &[
+    ("out_volume", 0.75, 0.75),
+    ("clamp_on", 1.0, 0.0),
+    ("clamp_thresh", 0.35, 0.35),
+    ("clamp_decay", 0.4, 0.4),
+    ("ember_on", 1.0, 0.0),
+    ("ember_drive", 0.3, 0.5),
+    ("ember_tone", 0.6, 0.5),
+    ("ember_level", 0.5, 0.5),
+    ("tide_on", 1.0, 1.0),
+    ("tide_rate", 0.4, 0.4),
+    ("tide_depth", 0.5, 0.5),
+    ("tide_mix", 0.5, 0.5),
+    ("orbit_on", 0.0, 1.0),
+    ("orbit_rate", 0.3, 0.3),
+    ("orbit_depth", 0.6, 0.6),
+    ("orbit_feedback", 0.3, 0.3),
+    ("wake_on", 1.0, 1.0),
+    ("wake_rate", 0.3, 0.3),
+    ("wake_depth", 0.6, 0.6),
+    ("wake_regen", 0.5, 0.5),
+    ("wake_mix", 0.5, 0.5),
+    ("a_forge_channel", 1.0, 0.0),
+    ("a_forge_c3_gain", 0.7, 0.5),
+    ("a_forge_c3_bass", 0.5, 0.5),
+    ("a_forge_c3_mid", 0.45, 0.5),
+    ("a_forge_c3_treble", 0.6, 0.5),
+    ("a_forge_c3_presence", 0.5, 0.5),
+    ("a_forge_c3_master", 0.4, 0.5),
+    ("a_forge_resonance", 0.5, 0.5),
+    ("a_forge_geq_80", 0.5, 0.5),
+    ("a_forge_geq_240", 0.6, 0.5),
+    ("a_forge_geq_750", 0.4, 0.5),
+    ("a_forge_geq_2200", 0.5, 0.5),
+    ("a_forge_geq_6600", 0.65, 0.5),
+];
+
+fn rig_with(name: &str, change: impl FnOnce(BorealUi) -> BorealUi) -> Rig {
+    let dir = std::env::temp_dir().join(format!("boreal-board-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bridge = FakeBridge::new(PARAMS);
+    let board = Arc::new(SharedBoard::default());
+    let boreal = BorealUi::new(
+        Box::new(bridge.clone()),
+        Arc::new(Shared::default()),
+        UserSettings {
+            language: Some(boreal_gui::i18n::Lang::Fr),
+            ..UserSettings::default()
+        },
+    )
+    .with_settings_path(dir.join("settings.toml"))
+    .with_board(board.clone());
+    let builder = Harness::builder()
+        .with_size(vec2(1200.0, 870.0))
+        .with_step_dt(1.0 / 60.0);
+    #[cfg(feature = "snapshots")]
+    let builder = builder.wgpu();
+    let mut h = builder.build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), change(boreal));
+    h.run_steps(2);
+    Rig {
+        h,
+        bridge,
+        board,
+        dir,
+    }
+}
+
+fn rig(name: &str) -> Rig {
+    rig_with(name, |boreal| boreal)
+}
+
+fn names(part: &[boreal_gui::board::Slot]) -> Vec<&str> {
+    part.iter().map(|s| s.pedal.as_str()).collect()
+}
+
+impl Rig {
+    fn button(&mut self, at: Pos2, pressed: bool) {
+        self.h.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        self.h.run_steps(1);
+    }
+
+    fn move_to(&mut self, at: Pos2) {
+        self.h.event(Event::PointerMoved(at));
+        self.h.run_steps(1);
+    }
+
+    fn click(&mut self, at: Pos2) {
+        self.move_to(at);
+        self.button(at, true);
+        self.button(at, false);
+        self.h.run_steps(2);
+    }
+
+    /// Picks up at `from` and holds at `to`.
+    fn hold(&mut self, from: Pos2, to: Pos2) {
+        self.move_to(from);
+        self.button(from, true);
+        for k in 1..=6 {
+            self.move_to(from + (to - from) * k as f32 / 6.0);
+        }
+        self.h.run_steps(2);
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.hold(from, to);
+        self.button(to, false);
+        self.h.run_steps(2);
+    }
+
+    fn key(&mut self, key: Key) {
+        self.h.key_press(key);
+        self.h.run_steps(2);
+    }
+
+    /// Clicks what is labelled `label`; the last one if there are several.
+    fn press(&mut self, label: &str) {
+        let at = self.at(label);
+        self.click(at);
+    }
+
+    fn at(&self, label: &str) -> Pos2 {
+        let nodes = self.h.query_all_by_label(label);
+        let mut rects = nodes.map(|n| n.rect());
+        rects
+            .next_back()
+            .unwrap_or_else(|| panic!("no {label}"))
+            .center()
+    }
+
+    fn shows(&self, label: &str) -> bool {
+        self.h.query_all_by_label(label).next().is_some()
+    }
+
+    fn open(&mut self) {
+        self.press("Ajouter une pédale");
+        assert!(self.h.state().browser().is_some());
+    }
+
+    /// Where a pedal of the saved board is, by a part of its box without a
+    /// control.
+    fn on_floor(&self, pedal: &str) -> Pos2 {
+        let floor = Floor::new(&self.board.read());
+        let spot = floor.spots.iter().find(|s| s.pedal == pedal).unwrap();
+        spot.rect.min + vec2(75.0, 118.0) * floor.zoom
+    }
+
+    fn on_line(&self, pedal: &str) -> Pos2 {
+        let line = Line::new(&self.board.read());
+        let spot = line.spots.iter().find(|s| s.pedal == pedal).unwrap();
+        spot.rect.center()
+    }
+
+    fn before(&self) -> Vec<String> {
+        names(&self.board.read().before)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
+    fn after(&self) -> Vec<String> {
+        names(&self.board.read().after)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+}
+
+/// A pedal is heard as soon as it is chosen, kept only when asked.
+#[test]
+fn a_pedal_is_tried_then_kept() {
+    let mut r = rig("try");
+    r.open();
+    assert_eq!(
+        r.board.order(),
+        BoardOrder::default(),
+        "opening changes nothing"
+    );
+    r.press("ORBIT");
+    let with = BoardOrder::new(&[Pedal::Clamp, Pedal::Ember], &[Pedal::Phaser]);
+    assert_eq!(r.board.order(), with);
+    assert_eq!(r.after(), [""; 0], "not saved yet");
+    assert_eq!(r.bridge.normalized("orbit_on"), 1.0, "tried switched on");
+
+    r.press("Sans");
+    assert_eq!(r.board.order(), BoardOrder::default());
+    r.press("Avec");
+    assert_eq!(r.board.order(), with);
+
+    r.press("Garder sur le pédalier");
+    assert_eq!(r.after(), [ORBIT]);
+    assert_eq!(r.board.order(), with);
+    assert!(!r.board.trying());
+    // Kept, it can be compared too, and taken off.
+    r.press("Sans");
+    assert_eq!(r.board.order(), BoardOrder::default());
+    assert_eq!(r.after(), [ORBIT]);
+    r.press("Retirer du pédalier");
+    assert_eq!(r.after(), [""; 0]);
+    assert_eq!(r.board.order(), BoardOrder::default());
+}
+
+/// Closing the browser, or the window, ends the trial.
+#[test]
+fn a_trial_ends_with_the_browser() {
+    let mut r = rig("ends");
+    r.open();
+    r.press("TIDE");
+    assert!(r.board.trying());
+    r.key(Key::Escape);
+    assert!(r.h.state().browser().is_none());
+    assert_eq!(r.board.order(), BoardOrder::default());
+    r.open();
+    r.press("TIDE");
+    r.h.state_mut().editor_closed();
+    assert!(!r.board.trying());
+    assert_eq!(r.board.order(), BoardOrder::default());
+}
+
+/// A project that loads during a trial is not lost, and the trial goes on
+/// from its board.
+#[test]
+fn a_project_loads_during_a_trial() {
+    let mut r = rig("load");
+    r.open();
+    r.press("TIDE");
+    r.board.edit(|b| {
+        b.take(CLAMP);
+    });
+    r.h.run_steps(2);
+    let want = BoardOrder::new(&[Pedal::Ember], &[Pedal::Chorus]);
+    assert_eq!(r.board.order(), want);
+    assert_eq!(r.before(), [TN1, EMBER]);
+    r.press("Garder sur le pédalier");
+    assert_eq!(r.after(), [TIDE]);
+    assert_eq!(r.before(), [TN1, EMBER]);
+}
+
+/// The host hears of a change by the pedal's switch.
+#[test]
+fn the_host_is_told() {
+    let mut r = rig("told");
+    r.bridge.clear_calls();
+    let (from, to) = (r.on_floor(CLAMP), pos2(640.0, 230.0));
+    r.drag(from, to);
+    assert_eq!(r.before(), [TN1, EMBER, CLAMP]);
+    let want = [
+        Call::Begin("clamp_on".into()),
+        Call::Set("clamp_on".into(), 1.0),
+        Call::End("clamp_on".into()),
+    ];
+    assert_eq!(r.bridge.calls(), want);
+}
+
+/// On the floor: along its part, over the amp's gap, and back with Escape.
+#[test]
+fn pedals_move_on_the_floor() {
+    let mut r = rig("floor");
+    let (from, to) = (r.on_floor(EMBER), r.on_floor(CLAMP) - vec2(20.0, 0.0));
+    r.drag(from, to);
+    assert_eq!(r.before(), [TN1, EMBER, CLAMP]);
+    r.drag(r.on_floor(EMBER), pos2(1000.0, 250.0));
+    assert_eq!((r.before().len(), r.after()), (2, vec![EMBER.to_owned()]));
+    assert_eq!(
+        r.board.order(),
+        BoardOrder::new(&[Pedal::Clamp], &[Pedal::Ember])
+    );
+
+    // Dropped off the floor, it goes back.
+    r.drag(r.on_floor(CLAMP), pos2(600.0, 700.0));
+    assert_eq!(r.before(), [TN1, CLAMP]);
+    r.hold(r.on_floor(CLAMP), pos2(1000.0, 250.0));
+    r.key(Key::Escape);
+    r.button(pos2(1000.0, 250.0), false);
+    assert_eq!(r.before(), [TN1, CLAMP]);
+    // The tuner stays first, and still opens.
+    r.drag(r.on_floor(TN1), pos2(1000.0, 250.0));
+    assert_eq!(r.before(), [TN1, CLAMP]);
+    r.click(r.on_floor(TN1));
+    assert!(r.h.state().shared().tuner_open.load(Ordering::Relaxed));
+}
+
+/// The window closes with a pedal in hand.
+#[test]
+fn closing_drops_the_pedal_in_hand() {
+    let mut r = rig("close");
+    r.hold(r.on_floor(CLAMP), pos2(1000.0, 250.0));
+    r.h.state_mut().editor_closed();
+    r.h.run_steps(1);
+    r.button(pos2(1000.0, 250.0), false);
+    assert_eq!(r.before(), [TN1, CLAMP, EMBER]);
+}
+
+/// The knobs of a moved pedal still turn, and do not pick it up.
+#[test]
+fn controls_follow_their_pedal() {
+    let mut r = rig("knobs");
+    r.board.edit(|b| {
+        for id in [TIDE, ORBIT, WAKE] {
+            b.put(id, b.usual_place(id));
+        }
+    });
+    r.h.run_steps(2);
+    let floor = Floor::new(&r.board.read());
+    let spot = floor.spots.iter().find(|s| s.pedal == WAKE).unwrap();
+    let wake = &boreal_gui::assets::Manifest::embedded().objects["wake"];
+    let knob = wake.knobs.iter().find(|k| k.label == "REGEN").unwrap();
+    let at = spot.rect.min + vec2(knob.cx, knob.cy) * floor.zoom;
+    let was = r.board.read().clone();
+    r.drag(at, at - vec2(0.0, 50.0));
+    assert!((r.bridge.normalized("wake_regen") - 0.7).abs() < 0.01);
+    assert_eq!(*r.board.read(), was);
+    let [x, y, w, h] = wake.hits.iter().find(|h| h.name == "treadle").unwrap().rect;
+    r.click(spot.rect.min + vec2(x + w / 2.0, y + h / 2.0) * floor.zoom);
+    assert_eq!(r.bridge.normalized("wake_on"), 0.0);
+}
+
+/// From its shelf to the line, before or after the amp; from the line to
+/// the shelves, off the board.
+#[test]
+fn pedals_come_and_go_by_hand() {
+    let mut r = rig("hand");
+    r.open();
+    let shelf = r.at("WAKE");
+    let line = Line::new(&Board::default());
+    r.drag(shelf, pos2(line.amp.right() + 30.0, 140.0));
+    assert_eq!(r.after(), [WAKE]);
+    // The line opens where the pedal comes in, so go past CLAMP.
+    let to = r.on_line(CLAMP) - vec2(60.0, 0.0);
+    r.drag(r.at("TIDE"), to);
+    assert_eq!(r.before(), [TN1, TIDE, CLAMP, EMBER]);
+    r.drag(r.on_line(EMBER), pos2(600.0, 600.0));
+    assert_eq!(r.before(), [TN1, TIDE, CLAMP]);
+    // Let go over the shelves, one from its shelf goes back to it.
+    r.press("Toutes");
+    r.drag(r.at("ORBIT"), pos2(600.0, 600.0));
+    assert_eq!(r.after(), [WAKE]);
+}
+
+/// The search takes the letters, `T` included; Escape empties it first.
+#[test]
+fn typing_in_the_search() {
+    let mut r = rig("search");
+    r.open();
+    r.press("Chercher une pédale");
+    r.h.key_press(Key::T);
+    r.h.event(Event::Text("ti".into()));
+    r.h.run_steps(2);
+    assert!(!r.h.state().shared().tuner_open.load(Ordering::Relaxed));
+    assert_eq!(r.h.state().browser().unwrap().query, "ti");
+    r.h.event(Event::Text("zz".into()));
+    r.h.run_steps(2);
+    assert!(!r.shows("ORBIT"));
+    r.key(Key::Escape);
+    let query = r.h.state().browser().map(|b| b.query.clone());
+    assert_eq!(query.as_deref(), Some(""));
+    r.key(Key::Escape);
+    assert!(r.h.state().browser().is_none());
+}
+
+/// Stars are saved, for every project, and have their shelf.
+#[test]
+fn favorites_are_kept() {
+    let mut r = rig("stars");
+    r.open();
+    r.press("ORBIT");
+    let star = pos2(1162.0, 559.0);
+    r.click(star);
+    assert!(r.h.state().favorites().holds(ORBIT));
+    let text = std::fs::read_to_string(r.dir.join("pedals.toml")).unwrap();
+    assert!(text.contains(ORBIT), "{text}");
+    r.click(star);
+    assert!(!r.h.state().favorites().holds(ORBIT));
+}
+
+/// A hundred pedals: one category at a time, the rest by scrolling.
+#[test]
+fn a_hundred_pedals() {
+    let mut r = rig_with("hundred", |b| b.with_catalog(hundred()));
+    r.open();
+    let count = |r: &Rig| {
+        let all = r.h.query_all_by_label_contains("Exemple");
+        all.count()
+    };
+    let shown = count(&r);
+    assert!(
+        (5..=20).contains(&shown),
+        "only what is seen is drawn: {shown}"
+    );
+    r.press("Fuzz");
+    let fuzz = Shelf::Of(boreal_gui::catalog::Category::Fuzz);
+    assert_eq!(r.h.state().browser().unwrap().shelf, fuzz);
+    assert!((1..10).contains(&count(&r)));
+}
+
+/// A pedal of a later version keeps its place, drawn as unknown.
+#[test]
+fn unknown_pedals_keep_their_place() {
+    let mut r = rig("unknown");
+    let json = r#"{"before":[{"pedal":"tn1"},{"pedal":"x.fuzz","gain":3},{"pedal":"ember"}]}"#;
+    r.board.edit(|b| *b = Board::from_json(json).unwrap());
+    r.h.run_steps(2);
+    r.drag(r.on_floor(EMBER), r.on_floor("x.fuzz") - vec2(20.0, 0.0));
+    assert_eq!(r.before(), [TN1, EMBER, "x.fuzz"]);
+    assert_eq!(r.board.read().before[2].more["gain"], 3);
+    r.open();
+    r.press("EMBER");
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    fn full(b: &mut Board) {
+        for id in [TIDE, ORBIT, WAKE] {
+            b.put(id, b.usual_place(id));
+        }
+    }
+
+    #[test]
+    fn snapshot_board_full() {
+        let mut r = rig("s-full");
+        r.board.edit(full);
+        r.h.run_steps(2);
+        r.h.snapshot("snapshot_board_full");
+    }
+
+    /// With more pedals than a row takes, those of a later version here.
+    #[test]
+    fn snapshot_board_two_rows() {
+        let mut r = rig("s-rows");
+        r.board.edit(|b| {
+            full(b);
+            for k in 0..5 {
+                b.before
+                    .push(boreal_gui::board::Slot::new(&format!("x.{k}")));
+            }
+        });
+        r.h.run_steps(2);
+        r.h.snapshot("snapshot_board_two_rows");
+    }
+
+    #[test]
+    fn snapshot_browser() {
+        let mut r = rig("s-browser");
+        r.open();
+        r.press("TIDE");
+        r.h.snapshot("snapshot_browser");
+    }
+
+    #[test]
+    fn snapshot_browser_hundred() {
+        let mut r = rig_with("s-hundred", |b| b.with_catalog(hundred()));
+        r.open();
+        r.press("Overdrive");
+        r.press("EMBER");
+        r.h.snapshot("snapshot_browser_hundred");
+    }
+
+    #[test]
+    fn snapshot_pedal_in_hand() {
+        let mut r = rig("s-hand");
+        r.open();
+        let line = Line::new(&Board::default());
+        r.hold(r.at("WAKE"), pos2(line.amp.right() + 40.0, 170.0));
+        r.h.snapshot("snapshot_pedal_in_hand");
+    }
+}

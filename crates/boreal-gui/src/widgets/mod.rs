@@ -44,7 +44,7 @@ pub fn drag_to_normalized(start: f32, dy_px: f32, fine: bool) -> f32 {
 }
 
 /// A whole gesture in one go: begin, set, end.
-fn set_once(bridge: &dyn Bridge, id: &str, v: f32) {
+pub(crate) fn set_once(bridge: &dyn Bridge, id: &str, v: f32) {
     bridge.begin(id);
     bridge.set_normalized(id, v);
     bridge.end(id);

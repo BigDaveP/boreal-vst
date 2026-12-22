@@ -29,19 +29,22 @@ Limites : ce sont des effets d'essai, sur un seul ampli. Un ampli poussé très 
 |---|---|
 | TN-1 (toujours première), CLAMP, PRESS, HOWL, WARP, DELVE, EMBER, ANVIL, BURR | TIDE, ORBIT, WAKE ; plus tard DRIFT et VAULT |
 
-C'est la place d'un double-clic dans le tiroir. On peut glisser une pédale dans l'autre partie, sauf la TN-1.
+C'est la place proposée quand on choisit une pédale dans le sélecteur. On peut glisser une pédale dans l'autre partie, sauf la TN-1.
 
-PRESS, DELVE, BURR, TIDE, ORBIT et WAKE sont des **noms provisoires**, à approuver par l'auteur avant d'entrer dans la sauvegarde.
+PRESS, DELVE, BURR, TIDE, ORBIT et WAKE : des pédales du commerce s'appellent déjà TIDE, ORBIT et PRESS. Ces trois noms, et les identifiants de TIDE et d'ORBIT, peuvent changer tant qu'aucune version n'est publiée.
 
 ## 3. Fenêtre
 
 Maquettes : `docs/superpowers/mockups/`, produites par `tools/art/board_mockup.py`.
 
-- Le signal descend en serpentin : la première partie va de gauche à droite et entre dans l'ampli, à droite ; l'ampli nourrit le baffle, à sa gauche ; le micro du baffle nourrit la seconde partie, de gauche à droite aussi.
-- Trois titres numérotés : avant l'ampli, ampli et baffle, après l'ampli.
-- Une place vide en pointillé termine chaque partie ; elle s'allume quand on tient une pédale au-dessus.
-- Les pédales rétrécissent pour rester sur une rangée. Un clic en ouvre une en grand.
-- Le tiroir de cette maquette est remplacé par un sélecteur sous la chaîne (à confirmer) : `selecteur-fuzz.png` (cent pédales, vingt catégories) et `selecteur-tout.png` (les douze premières). Catégories à gauche, pédales sur des tablettes, pédale choisie en gros à droite. Elle s'essaie dans la chaîne, avec ou sans, avant d'être gardée ; on peut aussi la glisser. La chaîne complète reste visible au-dessus. La caisse (`caisse-*.png`) est écartée.
+Dans le plugin, la disposition diffère des maquettes `pedalier-*.png`, pour garder les pédales grandes (`crates/boreal-gui/src/layout.rs`) :
+
+- Le pédalier reste au-dessus de l'ampli. La première partie est à gauche, la seconde à droite, après un espace où passent les câbles de l'ampli. Trois pédales sont à 150 %, comme avant.
+- Quand il y en a plus, elles rapetissent ; dès que c'est plus grand ainsi, chaque partie a sa rangée. Douze pédales tiennent.
+- Le nom de chaque partie s'affiche dès que la seconde a une pédale.
+- Une pédale tenue ouvre sa place parmi les autres ; lâchée hors du pédalier, elle y retourne.
+- Les câbles sont dessinés par la fenêtre, d'une prise à l'autre.
+- Le sélecteur est sous la chaîne, qui prend le haut de la fenêtre : `selecteur-fuzz.png` (cent pédales, vingt catégories) et `selecteur-tout.png` (les douze premières). Catégories à gauche, pédales sur des tablettes, pédale choisie en gros à droite. Elle s'essaie dans la chaîne, avec ou sans, avant d'être gardée ; on peut aussi la glisser. La chaîne complète reste visible au-dessus. La caisse (`caisse-*.png`) est écartée.
 
 ## 4. Sauvegarde
 
@@ -61,4 +64,6 @@ Le champ `board` du projet, en JSON :
 
 Le moteur suit `board` : `Board::order` en tire l'ordre des pédales connues, que le fil audio lit dans un atomique (`SharedBoard`). Un nouvel ordre est pris dans un silence de 24 ms : 8 ms pour descendre, 8 ms à zéro, 8 ms pour remonter. Pour l'ordre par défaut, le son est identique à l'octet près. CLAMP écoute toujours la guitare à l'entrée, où qu'il soit ; EMBER absent garde sa latence, donc celle du plugin ne change jamais.
 
-Le chorus, le phaser et le flanger existent dans le moteur (`boreal_dsp::modulation`), pas encore dans le plugin : ni paramètre ni identifiant avant l'accord sur les noms.
+Pendant un essai dans le sélecteur, le moteur suit le pédalier essayé ; le projet garde le sien. Un changement gardé réécrit le paramètre d'allumage de la pédale déplacée, sans quoi l'hôte ne saurait pas que le projet a changé.
+
+Les favorites sont dans `pedals.toml`, à côté des réglages de l'utilisateur.

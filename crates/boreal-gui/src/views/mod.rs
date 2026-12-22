@@ -2,7 +2,10 @@
 //! the floor and its pedals, the stage with FORGE and its cab, the cables
 //! over them, and the top bar over everything.
 
+pub mod browser;
+pub mod cables;
 pub mod floor;
+pub mod glyphs;
 pub mod live_tuner;
 pub mod settings;
 pub mod stage;
@@ -11,12 +14,14 @@ pub mod tuner;
 
 use crate::assets::{self, Assets, Object};
 use crate::bridge::Bridge;
+use crate::catalog::{self, Entry};
 use crate::shared::Shared;
-use crate::tuner_logic::{Lights, Press, TunerOutput};
+use crate::tuner_logic::Press;
 use crate::vfd;
 use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
 use egui::{
-    CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
+    Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2,
+    vec2,
 };
 
 /// Every object of the scene, in painting order. The TN-1 is on the floor,
@@ -30,7 +35,7 @@ pub const OBJECTS: &[&str] = &[
     "stage",
     "cab_a",
     "forge_a",
-    "floor_cables",
+    cables::OBJECT,
     "topbar",
     live_tuner::OBJECT,
     "vu_in",
@@ -47,14 +52,13 @@ pub const VIEWS: &[&str] = &[
     settings::VFD_VU,
 ];
 
-/// Objects drawn in place of one of [`OBJECTS`]: the cables with the
-/// TN-1's cable in BYPASS, for `floor_cables`.
-pub const ALTERNATES: &[&str] = &[floor::CABLES_BYPASS];
+/// The pedals that a new project's board does not have.
+pub const PEDALS_OFF: &[&str] = &["tide", "orbit", "wake"];
 
 /// Every object the window draws: [`OBJECTS`], [`VIEWS`], then
-/// [`ALTERNATES`].
+/// [`PEDALS_OFF`].
 pub fn all_objects() -> impl Iterator<Item = &'static str> {
-    OBJECTS.iter().chain(VIEWS).chain(ALTERNATES).copied()
+    OBJECTS.iter().chain(VIEWS).chain(PEDALS_OFF).copied()
 }
 
 /// What a frame of the scene is painted with.
@@ -68,6 +72,7 @@ pub struct Scene<'a> {
     pub shared: &'a Shared,
     /// The window's top left corner on screen.
     pub origin: Pos2,
+    pub catalog: &'a [Entry],
 }
 
 /// Positions of the VU needles, 0..1 of their travel.
@@ -78,22 +83,33 @@ pub struct Meters {
 }
 
 /// What the scene took this frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Painted {
     /// The top bar's cog was clicked.
     pub cog: bool,
-    /// A TN-1 output jack was clicked.
-    pub jack: Option<TunerOutput>,
+    pub floor: floor::Done,
+    pub browser: Option<browser::Action>,
 }
 
-/// The whole window, back to front, with `vfd_text` on the top bar's
-/// display and `lights` on the TN-1 and the live tuner.
-pub fn paint(scene: &Scene, meters: Meters, vfd_text: &str, lights: &Lights) -> Painted {
-    let jack = floor::paint_pedals(scene, lights);
-    stage::paint(scene);
-    floor::paint_cables(scene);
-    let cog = topbar::paint(scene, meters, vfd_text, lights.reading.as_ref());
-    Painted { cog, jack }
+/// The whole window, back to front: the board and the amp, or the browser
+/// in their place, then the top bar with `vfd_text` on its display.
+pub fn paint(
+    scene: &Scene,
+    meters: Meters,
+    vfd_text: &str,
+    look: &floor::Look,
+    browser: Option<(&mut browser::Browser, &browser::Look)>,
+) -> Painted {
+    let mut painted = Painted::default();
+    if let Some((browser, look)) = browser {
+        painted.browser = browser::show(scene, browser, look);
+    } else {
+        painted.floor = floor::paint_pedals(scene, look);
+        stage::paint(scene);
+        floor::paint_cables(scene, look.floor);
+    }
+    painted.cog = topbar::paint(scene, meters, vfd_text, look.lights.reading.as_ref());
+    painted
 }
 
 /// The parameter behind a control: a knob or slider by its label, a lamp
@@ -111,6 +127,19 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("ember", "LEVEL") => "ember_level",
         ("ember", "led") => "ember_on",
         ("ember", "footswitch") => "ember_on",
+        ("tide", "RATE") => "tide_rate",
+        ("tide", "DEPTH") => "tide_depth",
+        ("tide", "MIX") => "tide_mix",
+        ("orbit", "RATE") => "orbit_rate",
+        ("orbit", "DEPTH") => "orbit_depth",
+        ("orbit", "FEEDBACK") => "orbit_feedback",
+        ("wake", "RATE") => "wake_rate",
+        ("wake", "DEPTH") => "wake_depth",
+        ("wake", "REGEN") => "wake_regen",
+        ("wake", "MIX") => "wake_mix",
+        ("tide", "led" | "footswitch") => "tide_on",
+        ("orbit", "led" | "footswitch") => "orbit_on",
+        ("wake", "led" | "treadle") => "wake_on",
         ("forge_a", "GAIN") => ["a_forge_c1_gain", "a_forge_c2_gain", "a_forge_c3_gain"][ch],
         ("forge_a", "BASS") => ["a_forge_c1_bass", "a_forge_c2_bass", "a_forge_c3_bass"][ch],
         ("forge_a", "MID") => ["a_forge_c1_mid", "a_forge_c2_mid", "a_forge_c3_mid"][ch],
@@ -159,14 +188,21 @@ pub fn slider_zone(slider: &assets::Slider, cap: Vec2) -> Rect {
 
 /// One object of the manifest, placed on screen.
 pub struct Placed<'a> {
-    scene: &'a Scene<'a>,
+    pub scene: &'a Scene<'a>,
     name: &'static str,
     pub object: &'static Object,
     /// The object's top left corner on screen.
     pub at: Pos2,
+    /// How large it is drawn; 1 is its own size.
+    pub zoom: f32,
 }
 
 impl<'a> Scene<'a> {
+    /// The pedal `id` of the catalogue.
+    pub fn pedal(&self, id: &str) -> Option<&'a Entry> {
+        catalog::entry(self.catalog, id)
+    }
+
     pub fn object(&'a self, name: &'static str) -> Placed<'a> {
         let object = self.assets.object(name);
         Placed {
@@ -174,13 +210,24 @@ impl<'a> Scene<'a> {
             name,
             object,
             at: self.origin + object.origin(),
+            zoom: 1.0,
+        }
+    }
+
+    /// The object `name` with its top left corner at `at` in the window,
+    /// drawn `zoom` times its size.
+    pub fn object_at(&'a self, name: &'static str, at: Pos2, zoom: f32) -> Placed<'a> {
+        Placed {
+            at: self.origin + at.to_vec2(),
+            zoom,
+            ..self.object(name)
         }
     }
 }
 
 impl Placed<'_> {
     fn point(&self, x: f32, y: f32) -> Pos2 {
-        self.at + vec2(x, y)
+        self.at + vec2(x, y) * self.zoom
     }
 
     /// The value of a control's parameter; 0 for a control without one.
@@ -192,7 +239,10 @@ impl Placed<'_> {
     fn hit(&self, name: &str) -> Option<Rect> {
         let hit = self.object.hits.iter().find(|h| h.name == name)?;
         let [x, y, w, h] = hit.rect;
-        Some(Rect::from_min_size(self.point(x, y), vec2(w, h)))
+        Some(Rect::from_min_size(
+            self.point(x, y),
+            vec2(w, h) * self.zoom,
+        ))
     }
 
     fn id(&self, kind: &str, name: &str) -> Id {
@@ -262,12 +312,31 @@ impl Placed<'_> {
 
     /// Shadow, then body.
     pub fn body(&self) {
-        let assets = self.scene.assets;
         if let Some(shadow) = &self.object.shadow {
-            let at = self.point(shadow.dx, shadow.dy);
-            assets.paint(self.scene.painter, &shadow.image, at);
+            self.image(&shadow.image, self.point(shadow.dx, shadow.dy));
         }
-        assets.paint(self.scene.painter, &self.object.image, self.at);
+        self.image(&self.object.image, self.at);
+    }
+
+    /// Image `name`, its top left corner at `at` on screen.
+    fn image(&self, name: &str, at: Pos2) {
+        if let Some(image) = self.scene.assets.image(name) {
+            self.centred(name, at + image.size * self.zoom / 2.0);
+        } else {
+            debug_assert!(false, "image {name:?} not loaded");
+        }
+    }
+
+    /// Image `name` centred on `center` on screen.
+    fn centred(&self, name: &str, center: Pos2) {
+        let Scene {
+            assets, painter, ..
+        } = self.scene;
+        if self.zoom == 1.0 {
+            assets.paint_centred(painter, name, center);
+        } else {
+            assets.paint_centred_with(painter, name, center, self.zoom, Color32::WHITE);
+        }
     }
 
     /// Each lamp lit or dark as `on(name)` says.
@@ -280,9 +349,7 @@ impl Placed<'_> {
             };
             if let Some(image) = image {
                 let center = self.point(lamp.cx, lamp.cy);
-                self.scene
-                    .assets
-                    .paint_centred(self.scene.painter, image, center);
+                self.centred(image, center);
             }
         }
     }
@@ -299,15 +366,30 @@ impl Placed<'_> {
                 param(self.name, &knob.label, channel),
                 self.scene.assets.filmstrip(&knob.filmstrip),
             ) {
-                let rect = knob_zone(knob, strip.cell).translate(self.at.to_vec2());
+                let zone = knob_zone(knob, strip.cell);
+                let rect = Rect::from_min_size(
+                    self.point(zone.left(), zone.top()),
+                    zone.size() * self.zoom,
+                );
                 let id = self.id("knob", &knob.label);
                 Knob { id, param, rect }.show(self.scene.ui, self.scene.bridge);
             }
+        }
+        self.knobs_at_rest(channel);
+    }
+
+    /// Each knob at its parameter's value; none can be turned.
+    pub fn knobs_at_rest(&self, channel: usize) {
+        for knob in &self.object.knobs {
             let center = self.point(knob.cx, knob.cy);
             let v = self.value(&knob.label, channel);
-            self.scene
-                .assets
-                .paint_frame(self.scene.painter, &knob.filmstrip, center, v);
+            self.scene.assets.paint_frame(
+                self.scene.painter,
+                &knob.filmstrip,
+                center,
+                v,
+                self.zoom,
+            );
         }
     }
 
@@ -323,10 +405,7 @@ impl Placed<'_> {
             }
             let up = is_on(self.value(&toggle.name, 1));
             let image = if up { &toggle.up } else { &toggle.down };
-            let center = self.point(toggle.cx, toggle.cy);
-            self.scene
-                .assets
-                .paint_centred(self.scene.painter, image, center);
+            self.centred(image, self.point(toggle.cx, toggle.cy));
         }
     }
 
@@ -408,7 +487,7 @@ mod tests {
     #[test]
     fn every_control_has_a_parameter() {
         let manifest = Manifest::embedded();
-        for &name in OBJECTS {
+        for name in all_objects() {
             let o = &manifest.objects[name];
             let controls = o
                 .knobs
@@ -432,6 +511,9 @@ mod tests {
         for (name, hit) in [
             ("clamp", "treadle"),
             ("ember", "footswitch"),
+            ("tide", "footswitch"),
+            ("orbit", "footswitch"),
+            ("wake", "treadle"),
             ("forge_a", "eq"),
             ("forge_a", "chan_1"),
             ("forge_a", "chan_3"),
@@ -448,7 +530,7 @@ mod tests {
     #[test]
     fn knob_zones_are_apart() {
         let manifest = Manifest::embedded();
-        for &name in OBJECTS {
+        for name in all_objects() {
             let o = &manifest.objects[name];
             let zones: Vec<Rect> = o
                 .knobs
@@ -474,14 +556,10 @@ mod tests {
         }
         assert!(!OBJECTS.contains(&"tuner"));
         assert!(!OBJECTS.contains(&tuner::OBJECT), "drawn only when open");
-        assert!(OBJECTS.contains(&floor::CABLES));
-        assert!(!OBJECTS.contains(&floor::CABLES_BYPASS), "drawn instead");
         assert!(!OBJECTS.contains(&settings::OBJECT), "drawn only when open");
         assert_eq!(
             all_objects().count(),
-            OBJECTS.len() + VIEWS.len() + ALTERNATES.len()
+            OBJECTS.len() + VIEWS.len() + PEDALS_OFF.len()
         );
-        assert_eq!(floor::cables_layer(false), floor::CABLES);
-        assert_eq!(floor::cables_layer(true), floor::CABLES_BYPASS);
     }
 }

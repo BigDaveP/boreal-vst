@@ -4,15 +4,18 @@ Boréal est un simulateur d'ampli et de pédales pour guitare électrique, en
 plugin **VST3** et **CLAP**. On branche sa guitare dans la carte son, on met
 Boréal sur la piste, et ça sonne.
 
-La chaîne, toute en mono (la sortie est stéréo, le même signal des deux
-côtés) :
+La chaîne d'un nouveau projet, toute en mono (la sortie est stéréo, le même
+signal des deux côtés) :
 
 ```text
 entrée → calibration → CLAMP (noise gate) → EMBER (overdrive) → FORGE (ampli 3 canaux + EQ 5 bandes) → baffle 4x12 → CLAMP (suite) → sortie
                      └→ accordeur
 ```
 
-CLAMP agit à deux endroits : avant EMBER et après le baffle.
+CLAMP agit à deux endroits : avant EMBER et après le baffle. TIDE (chorus),
+ORBIT (phaser) et WAKE (flanger) s'ajoutent au pédalier, normalement après le
+baffle ; la sortie est alors en vraie stéréo. C'est le pédalier de départ :
+l'ordre des pédales se change.
 
 Les modèles sont inspirés de styles d'amplis et de pédales, sans affiliation
 avec aucun fabricant.
@@ -23,7 +26,8 @@ Les étapes 1 à 3 du projet sont faites : le squelette, le premier son et
 l'interface de base.
 
 - Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
-  marche), CLAMP, EMBER, FORGE, le baffle 4x12 (une vraie réponse
+  marche), CLAMP, EMBER, TIDE, ORBIT, WAKE, le pédalier qu'on réorganise,
+  FORGE, le baffle 4x12 (une vraie réponse
   impulsionnelle, libre de droits) et la fenêtre qui les montre.
 - Ce qui n'y est pas encore : les autres pédales, le deuxième ampli, le rack
   d'effets et les presets.
@@ -120,7 +124,9 @@ la guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **S
 ## Interface
 
 De haut en bas : la barre du haut, avec l'accordeur en direct ; le pédalier
-(TN-1, CLAMP, EMBER) en grandes pédales ; puis FORGE et son baffle, centrés.
+(TN-1, CLAMP, EMBER au départ) en grandes pédales ; puis FORGE et son baffle,
+centrés. Les pédales rapetissent quand il y en a plus, et se mettent sur deux
+rangées, une avant l'ampli et une après, si elles y sont plus grandes.
 
 | Geste | Effet |
 |---|---|
@@ -128,19 +134,34 @@ De haut en bas : la barre du haut, avec l'accordeur en direct ; le pédalier
 | **Maj** en glissant | réglage dix fois plus fin |
 | Double-clic sur un bouton | valeur par défaut |
 | Molette sur un bouton | 1 % par cran |
-| Clic sur le caoutchouc de CLAMP ou d'EMBER | allume ou éteint la pédale |
+| Clic sur le caoutchouc ou l'interrupteur d'une pédale | allume ou éteint la pédale |
+| Glisser une pédale | la change de place, aussi de l'autre côté de l'ampli (la TN-1 reste première) |
+| **Ajouter une pédale** | ouvre le sélecteur |
 | **I**, **II**, **III** sur FORGE | choisit le canal ; les six grands boutons montrent ses réglages |
 | Interrupteur **EQ** sur FORGE | allume l'égaliseur à curseurs |
 | **T**, le diapason ou l'afficheur de note en haut | ouvre et ferme l'accordeur |
 | Clic n'importe où sur la petite TN-1 | ouvre l'accordeur |
 | Roue dentée en haut | ouvre les réglages |
-| **Échap** | ferme l'accordeur ou les réglages |
+| **Échap** | repose la pédale tenue, vide la recherche, puis ferme l'accordeur, les réglages ou le sélecteur |
 
 Si une touche ne répond pas, cliquez d'abord dans la fenêtre de Boréal :
 c'est l'hôte qui a le clavier.
 
 Les VU-mètres montrent le niveau moyen à l'entrée et à la sortie. 0 VU vaut
 −18 dBFS par défaut.
+
+### Sélecteur de pédales
+
+Toute la chaîne reste visible en haut. En dessous : les catégories, les
+pédales sur leurs tablettes et, à droite, la pédale choisie en gros.
+
+- Une pédale choisie s'entend tout de suite dans la chaîne, sans être
+  enregistrée. **Avec** et **Sans** comparent. **Garder sur le pédalier**
+  l'enregistre ; fermer sans garder la retire.
+- On peut aussi glisser une pédale d'une tablette jusqu'à sa place dans la
+  chaîne, ou de la chaîne vers les tablettes pour la retirer.
+- La recherche prend le nom ou la sorte de pédale. L'étoile ajoute aux
+  favorites, communes à tous les projets.
 
 ### Accordeur TN-1
 

@@ -75,12 +75,18 @@ def test_controls_scale_with_their_object(manifest):
     assert forge.pop('RES') == 'knob_chrome_r10_8'
     assert set(forge.values()) == {'knob_chrome_r15'} and len(forge) == 6
     assert strips_of('topbar') == {'VOLUME': 'knob_chrome_r14'}
-    assert len(strips) == 6
+    assert strips_of('tide') == {'RATE': 'knob_skirt_cream_r17_05', 'DEPTH': 'knob_skirt_cream_r17_05',
+                                 'MIX': 'knob_skirt_cream_r12_95'}
+    assert strips_of('orbit') == {'RATE': 'knob_skirt_cream_r24_55', 'DEPTH': 'knob_skirt_cream_r12_95',
+                                  'FEEDBACK': 'knob_skirt_cream_r12_95'}
+    assert set(strips_of('wake').values()) == {'knob_skirt_black_r11_59'}
+    assert len(strips) == 9
     # an image of the 2x strip fits in deflate's 32 KB window with the one before, which is nearly the same:
-    # above that, the file is six times larger
-    assert all(2 * w * 2 * h * 4 <= 32768 for w, h in (s['cell'] for s in strips.values()))
+    # above that, the file is six times larger; only ORBIT's big knob is worth it
+    large = {name for name, s in strips.items() if 2 * s['cell'][0] * 2 * s['cell'][1] * 4 > 32768}
+    assert large == {'knob_skirt_cream_r24_55'}
     # whole pixels, so that a filmstrip or a lamp is as sharp in every place
-    for name in ('tn1', 'clamp', 'ember', 'forge_a'):
+    for name in ('tn1', 'clamp', 'ember', 'tide', 'orbit', 'wake', 'forge_a'):
         o = objects[name]
         for part in o.get('knobs', []) + o.get('lamps', []) + o.get('toggles', []):
             assert part['cx'] == int(part['cx']) and part['cy'] == int(part['cy']), (name, part)
@@ -95,7 +101,7 @@ def test_controls_scale_with_their_object(manifest):
     pitch = [b['cx'] - a['cx'] for a, b in zip(sliders, sliders[1:])]
     assert all(images['slider_cap']['w'] <= p for p in pitch), 'neighbouring caps stay apart'
     # shadows grow with their pedal: 1.5 times 28 px around it
-    for name in ('tn1', 'clamp', 'ember'):
+    for name in ('tn1', 'clamp', 'ember', 'tide', 'orbit', 'wake'):
         assert rect(manifest, name)[2] + 2 * 42 == images[f'{name}_shadow']['w'], name
 
 

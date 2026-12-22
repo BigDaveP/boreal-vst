@@ -2,7 +2,7 @@
 
 Before the amp: PRESS (compressor), HOWL (wah), WARP (`kit.warp`), DELVE (octaver), ANVIL (metal
 distortion), BURR (fuzz). After it: TIDE (chorus), ORBIT (phaser), WAKE (flanger). Every face is
-440 x 778 units, WARP's 620 x 700. Mockup stage: `export.py` does not export them yet.
+440 x 778 units, WARP's 620 x 700. `export.py` exports those the engine plays: TIDE, ORBIT, WAKE.
 """
 import math
 

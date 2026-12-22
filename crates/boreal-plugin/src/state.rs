@@ -148,7 +148,7 @@ mod tests {
         let first = open(
             &p,
             project(
-                &[("tide_rate", 3.5), ("ember_drive", 7.7)],
+                &[("x_size", 3.5), ("ember_drive", 7.7)],
                 &[("looper", "[1,2]")],
             ),
         );
@@ -156,8 +156,8 @@ mod tests {
         again.fields = first;
         let saved = open(&p, again);
         let kept: Kept = serde_json::from_str(&saved[KEPT]).unwrap();
-        assert_eq!(kept.params.keys().collect::<Vec<_>>(), ["tide_rate"]);
-        assert_eq!(kept.params["tide_rate"], serde_json::json!({ "f32": 3.5 }));
+        assert_eq!(kept.params.keys().collect::<Vec<_>>(), ["x_size"]);
+        assert_eq!(kept.params["x_size"], serde_json::json!({ "f32": 3.5 }));
         assert_eq!(kept.fields["looper"], "[1,2]");
         assert_eq!(kept.fields.len(), 1);
 

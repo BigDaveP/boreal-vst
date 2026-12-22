@@ -1614,34 +1614,23 @@ fn long_press_brightness() {
 }
 
 /// A click on a jack moves the TN-1's cable there (rule R42): BYPASS lets
-/// the sound through while the tuner is open. Saved, and the cables layer
-/// shows the plug in that jack.
+/// the sound through while the tuner is open. Saved, and the cable is
+/// drawn there (`cable_clears_the_controls` in `scene.rs`).
 #[test]
 fn bypass_jack_click() {
     let mut r = rig("jack");
     assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Output);
     assert!(!r.shared.tuner_bypass.load(Ordering::Relaxed));
-    let layers = |r: &Rig| {
-        let t = r.textures();
-        (
-            t.iter().any(|n| n == "floor_cables"),
-            t.iter().any(|n| n == "floor_cables_bypass"),
-        )
-    };
-    assert_eq!(layers(&r), (true, false));
-
     r.click(hit_at("tn1", "jack_bypass"));
     assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Bypass);
     assert_eq!(r.saved().tuner_output, TunerOutput::Bypass);
     assert!(r.shared.tuner_bypass.load(Ordering::Relaxed));
-    assert_eq!(layers(&r), (false, true));
     assert!(!r.open(), "the jack does not open the tuner");
 
     r.click(hit_at("tn1", "jack_output"));
     assert_eq!(r.h.state().settings().tuner_output, TunerOutput::Output);
     assert_eq!(r.saved().tuner_output, TunerOutput::Output);
     assert!(!r.shared.tuner_bypass.load(Ordering::Relaxed));
-    assert_eq!(layers(&r), (true, false));
 
     // Open, the big pedal shows its plug in the chosen jack, and its jacks
     // move it too, without closing it.

@@ -17,7 +17,7 @@ draw only the fixed part (ticks, label, slider track) and record the moving
 part for the manifest. Each moving part is exported once, as a filmstrip or as
 a pair of images.
 
-The pedals of the board (TN-1, CLAMP, EMBER) are kit faces (kit.Face): drawn
+The pedals of the board are kit faces (kit.Face): drawn
 with parts='fixed', they list their knobs, lamps and click zones themselves.
 """
 import json
@@ -26,6 +26,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board_pedals
 import gear
 import gear2
 import kit
@@ -405,9 +406,10 @@ def floor(ex):
     rects = window3.board_rects()
     # The board shows its lamps unlit: the plugin lights them.
     faces = {'tn1': tn1.face(parts='fixed'), 'clamp': gear2.clamp_pedal(parts='fixed'),
-             'ember': gear2.ember_pedal(parts='fixed')}
+             'ember': gear2.ember_pedal(parts='fixed'), 'tide': board_pedals.tide(parts='fixed'),
+             'orbit': board_pedals.orbit(parts='fixed'), 'wake': board_pedals.wake(parts='fixed')}
     radii = {name: num(units * rects[name][2] / kit.W) for name, units in
-             (('tn1', 16), ('clamp', 16), ('ember', 24))}  # the faces' corners
+             (('tn1', 16), ('clamp', 16), ('ember', 24), ('tide', 24), ('orbit', 24), ('wake', 16))}  # the faces' corners
     # the small TN-1's plugs are the cables layer's, and its buttons are too small to press
     without = {'tn1': {'plug_output', 'plug_bypass', *tn1.BUTTONS, *tn1.PITCH}}
     for name, face in faces.items():
@@ -416,18 +418,24 @@ def floor(ex):
     pedal, = (hit for hit in ex.objects['tn1']['hits'] if hit['name'] == 'pedal')
     pedal['rect'] = [0, 0, *rects['tn1'][2:]]
 
-    # The cables: one layer over the scene, as the mockup draws its last cable. Where they pass behind a pedal
-    # (and under its shadow) they are masked by the pedal's silhouette; the plugs stay in front. Two versions
-    # (rule R42): the TN-1's cable in its OUTPUT jack (`floor_cables`) or in its BYPASS jack
-    # (`floor_cables_bypass`); the other cables are the same.
-    x, y, w, h = 0, y0, 1000, 620
-    shapes = ''.join(silhouette(*rects[k], rx, scale=window3.PEDAL_SCALE) for k, rx in radii.items())
-    mask = (f'<mask id="behindPedals" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">'
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff"/>{shapes}</mask>')
-    for name, bypass in (('floor_cables', False), ('floor_cables_bypass', True)):
-        behind, front = window3.cables_step3(bypass)
-        ex.region(name, x, y, w, h, f'{mask}<g mask="url(#behindPedals)">{behind}</g>{front}')
-        ex.objects[name] = {'image': name, 'x': x, 'y': y}
+    # Where each pedal's cables plug in, from its top; the TN-1 has two outputs (rule R42).
+    for name in faces:
+        ex.objects[name]['jacks'] = {'in': jack(name), 'out': jack(name)}
+    ex.objects['tn1']['jacks']['bypass'] = round(tn1.JACK_Y['bypass'] * rects['tn1'][2] / kit.W)
+
+    # The plugs and the bare jack; the plugin places them and draws the cables between them.
+    k = window3.PEDAL_SCALE
+    for name, side in (('plug_l', 'l'), ('plug_r', 'r')):
+        ex.centred(name, 2 * math.ceil(28 * k), 2 * math.ceil(28 * k), gear2.plug(0, 0, side)[0], k)
+    ex.centred('jack_nut', 2 * math.ceil(4 * k), 2 * math.ceil(7 * k), gear2.jack_nut(0, 0), k)
+    ex.centred('plug_front', 2 * math.ceil(14 * window3.AMP_SCALE), 2 * math.ceil(14 * window3.AMP_SCALE),
+               window3.plug_front(0, 0), window3.AMP_SCALE)
+    ex.objects['patch'] = {'image': 'plug_front', 'x': 0, 'y': 0, 'sprites': ['plug_l', 'plug_r', 'jack_nut']}
+
+
+def jack(name):
+    """How far the side jacks are from the top of the pedal `name`, in the window's pixels."""
+    return round(window3.KIT_JACKS[name] * window3.PEDAL_SCALE * 100 / kit.W)
 
 
 # ---------- stage ----------
@@ -474,7 +482,8 @@ def stage(ex):
     glow_h = 2 * math.ceil(gh * k / 2)
     ex.region('forge_glow', x, y, w, glow_h, window3.placed(glow, head_at, k))
     cap.lamps.append({'name': 'tube_glow', 'on': 'forge_glow', 'off': None, 'cx': w // 2, 'cy': glow_h // 2})
-    ex.objects['forge_a'] = cap.manifest('forge_a', x, y)
+    jx, jy = window3.in_window(*jack, head_at, k)
+    ex.objects['forge_a'] = cap.manifest('forge_a', x, y, input=[round(jx - x), round(jy - y)])
 
 
 # ---------- TN-1, open ----------
