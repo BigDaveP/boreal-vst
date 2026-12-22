@@ -23,6 +23,11 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+; A host that is running holds the plugins open. Setup finds it, by files of these types, and offers to
+; close it, instead of failing on "access denied" halfway. It does not start it again: the host would
+; come back without the project that was open.
+CloseApplicationsFilter=*.exe,*.dll,*.vst3,*.clap
+RestartApplications=no
 ShowLanguageDialog=yes
 UsePreviousLanguage=no
 WizardStyle=modern
