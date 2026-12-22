@@ -61,6 +61,11 @@ impl Smoother {
         self.step = 0.0;
     }
 
+    /// Whether the ramp is over: `next()` keeps returning the target.
+    pub fn settled(&self) -> bool {
+        self.remaining == 0
+    }
+
     #[allow(clippy::should_implement_trait)] // name fixed by the shared DSP interface
     pub fn next(&mut self) -> f32 {
         let out = self.current;

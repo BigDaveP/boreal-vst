@@ -24,6 +24,7 @@
 //! FORGE's.
 
 use crate::Mono;
+use crate::amp::balance::Balance;
 use crate::amp::forge::{
     FADE_MS, OVERSAMPLING, PI_HZ, POWER_OS, SMOOTH_MS, XFMR_HZ, fixed_latency,
 };
@@ -188,6 +189,7 @@ pub struct Rampart {
     /// Share of the lead channel, and the samples left in the crossfade.
     mix: Smoother,
     fading: usize,
+    balance: Balance<2>,
     fade_len: usize,
     scratch: Vec<f32>,
     os: Oversampler,
@@ -209,6 +211,7 @@ impl Rampart {
             lead: true,
             mix: Smoother::new(FADE_MS),
             fading: 0,
+            balance: Balance::new(),
             fade_len: 0,
             scratch: Vec::new(),
             os: Oversampler::new(OVERSAMPLING),
@@ -243,6 +246,8 @@ impl Rampart {
         self.tone.set(s.low, s.mid, s.high);
         let post = if s.lead { s.lead_post } else { s.rhythm_post };
         self.power.set(s.presence, s.resonance, post);
+        self.balance
+            .set([s.rhythm_post, s.lead_post], s.lead as usize);
         if s.lead != self.lead {
             if self.fading == 0 {
                 // The channel coming in was at rest.
@@ -251,6 +256,7 @@ impl Rampart {
             self.lead = s.lead;
             self.mix.set_target(s.lead as u8 as f32);
             self.fading = self.fade_len;
+            self.balance.start();
         }
     }
 
@@ -271,6 +277,7 @@ impl Mono for Rampart {
         let rate = sample_rate * OVERSAMPLING as f32;
         self.channels.iter_mut().for_each(|c| c.prepare(rate));
         self.mix.prepare(rate);
+        self.balance.prepare(rate);
         self.fade_len = (FADE_MS * 0.001 * rate).round() as usize;
         self.scratch = vec![0.0; max_block * OVERSAMPLING];
         self.os.prepare(sample_rate, max_block);
@@ -302,6 +309,7 @@ impl Mono for Rampart {
             lead,
             mix,
             fading,
+            balance,
             scratch,
             os,
             tone,
@@ -321,12 +329,14 @@ impl Mono for Rampart {
                 let [rhythm, lead] = channels;
                 rhythm.process(both);
                 lead.process(other);
+                balance.both(0, 1, both, other);
                 for (r, l) in both.iter_mut().zip(other) {
                     *r += (*l - *r) * mix.next();
                 }
             }
             if !alone.is_empty() {
                 channels[*lead as usize].process(alone);
+                balance.alone(*lead as usize, alone);
             }
             for v in hi.iter_mut() {
                 *v = pi1.lowpass(pi0.lowpass(tone.tick(*v) + ANTI_DENORMAL));

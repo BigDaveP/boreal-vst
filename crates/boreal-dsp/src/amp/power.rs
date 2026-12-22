@@ -92,7 +92,7 @@ impl PowerVoice {
 }
 
 /// Audio-taper master: (100^(k/10) - 1) / 99 of the maximum gain.
-fn master_gain(master: f32) -> f32 {
+pub(super) fn master_gain(master: f32) -> f32 {
     let k = master.clamp(0.0, 10.0) / 10.0;
     (100f32.powf(k) - 1.0) / 99.0 * 10f32.powf(MASTER_MAX_DB / 20.0)
 }

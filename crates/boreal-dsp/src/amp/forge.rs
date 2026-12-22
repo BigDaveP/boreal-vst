@@ -58,6 +58,7 @@
 //! oversamplers and those two roll-offs (7 samples at 44.1 and 48 kHz).
 
 use crate::Mono;
+use crate::amp::balance::Balance;
 use crate::amp::power::Biquad64;
 use crate::amp::{PowerAmp, ToneStack, ToneStackValues, TubeStage};
 use crate::oversample::Oversampler;
@@ -132,7 +133,7 @@ impl Default for ForgeSettings {
         Self {
             channel: 3,
             ch: [
-                c(4.0, 5.0, 5.0, 6.0, 5.0, 5.0),
+                c(4.0, 5.0, 5.0, 6.0, 5.0, 8.0),
                 c(6.0, 5.0, 6.0, 6.0, 5.0, 5.0),
                 c(7.0, 6.0, 4.0, 6.0, 6.0, 5.0),
             ],
@@ -407,7 +408,7 @@ impl Fade {
     /// Starts fading towards `want` if needed. If the wanted channel is
     /// the one fading out, the fade reverses; a third channel waits for
     /// the running fade to end.
-    fn update(&mut self, pre: &mut [Preamp; 3]) {
+    fn update(&mut self, pre: &mut [Preamp; 3], balance: &mut Balance<3>) {
         if self.fading() {
             if self.want == self.from {
                 std::mem::swap(&mut self.from, &mut self.to);
@@ -418,16 +419,24 @@ impl Fade {
             self.to = self.want;
             self.done = 0;
             pre[self.to].reset();
+            balance.start();
         }
     }
 
     /// Runs the active preamp over `buf`, or both while fading (`scratch`
     /// holds the second one's copy of the input).
-    fn process(&mut self, pre: &mut [Preamp; 3], buf: &mut [f32], scratch: &mut [f32]) {
+    fn process(
+        &mut self,
+        pre: &mut [Preamp; 3],
+        balance: &mut Balance<3>,
+        buf: &mut [f32],
+        scratch: &mut [f32],
+    ) {
         let mut start = 0;
         while start < buf.len() {
             if !self.fading() {
                 pre[self.to].process(&mut buf[start..]);
+                balance.alone(self.to, &mut buf[start..]);
                 return;
             }
             let n = ((self.len - self.done) as usize).min(buf.len() - start);
@@ -435,6 +444,7 @@ impl Fade {
             other.copy_from_slice(out);
             pre[self.from].process(out);
             pre[self.to].process(other);
+            balance.both(self.from, self.to, out, other);
             let inv = 1.0 / self.len as f32;
             for (k, (a, b)) in out.iter_mut().zip(other.iter()).enumerate() {
                 let pos = (self.done as usize + k) as f32 * inv;
@@ -443,7 +453,7 @@ impl Fade {
             self.done += n as u32;
             start += n;
             if !self.fading() {
-                self.update(pre);
+                self.update(pre, balance);
             }
         }
     }
@@ -557,6 +567,7 @@ impl Geq {
 pub struct Forge {
     pre: [Preamp; 3],
     fade: Fade,
+    balance: Balance<3>,
     /// The second preamp's block during a fade (oversampled `max_block`).
     scratch: Vec<f32>,
     os: Oversampler,
@@ -611,6 +622,7 @@ impl Forge {
                 len: 1,
                 want: 2,
             },
+            balance: Balance::new(),
             scratch: Vec::new(),
             os: Oversampler::new(OVERSAMPLING),
             tone: ToneStack::new(ToneStackValues::AMERICAN),
@@ -636,9 +648,10 @@ impl Forge {
         let c = &s.ch[want];
         self.tone.set(c.bass, c.mid, c.treble);
         self.power.set(c.presence, s.resonance, c.master);
+        self.balance.set(s.ch.map(|c| c.master), want);
         self.geq.set(s.geq_on, &s.geq_db);
         self.fade.want = want;
-        self.fade.update(&mut self.pre);
+        self.fade.update(&mut self.pre, &mut self.balance);
     }
 
     /// Samples whose power-amp feedback solve did not converge, since
@@ -660,6 +673,7 @@ impl Mono for Forge {
         for p in &mut self.pre {
             p.prepare(rate);
         }
+        self.balance.prepare(rate);
         self.fade.len = (FADE_MS * 0.001 * rate).round() as u32;
         self.scratch = vec![0.0; max_block * OVERSAMPLING];
         self.os.prepare(sample_rate, max_block);
@@ -698,6 +712,7 @@ impl Mono for Forge {
         let Self {
             pre,
             fade,
+            balance,
             scratch,
             os,
             tone,
@@ -711,7 +726,7 @@ impl Mono for Forge {
         // Does nothing before `prepare`; splits blocks longer than `max_block`.
         // Each stage runs over the whole oversampled block in turn.
         os.process(buf, |hi| {
-            fade.process(pre, hi, scratch);
+            fade.process(pre, balance, hi, scratch);
             let [pi0, pi1] = pi_lp;
             for v in hi.iter_mut() {
                 let t = geq.tick(tone.tick(*v));

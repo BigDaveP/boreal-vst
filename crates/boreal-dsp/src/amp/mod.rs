@@ -5,6 +5,7 @@
 //! [`PowerAmp`] must be oversampled; [`ToneStack`] is linear (the amps run it
 //! inside their oversampler too).
 
+mod balance;
 pub mod cascade;
 pub mod forge;
 pub mod power;
