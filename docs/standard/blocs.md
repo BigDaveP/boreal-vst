@@ -1,6 +1,6 @@
 # Le son d'une pédale en blocs
 
-Une pédale est un dossier, `pedals/<identifiant>/`, avec `pedal.json` et ses images. Elle ne contient **aucun programme** : seulement des pièces choisies dans une liste, leurs valeurs, et ce que chaque bouton leur fait. Ce document décrit la partie `sound`. Le reste de la fiche (identité, boutons, façade, règles) est dans le standard des pédales.
+Une pédale est un dossier, `pedals/<identifiant>/`, avec `pedal.json`. Elle ne contient **aucun programme** : seulement des pièces choisies dans une liste, leurs valeurs, et ce que chaque bouton leur fait. Ce document décrit la partie `sound`. Le reste de la fiche (identité, boutons, façade, règles) est dans le standard des pédales.
 
 Le moteur est `crates/boreal-blocks`. La liste des blocs, `BLOCKS` dans `format.rs`, sert à la fois aux vérifications, à L'atelier et à ce document : en cas de désaccord, c'est elle qui a raison.
 
