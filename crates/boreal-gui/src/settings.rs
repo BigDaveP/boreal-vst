@@ -2,6 +2,11 @@
 //! `<config dir>/Boreal/settings.toml` (`%APPDATA%\Boreal\settings.toml`
 //! on Windows). They describe the machine and the player, not the sound: a
 //! preset never overwrites them (spec §5.1).
+//!
+//! Every instance of the plugin, in every host, shares the file. A save
+//! writes the settings its player changed over what the file holds by then
+//! ([`UserSettings::save_changes`]); an editor that opens reads the file
+//! again ([`UserSettings::reload_from`]).
 
 use crate::i18n::Lang;
 use crate::tuner_logic::{Meter, TunerMode, TunerOutput};
@@ -9,8 +14,10 @@ use boreal_dsp::calibration::{CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS};
 use boreal_dsp::tuner::A4_RANGE_HZ;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Default reference A, Hz.
 pub const A4_DEFAULT_HZ: f32 = 440.0;
@@ -138,71 +145,122 @@ impl Default for UserSettings {
     }
 }
 
-/// The file's layout. A value of the wrong type rejects the whole file; an
-/// unknown language, scale, tuner mode, tuner display, tuner output or input
-/// channel only resets that entry.
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-struct File {
-    cal_dbfs: f32,
-    a4_hz: f32,
-    vu_ref_dbfs: f32,
-    ui_scale: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    language: Option<String>,
-    tuner_mode: i64,
-    tuner_meter: String,
-    tuner_output: String,
-    input_channel: String,
+/// One setting the player changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Calibration(f32),
+    A4(f32),
+    VuRef(f32),
+    Scale(UiScale),
+    Language(Lang),
+    TunerMode(u8),
+    TunerMeter(Meter),
+    TunerOutput(TunerOutput),
+    InputChannel(InputChannel),
 }
 
-impl Default for File {
-    fn default() -> Self {
-        File::from(&UserSettings::default())
+impl Change {
+    pub fn apply(self, s: &mut UserSettings) {
+        match self {
+            Change::Calibration(v) => s.cal_dbfs = v,
+            Change::A4(v) => s.a4_hz = v,
+            Change::VuRef(v) => s.vu_ref_dbfs = v,
+            Change::Scale(v) => s.ui_scale = v,
+            Change::Language(v) => s.language = Some(v),
+            Change::TunerMode(v) => s.tuner_mode = v,
+            Change::TunerMeter(v) => s.tuner_meter = v,
+            Change::TunerOutput(v) => s.tuner_output = v,
+            Change::InputChannel(v) => s.input_channel = v,
+        }
     }
+}
+
+/// The file's layout. A value of the wrong type rejects the whole file; an
+/// unknown language, scale, tuner mode, tuner display, tuner output or input
+/// channel only counts as an entry that is not there.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    cal_dbfs: Option<f32>,
+    a4_hz: Option<f32>,
+    vu_ref_dbfs: Option<f32>,
+    ui_scale: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
+    tuner_mode: Option<i64>,
+    tuner_meter: Option<String>,
+    tuner_output: Option<String>,
+    input_channel: Option<String>,
 }
 
 impl From<&UserSettings> for File {
     fn from(s: &UserSettings) -> Self {
         File {
-            cal_dbfs: s.cal_dbfs,
-            a4_hz: s.a4_hz,
-            vu_ref_dbfs: s.vu_ref_dbfs,
-            ui_scale: i64::from(s.ui_scale.percent()),
+            cal_dbfs: Some(s.cal_dbfs),
+            a4_hz: Some(s.a4_hz),
+            vu_ref_dbfs: Some(s.vu_ref_dbfs),
+            ui_scale: Some(i64::from(s.ui_scale.percent())),
             language: s.language.map(|l| l.code().to_owned()),
-            tuner_mode: i64::from(s.tuner_mode),
-            tuner_meter: s.tuner_meter.code().to_owned(),
-            tuner_output: s.tuner_output.code().to_owned(),
-            input_channel: s.input_channel.code().to_owned(),
+            tuner_mode: Some(i64::from(s.tuner_mode)),
+            tuner_meter: Some(s.tuner_meter.code().to_owned()),
+            tuner_output: Some(s.tuner_output.code().to_owned()),
+            input_channel: Some(s.input_channel.code().to_owned()),
         }
     }
 }
 
-/// `v` within `range`, or `default` if it is not finite.
-fn bounded(v: f32, (min, max): (f32, f32), default: f32) -> f32 {
-    if v.is_finite() {
-        v.clamp(min, max)
-    } else {
-        default
-    }
+/// `v` within `range`, or `base` if there is none or it is not finite.
+fn bounded(v: Option<f32>, (min, max): (f32, f32), base: f32) -> f32 {
+    v.filter(|v| v.is_finite())
+        .map_or(base, |v| v.clamp(min, max))
 }
 
-impl From<File> for UserSettings {
-    /// Brings every value into range.
-    fn from(f: File) -> Self {
+impl File {
+    /// Its values, brought into range; those of `base` where it has none.
+    fn over(self, base: &UserSettings) -> UserSettings {
         UserSettings {
-            cal_dbfs: bounded(f.cal_dbfs, CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS),
-            a4_hz: bounded(f.a4_hz, A4_RANGE_HZ, A4_DEFAULT_HZ),
-            vu_ref_dbfs: bounded(f.vu_ref_dbfs, VU_REF_RANGE_DBFS, VU_REF_DEFAULT_DBFS),
-            ui_scale: UiScale::from_percent(f.ui_scale).unwrap_or_default(),
-            language: f.language.as_deref().and_then(Lang::from_code),
-            tuner_mode: u8::try_from(f.tuner_mode)
-                .ok()
+            cal_dbfs: bounded(self.cal_dbfs, CAL_RANGE_DBFS, base.cal_dbfs),
+            a4_hz: bounded(self.a4_hz, A4_RANGE_HZ, base.a4_hz),
+            vu_ref_dbfs: bounded(self.vu_ref_dbfs, VU_REF_RANGE_DBFS, base.vu_ref_dbfs),
+            ui_scale: self
+                .ui_scale
+                .and_then(UiScale::from_percent)
+                .unwrap_or(base.ui_scale),
+            language: self
+                .language
+                .as_deref()
+                .and_then(Lang::from_code)
+                .or(base.language),
+            tuner_mode: self
+                .tuner_mode
+                .and_then(|i| u8::try_from(i).ok())
                 .filter(|&i| TunerMode::from_index(i).is_some())
-                .unwrap_or(TunerMode::DEFAULT_INDEX),
-            tuner_meter: Meter::from_code(&f.tuner_meter).unwrap_or_default(),
-            tuner_output: TunerOutput::from_code(&f.tuner_output).unwrap_or_default(),
-            input_channel: InputChannel::from_code(&f.input_channel).unwrap_or_default(),
+                .unwrap_or(base.tuner_mode),
+            tuner_meter: self
+                .tuner_meter
+                .as_deref()
+                .and_then(Meter::from_code)
+                .unwrap_or(base.tuner_meter),
+            tuner_output: self
+                .tuner_output
+                .as_deref()
+                .and_then(TunerOutput::from_code)
+                .unwrap_or(base.tuner_output),
+            input_channel: self
+                .input_channel
+                .as_deref()
+                .and_then(InputChannel::from_code)
+                .unwrap_or(base.input_channel),
+        }
+    }
+
+    /// Reads `path`. `None`: there is no file, or it is not a settings file.
+    /// An error: it could not be read, so what it holds is not known.
+    fn read(path: &Path) -> io::Result<Option<File>> {
+        match retry(READ_TRIES, path, || std::fs::read_to_string(path)) {
+            Ok(text) => Ok(toml::from_str(&text).ok()),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => Ok(None),
+            Err(e) => Err(e),
         }
     }
 }
@@ -211,19 +269,41 @@ impl UserSettings {
     /// Reads `path`. Never panics: a missing or unreadable file gives the
     /// defaults, an out-of-range value is brought into range.
     pub fn load_from(path: &Path) -> UserSettings {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| Self::load_from_str(&text))
-            .unwrap_or_default()
+        Self::default().reload_from(path)
+    }
+
+    /// These settings with what the file at `path` holds by now: another
+    /// instance of the plugin may have written it. What the file does not
+    /// hold, all of it if the file is missing, damaged or unreadable, stays.
+    pub fn reload_from(&self, path: &Path) -> UserSettings {
+        let _one = one_at_a_time();
+        match File::read(path) {
+            Ok(Some(file)) => file.over(self),
+            _ => *self,
+        }
     }
 
     /// Parses the text of a settings file; `None` if it is not valid.
     pub fn load_from_str(text: &str) -> Option<UserSettings> {
-        toml::from_str::<File>(text).ok().map(UserSettings::from)
+        let file = toml::from_str::<File>(text).ok()?;
+        Some(file.over(&Self::default()))
     }
 
-    /// Writes the settings to `path` atomically: the text goes to
-    /// `<path>.tmp`, is flushed to disk, then replaces `path` in one rename,
+    /// Writes `changes`, and them only, over what the file holds by now.
+    /// These settings, which have the changes, are what is written when
+    /// there is no file or it is damaged, and stand for what it lacks. A
+    /// file that is there and cannot be read is left alone: an error.
+    pub fn save_changes(&self, changes: &[Change], path: &Path) -> io::Result<()> {
+        let _one = one_at_a_time();
+        let mut settings = File::read(path)?.map_or(*self, |file| file.over(self));
+        for change in changes {
+            change.apply(&mut settings);
+        }
+        settings.save_to(path)
+    }
+
+    /// Writes all the settings to `path` atomically: the text goes to a
+    /// temporary file beside it, is flushed to disk, then replaces `path` in one rename,
     /// so a reader sees the old file or the new one, never half of one. The
     /// folder must exist. On failure the temporary file is removed.
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
@@ -250,27 +330,50 @@ impl UserSettings {
     }
 }
 
-/// `settings.toml` → `settings.toml.tmp`, in the same folder (a rename
-/// only replaces atomically within one file system).
+/// Reading the file, changing it and writing it back is one step for the
+/// instances of this process.
+static SAVING: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    SAVING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `settings.toml` → `settings.toml.<id>.tmp`, in the same folder (a rename
+/// only replaces atomically within one file system). Another process, or the
+/// plugin's other format in this one, which has a [`SAVING`] of its own,
+/// writes to another name.
 fn temp_path(path: &Path) -> PathBuf {
     let mut name: OsString = path.as_os_str().to_owned();
-    name.push(".tmp");
+    let module = &raw const SAVING as usize;
+    name.push(format!(".{:x}-{module:x}.tmp", std::process::id()));
     PathBuf::from(name)
 }
 
-/// How many times a refused replace is tried, and the pause between tries (about 200 ms at most).
+/// How many times a refused replace is tried, and the pause between tries
+/// (about 200 ms at most).
 const REPLACE_TRIES: u32 = 100;
-const REPLACE_PAUSE: std::time::Duration = std::time::Duration::from_millis(2);
+const REPLACE_PAUSE: Duration = Duration::from_millis(2);
+/// The same for a refused read (about 20 ms at most).
+const READ_TRIES: u32 = 10;
 
-/// `rename`, tried again a few times when it is refused with `PermissionDenied`:
-/// on Windows a reader (an antivirus scan, the search indexer, our own reader)
-/// holding the destination open makes the replace fail for a moment.
+/// `rename`, tried again a few times when it is refused: on Windows a reader
+/// (an antivirus scan, the search indexer, our own reader) holding the
+/// destination open makes the replace fail for a moment.
 fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
-    let mut tries = 1;
+    retry(REPLACE_TRIES, to, || std::fs::rename(from, to))
+}
+
+/// Runs `op`, on the file `path`, up to `tries` times, as long as it is
+/// refused for what may be a moment. A file that is read-only, or a folder
+/// in its place, stays refused: no waiting then, the interface's thread is
+/// the one that waits. (A folder that cannot be written in refuses the
+/// temporary file, which is not tried again.)
+fn retry<T>(tries: u32, path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut tried = 1;
     loop {
-        match std::fs::rename(from, to) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < REPLACE_TRIES => {
-                tries += 1;
+        match op() {
+            Err(e) if in_use(&e) && tried < tries && !refused_for_good(path) => {
+                tried += 1;
                 std::thread::sleep(REPLACE_PAUSE);
             }
             other => return other,
@@ -278,8 +381,56 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Another program may have the file open.
+fn in_use(e: &io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    e.kind() == ErrorKind::PermissionDenied
+        || cfg!(windows) && e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+}
+
+fn refused_for_good(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_dir() || m.permissions().readonly())
+}
+
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = std::fs::File::create(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many times an operation always refused on `path` is tried.
+    fn tries(path: &Path) -> u32 {
+        let mut n = 0;
+        let refused = retry::<()>(5, path, || {
+            n += 1;
+            Err(ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        n
+    }
+
+    /// A refusal that will not go away (a read-only file, a folder where the
+    /// file goes) is final; one that may only last a moment is not.
+    #[test]
+    fn only_a_passing_refusal_is_tried_again() {
+        let dir = std::env::temp_dir().join(format!("boreal-gui-retry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        assert_eq!(tries(&path), 5, "no file");
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(tries(&path), 5, "a file in use");
+
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        assert_eq!(tries(&path), 1, "a read-only file");
+        std::fs::set_permissions(&path, writable).unwrap();
+        assert_eq!(tries(&dir), 1, "a folder");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

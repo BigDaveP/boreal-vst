@@ -19,8 +19,9 @@ pub use params::BorealParams;
 
 pub struct Boreal {
     params: Arc<BorealParams>,
-    /// Global settings, read once off the audio thread; never part of the
-    /// preset state. The editor starts from them.
+    /// Global settings as they were when the plugin was created, read off
+    /// the audio thread; never part of the preset state. The editor starts
+    /// from them, and reads the file again each time it opens.
     user: UserSettings,
     /// Live state shared with the interface: calibration level, guitar
     /// input, tuner switch (rule R30), levels and pitch.
@@ -163,7 +164,12 @@ impl Plugin for Boreal {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        boreal_gui::create_editor(self.params.clone(), self.shared.clone(), self.user)
+        boreal_gui::create_editor(
+            self.params.clone(),
+            self.shared.clone(),
+            self.user,
+            UserSettings::default_path(),
+        )
     }
 
     fn activate(

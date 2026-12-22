@@ -7,7 +7,7 @@ use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::motion::{drive_vu, reduce_motion};
-use crate::settings::{UiScale, UserSettings, step_vu_ref};
+use crate::settings::{Change, UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
@@ -19,6 +19,7 @@ use nice_plug_core::params::Params;
 use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 use std::borrow::Cow;
+use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
@@ -116,6 +117,9 @@ pub struct BorealUi {
     bridge: Tracked,
     shared: Arc<Shared>,
     settings: UserSettings,
+    /// The player's changes that no save has written yet: those since the
+    /// first error.
+    unsaved: Vec<Change>,
     /// Where the settings panel saves; `None` if the system has no
     /// configuration folder.
     settings_path: Option<PathBuf>,
@@ -150,15 +154,13 @@ const REDUCE_MOTION_EVERY: Duration = Duration::from_secs(1);
 
 impl BorealUi {
     /// Saves its settings to [`UserSettings::default_path`]. Tells the
-    /// audio thread which TN-1 output and guitar input the settings chose.
+    /// audio thread what the settings say.
     pub fn new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings) -> Self {
-        let bypass = settings.tuner_output == TunerOutput::Bypass;
-        shared.tuner_bypass.store(bypass, Ordering::Relaxed);
-        shared.set_input_channel(settings.input_channel);
-        Self {
+        let boreal = Self {
             bridge: Tracked::new(bridge),
             shared,
             settings,
+            unsaved: Vec::new(),
             settings_path: UserSettings::default_path(),
             assets: None,
             vu_in: resting_vu(),
@@ -173,7 +175,19 @@ impl BorealUi {
             save_error: None,
             pending_scale: None,
             size_checked: false,
-        }
+        };
+        boreal.tell_audio();
+        boreal
+    }
+
+    /// Gives the audio thread what it needs of the settings: the
+    /// calibration, the guitar's input and the TN-1's output.
+    fn tell_audio(&self) {
+        let s = &self.settings;
+        let bypass = s.tuner_output == TunerOutput::Bypass;
+        self.shared.cal_dbfs.store(s.cal_dbfs);
+        self.shared.tuner_bypass.store(bypass, Ordering::Relaxed);
+        self.shared.set_input_channel(s.input_channel);
     }
 
     /// The reduced-motion setting, asked of the system once a second.
@@ -254,21 +268,51 @@ impl BorealUi {
         self.pending_scale
     }
 
-    /// Writes the settings to their file, from the interface thread; every
-    /// save goes through here. A failed save leaves the change in force for
-    /// this session and is kept, to be shown under `row` in the panel; a
-    /// save that succeeds writes every change, so it clears it.
-    fn save_settings(&mut self, row: Option<Row>) {
+    /// The player changed a setting: in force at once, then saved. A save
+    /// that fails leaves it in force for this session, and is kept, to be
+    /// shown under `row` in the panel.
+    fn change(&mut self, change: Change, row: Option<Row>) {
+        change.apply(&mut self.settings);
+        self.unsaved
+            .retain(|c| discriminant(c) != discriminant(&change));
+        self.unsaved.push(change);
+        self.save_changes(row);
+    }
+
+    /// Writes the player's changes to the settings file, from the interface
+    /// thread; every save goes through here. One that succeeds writes them
+    /// all, so it clears the error.
+    fn save_changes(&mut self, row: Option<Row>) {
         let Some(path) = &self.settings_path else {
             return;
         };
         // The folder does not exist before the first save.
         let dir = path.parent().unwrap_or(Path::new(""));
-        let result = std::fs::create_dir_all(dir).and_then(|()| self.settings.save_to(path));
+        let result = std::fs::create_dir_all(dir)
+            .and_then(|()| self.settings.save_changes(&self.unsaved, path));
+        if result.is_ok() {
+            self.unsaved.clear();
+        }
         self.save_error = result.err().map(|e| SaveError {
             row,
             message: e.to_string(),
         });
+    }
+
+    /// Takes in what the settings file holds by now: another instance of
+    /// the plugin may have written it. The window keeps its size, and the
+    /// changes that could not be saved stay in force.
+    fn reload_settings(&mut self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        let ui_scale = self.settings.ui_scale;
+        self.settings = self.settings.reload_from(path);
+        self.settings.ui_scale = ui_scale;
+        for change in &self.unsaved {
+            change.apply(&mut self.settings);
+        }
+        self.tell_audio();
     }
 
     /// `T` opens or closes the tuner, unless a text field has the focus;
@@ -300,7 +344,7 @@ impl BorealUi {
     /// once, then is saved.
     fn settings_action(&mut self, action: Action) {
         let s = self.settings;
-        let row = match action {
+        let (change, row) = match action {
             Action::Close => {
                 self.panel_open = false;
                 return;
@@ -314,13 +358,11 @@ impl BorealUi {
                 return;
             }
             Action::Apply(cal) => {
-                self.settings.cal_dbfs = cal;
                 self.shared.cal_dbfs.store(cal);
                 self.end_measure();
-                Row::Calibration
+                (Change::Calibration(cal), Row::Calibration)
             }
             Action::Input(channel) => {
-                self.settings.input_channel = channel;
                 self.shared.set_input_channel(channel);
                 // What was measured on another input does not hold.
                 if channel != s.input_channel {
@@ -330,31 +372,27 @@ impl BorealUi {
                         Wizard::Idle => {}
                     }
                 }
-                Row::GuitarInput
+                (Change::InputChannel(channel), Row::GuitarInput)
             }
-            Action::StepA4 { up } => {
-                self.settings.a4_hz = step_a4(s.a4_hz, up);
-                Row::ReferenceA
-            }
-            Action::StepVuRef { up } => {
-                self.settings.vu_ref_dbfs = step_vu_ref(s.vu_ref_dbfs, up);
-                Row::VuReference
-            }
+            Action::StepA4 { up } => (Change::A4(step_a4(s.a4_hz, up)), Row::ReferenceA),
+            Action::StepVuRef { up } => (
+                Change::VuRef(step_vu_ref(s.vu_ref_dbfs, up)),
+                Row::VuReference,
+            ),
             Action::Scale(scale) => {
-                self.settings.ui_scale = scale;
                 if scale != s.ui_scale {
                     self.request_scale(scale);
                 }
-                Row::WindowSize
+                (Change::Scale(scale), Row::WindowSize)
             }
-            Action::Language(lang) => {
-                self.settings.language = Some(lang);
-                Row::Language
-            }
+            Action::Language(lang) => (Change::Language(lang), Row::Language),
         };
-        // A step at its bound, or a choice already made, writes nothing.
-        if self.settings != s || action == Action::Apply(s.cal_dbfs) {
-            self.save_settings(Some(row));
+        // A step at its bound, or a choice already made, writes nothing. A
+        // calibration does: another instance may have saved another one.
+        let mut changed = s;
+        change.apply(&mut changed);
+        if changed != s || matches!(change, Change::Calibration(_)) {
+            self.change(change, Some(row));
         }
     }
 
@@ -389,8 +427,7 @@ impl BorealUi {
         let bypass = output == TunerOutput::Bypass;
         self.shared.tuner_bypass.store(bypass, Ordering::Relaxed);
         if output != self.settings.tuner_output {
-            self.settings.tuner_output = output;
-            self.save_settings(None);
+            self.change(Change::TunerOutput(output), None);
         }
     }
 
@@ -398,8 +435,8 @@ impl BorealUi {
     /// switches the display on release (saved); a long one the brightness.
     fn meter_button(&mut self, press: Press, now: f64) {
         if self.tuner.meter_button(press, now) {
-            self.settings.tuner_meter = self.settings.tuner_meter.toggled();
-            self.save_settings(None);
+            let meter = self.settings.tuner_meter.toggled();
+            self.change(Change::TunerMeter(meter), None);
         }
     }
 
@@ -408,18 +445,17 @@ impl BorealUi {
         match click {
             Click::Close => self.shared.tuner_open.store(false, Ordering::Relaxed),
             Click::Mode => {
-                self.settings.tuner_mode = next_mode(self.settings.tuner_mode);
                 self.tuner.show_mode(now);
-                self.save_settings(None);
+                let mode = next_mode(self.settings.tuner_mode);
+                self.change(Change::TunerMode(mode), None);
             }
             Click::Jack(output) => self.set_tuner_output(output),
             Click::PitchDown | Click::PitchUp => {
                 let a4 = step_a4(self.settings.a4_hz, click == Click::PitchUp);
                 self.tuner.show_pitch(now);
                 if a4 != self.settings.a4_hz {
-                    self.settings.a4_hz = a4;
                     // The same value as the panel's reference A (rule R40).
-                    self.save_settings(Some(Row::ReferenceA));
+                    self.change(Change::A4(a4), Some(Row::ReferenceA));
                 }
             }
         }
@@ -488,6 +524,14 @@ impl BorealUi {
         self.release_textures();
         self.tuner.reset();
         self.tuner_was_open = false;
+    }
+
+    /// A window opens: nothing of the last one comes back, whatever
+    /// happened to it (a measure may have started as it closed), and the
+    /// settings are read again.
+    pub fn editor_opened(&mut self) {
+        self.editor_closed();
+        self.reload_settings();
     }
 
     /// Loads the scene's textures into `ctx`, at the scale of its display
@@ -704,6 +748,7 @@ pub struct BorealApp {
     params: Arc<dyn Params>,
     shared: Arc<Shared>,
     settings: UserSettings,
+    settings_path: Option<PathBuf>,
     pub(crate) interface: Interface,
     /// The display's scale (native pixels per point) of the last frame;
     /// NaN before the first. The editor reads it for its size.
@@ -711,12 +756,19 @@ pub struct BorealApp {
 }
 
 impl BorealApp {
-    pub fn new(params: Arc<dyn Params>, shared: Arc<Shared>, settings: UserSettings) -> Self {
+    /// `settings_path`: see [`BorealUi`]'s.
+    pub fn new(
+        params: Arc<dyn Params>,
+        shared: Arc<Shared>,
+        settings: UserSettings,
+        settings_path: Option<PathBuf>,
+    ) -> Self {
         Self {
             params,
             interface: Interface::new(shared.clone()),
             shared,
             settings,
+            settings_path,
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
         }
     }
@@ -733,14 +785,16 @@ impl NiceEguiApp for BorealApp {
         let mut slot = self.interface.lock();
         let ui = match &mut *slot {
             Some(ui) => {
-                // Nothing of the last window comes back, whatever happened
-                // to it (a measure may have started as it closed).
-                ui.editor_closed();
                 ui.set_bridge(bridge);
                 ui
             }
-            None => slot.insert(BorealUi::new(bridge, self.shared.clone(), self.settings)),
+            None => {
+                let mut ui = BorealUi::new(bridge, self.shared.clone(), self.settings);
+                ui.settings_path = self.settings_path.clone();
+                slot.insert(ui)
+            }
         };
+        ui.editor_opened();
         self.interface
             .0
             .closed_in_frame

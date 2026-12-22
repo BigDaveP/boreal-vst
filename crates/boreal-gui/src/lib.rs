@@ -33,6 +33,7 @@ use nice_plug_egui::{
     EguiEditor, EguiEditorHandle, EguiEditorState, EguiNiceSettings, RepaintNotifier, baseview,
 };
 use std::error::Error;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Window size at 100 %, logical pixels (spec §6.4).
@@ -222,17 +223,19 @@ fn window_size(zoom: f32, display: f32) -> NativeSize<u32> {
 }
 
 /// The plugin's editor: a 1200 × 870 window zoomed by the settings' window
-/// scale.
+/// scale. `settings` is what the plugin started from; the editor keeps them
+/// in the file `settings_path`, and reads it again each time it opens.
 pub fn create_editor(
     params: Arc<dyn Params>,
     shared: Arc<Shared>,
     settings: UserSettings,
+    settings_path: Option<PathBuf>,
 ) -> Option<BorealEditor> {
     let state = EguiEditorState::from_size(
         LogicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1),
         settings.ui_scale.factor(),
     );
-    let app = BorealApp::new(params, shared, settings);
+    let app = BorealApp::new(params, shared, settings, settings_path);
     let display_scale = app.display_scale.clone();
     let interface = app.interface.clone();
     let inner = nice_plug_egui::create_egui_editor(

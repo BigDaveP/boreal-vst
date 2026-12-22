@@ -11,6 +11,7 @@ use boreal_gui::bridge::FakeBridge;
 use boreal_gui::i18n::{self, Lang, Text, tr};
 use boreal_gui::settings::{InputChannel, UiScale, UserSettings};
 use boreal_gui::shared::{CAL_DONE, CAL_IDLE, CAL_MEASURING};
+use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use boreal_gui::views::settings::{EMBER_500, SEGMENTS, Zone, lit_segments, segment_zone};
 use boreal_gui::{BorealUi, Shared, create_editor};
 use egui::accesskit::{Role, Toggled};
@@ -535,7 +536,7 @@ fn settings_write_error_is_shown() {
     assert_eq!(r.h.state().settings().cal_dbfs, -9.5);
     assert_eq!(r.cal_state(), CAL_IDLE);
     // The error, under the calibration row.
-    let prefix = "Impossible d'enregistrer : ";
+    let prefix = "Impossible d'enregistrer\u{a0}: ";
     assert!(tr(Text::CouldNotSave, Lang::Fr).starts_with("Impossible d'enregistrer"));
     let error = r.h.get_by_label_contains(prefix).rect();
     assert!(
@@ -578,7 +579,7 @@ fn tuner_save_error_shows_in_the_panel() {
     r.open_panel();
     assert!(r.has("441 Hz"));
     let error =
-        r.h.get_by_label_contains("Impossible d'enregistrer : ")
+        r.h.get_by_label_contains("Impossible d'enregistrer\u{a0}: ")
             .rect();
     assert!(
         error.top() >= r.rect_of("La de référence").bottom(),
@@ -588,6 +589,205 @@ fn tuner_save_error_shows_in_the_panel() {
         error.bottom() <= r.rect_of("0 VU correspond à").top(),
         "{error:?}"
     );
+}
+
+// ------------------------------------------- two instances, one file
+
+/// Another instance of the plugin on `r`'s settings file, with a window of
+/// its own. Its folder goes with `r`.
+fn other_instance(r: &Rig, settings: UserSettings) -> Rig {
+    rig_at(r.dir.join("none"), r.path.clone(), settings)
+}
+
+/// Two instances share the settings file. Each save changes the one
+/// setting its player changed: what the other wrote since stays.
+#[test]
+fn a_save_keeps_what_another_instance_wrote() {
+    let mut one = rig("two-save", fr());
+    let mut two = other_instance(&one, fr());
+    one.open_panel();
+    one.button("Mesurer 5 s");
+    one.audio(CAL_DONE, 1.0, -20.0);
+    one.button("Appliquer");
+    assert_eq!(one.saved().cal_dbfs, -20.0);
+
+    // Every way to change a setting in the other one.
+    two.open_panel();
+    two.button_or_option("Droite");
+    two.button("La de référence +");
+    two.button("0 VU correspond à +");
+    two.button_or_option("125\u{a0}%");
+    two.button_or_option("English");
+    two.h.key_press(Key::T);
+    two.frames(2);
+    two.click(tn1_big("mode"));
+    two.click(tn1_big("stream_cent"));
+    two.click(tn1_big("jack_bypass"));
+    let saved = one.saved();
+    assert_eq!(saved.cal_dbfs, -20.0, "{saved:?}");
+    let want = UserSettings {
+        cal_dbfs: -20.0,
+        ..two.settings()
+    };
+    assert_eq!(saved, want);
+    assert_ne!(want, two.settings(), "the other one keeps its own value");
+
+    // And the first one, which knows nothing of those, keeps them.
+    one.button("La de référence \u{2212}");
+    assert_eq!(
+        one.saved(),
+        UserSettings {
+            a4_hz: 439.0,
+            ..want
+        }
+    );
+
+    // A calibration measured again at the value this one already has is a
+    // choice too.
+    two.h.key_press(Key::Escape);
+    two.frames(2);
+    two.open_panel();
+    two.button("Measure 5 s");
+    two.audio(CAL_DONE, 1.0, -12.0);
+    two.button("Apply");
+    assert_eq!(one.saved().cal_dbfs, -12.0);
+}
+
+impl Rig {
+    /// The host closes the window and opens it again.
+    fn reopen(&mut self) {
+        self.h.state_mut().editor_closed();
+        let old = std::mem::replace(&mut self.h, window(spare(), 1.0));
+        let mut boreal = old.into_state();
+        boreal.editor_opened();
+        self.h = window(boreal, 1.0);
+    }
+}
+
+/// An editor that opens shows, and gives the audio thread, what the other
+/// instance saved since; but its window keeps the size it opened with.
+#[test]
+fn an_editor_that_opens_reads_the_file_again() {
+    let mut one = rig("two-open", fr());
+    let two = other_instance(&one, fr());
+    let new = UserSettings {
+        cal_dbfs: -20.0,
+        a4_hz: 443.0,
+        vu_ref_dbfs: -14.0,
+        ui_scale: UiScale::P125,
+        language: Some(Lang::En),
+        tuner_mode: 4,
+        tuner_meter: Meter::Stream,
+        tuner_output: TunerOutput::Bypass,
+        input_channel: InputChannel::Sum,
+    };
+    new.save_to(&two.path).unwrap();
+    // A measure on the old input was under way when the window closed.
+    one.open_panel();
+    one.button("Mesurer 5 s");
+    one.audio(CAL_MEASURING, 0.5, f32::NAN);
+
+    one.reopen();
+    assert_eq!(
+        one.settings(),
+        UserSettings {
+            ui_scale: UiScale::P100,
+            ..new
+        }
+    );
+    assert_eq!(one.shared.cal_dbfs.load(), -20.0);
+    assert_eq!(one.shared.input_channel(), InputChannel::Sum);
+    assert!(one.shared.tuner_bypass.load(Ordering::Relaxed));
+    assert_eq!(one.cal_state(), CAL_IDLE);
+    assert!(!one.shared.cal_request.load(Ordering::Relaxed));
+    one.open_panel();
+    assert!(one.has("Measure 5 s") && one.has("443 Hz"));
+    assert!(one.has(&i18n::dbfs(-20.0, 1, Lang::En)));
+    assert_eq!(UserSettings::load_from(&two.path), new, "nothing written");
+}
+
+/// A file that is damaged, cut short, gone or unreadable when the editor
+/// opens or saves leaves the values in force as they are, and a save of one
+/// setting then writes them all.
+#[test]
+fn a_damaged_file_resets_nothing() {
+    let good = UserSettings {
+        cal_dbfs: -20.0,
+        a4_hz: 443.0,
+        vu_ref_dbfs: -14.0,
+        ui_scale: UiScale::P100,
+        language: Some(Lang::Fr),
+        tuner_mode: 4,
+        tuner_meter: Meter::Stream,
+        tuner_output: TunerOutput::Bypass,
+        input_channel: InputChannel::Right,
+    };
+    let want = UserSettings {
+        a4_hz: 444.0,
+        ..good
+    };
+    let damages: [(&str, Option<&[u8]>); 6] = [
+        ("not TOML", Some(b"{{{")),
+        ("a wrong type", Some(b"cal_dbfs = \"loud\"\n")),
+        ("not text", Some(b"cal_dbfs = -20\n\xff\xfe")),
+        ("empty", Some(b"")),
+        ("cut short", Some(b"cal_dbfs = -20.0\n")),
+        ("gone", None),
+    ];
+    for (what, bytes) in damages {
+        let mut r = rig("damaged", good);
+        good.save_to(&r.path).unwrap();
+        match bytes {
+            Some(bytes) => std::fs::write(&r.path, bytes).unwrap(),
+            None => std::fs::remove_file(&r.path).unwrap(),
+        }
+        r.reopen();
+        assert_eq!(r.settings(), good, "{what}");
+        assert_eq!(r.shared.cal_dbfs.load(), -20.0, "{what}");
+        r.open_panel();
+        r.button("La de référence +");
+        assert_eq!(r.saved(), want, "{what}");
+        assert!(r.h.query_by_label_contains("Impossible").is_none());
+    }
+
+    // Unreadable: nothing is known of what it holds, so nothing replaces it.
+    let mut r = rig("damaged", good);
+    std::fs::create_dir(&r.path).unwrap();
+    r.reopen();
+    assert_eq!(r.settings(), good);
+    r.open_panel();
+    r.button("La de référence +");
+    assert_eq!(r.settings(), want, "in force for the session");
+    assert!(r.h.query_by_label_contains("Impossible").is_some());
+    assert!(r.path.is_dir());
+}
+
+/// A change that could not be saved stays in force for the session, also
+/// when the window opens again, and goes with the next save that works.
+#[test]
+fn an_unsaved_change_outlives_the_window() {
+    let mut r = rig("unsaved", fr());
+    std::fs::create_dir(&r.path).unwrap();
+    r.open_panel();
+    r.button("La de référence +");
+    assert!(r.h.query_by_label_contains("Impossible").is_some());
+
+    // Meanwhile the file can be written again, and another instance does.
+    std::fs::remove_dir(&r.path).unwrap();
+    let other = UserSettings {
+        cal_dbfs: -20.0,
+        a4_hz: 435.0,
+        ..fr()
+    };
+    other.save_to(&r.path).unwrap();
+    r.reopen();
+    assert_eq!(r.settings().a4_hz, 441.0);
+    assert_eq!(r.settings().cal_dbfs, -20.0);
+    r.open_panel();
+    r.button("0 VU correspond à +");
+    let saved = r.saved();
+    assert_eq!((saved.a4_hz, saved.vu_ref_dbfs), (441.0, -17.0));
+    assert_eq!(saved.cal_dbfs, -20.0);
 }
 
 // ---------------------------------------------------------- A4 and 0 VU
@@ -977,8 +1177,8 @@ fn editor_size_follows_the_scale() {
             ui_scale: scale,
             ..UserSettings::default()
         };
-        let editor =
-            create_editor(Arc::new(NoParams), Arc::new(Shared::default()), settings).unwrap();
+        let shared = Arc::new(Shared::default());
+        let editor = create_editor(Arc::new(NoParams), shared, settings, None).unwrap();
         assert_eq!(editor.size(), NativeSize::new(want.0, want.1), "{scale:?}");
     }
 }

@@ -246,7 +246,7 @@ pub fn tr(t: Text, lang: Lang) -> &'static str {
         (Text::Cancel, En) => "Cancel",
         (Text::NoClearSignal, Fr) => "Aucun signal clair",
         (Text::NoClearSignal, En) => "No clear signal",
-        (Text::CouldNotSave, Fr) => "Impossible d'enregistrer :",
+        (Text::CouldNotSave, Fr) => "Impossible d'enregistrer\u{a0}:",
         (Text::CouldNotSave, En) => "Could not save:",
     }
 }
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(percent(150, Lang::En), "150%");
         assert_eq!(
             could_not_save("denied", Lang::Fr),
-            "Impossible d'enregistrer : denied"
+            "Impossible d'enregistrer\u{a0}: denied"
         );
         assert_eq!(could_not_save("denied", Lang::En), "Could not save: denied");
     }

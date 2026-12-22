@@ -1070,7 +1070,12 @@ fn tuner_opens_and_mutes() {
     // The window closes while the tuner is open: the output is not left
     // muted.
     let shared = Arc::new(Shared::default());
-    let mut app = BorealApp::new(Arc::new(NoParams), shared.clone(), UserSettings::default());
+    let mut app = BorealApp::new(
+        Arc::new(NoParams),
+        shared.clone(),
+        UserSettings::default(),
+        None,
+    );
     shared.tuner_open.store(true, Ordering::Relaxed);
     app.editor_closed();
     assert!(!shared.tuner_open.load(Ordering::Relaxed));

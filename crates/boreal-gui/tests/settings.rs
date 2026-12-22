@@ -1,7 +1,7 @@
 //! Global user settings: defaults, bounds, atomic saving, language choice.
 
 use boreal_gui::i18n::{Lang, Text, resolve_lang, tr};
-use boreal_gui::settings::{InputChannel, UiScale, UserSettings};
+use boreal_gui::settings::{Change, InputChannel, UiScale, UserSettings};
 use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -267,6 +267,58 @@ fn settings_save_is_atomic() {
 
     // The last write is complete, and no temporary file is left.
     assert_eq!(UserSettings::load_from(&path), a);
+    assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two instances that save at the same time, each its own setting: neither
+/// loses the other's, and no temporary file is left.
+#[test]
+fn simultaneous_saves_lose_nothing() {
+    let dir = temp_dir("simultaneous");
+    let path = dir.join("settings.toml");
+    let saver = |change: fn(u8) -> Change| {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            let mut mine = UserSettings::default();
+            for i in 1..=40 {
+                change(i).apply(&mut mine);
+                mine.save_changes(&[change(i)], &path).unwrap();
+            }
+        })
+    };
+    let one = saver(|i| Change::Calibration(-f32::from(i)));
+    let two = saver(|i| Change::TunerMode(i % 10));
+    one.join().unwrap();
+    two.join().unwrap();
+    let saved = UserSettings::load_from(&path);
+    assert_eq!((saved.cal_dbfs, saved.tuner_mode), (-40.0, 0));
+    assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A read-only file: where the system refuses to replace it (Windows), the
+/// save fails at once, which the interface's thread waits for.
+#[test]
+fn a_read_only_file_fails_at_once() {
+    let dir = temp_dir("read-only");
+    let path = dir.join("settings.toml");
+    UserSettings::default().save_to(&path).unwrap();
+    let writable = std::fs::metadata(&path).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&path, read_only).unwrap();
+
+    let start = std::time::Instant::now();
+    let saved = UserSettings::default().save_changes(&[Change::A4(441.0)], &path);
+    let took = start.elapsed();
+    if saved.is_err() {
+        // The retries alone would take 200 ms.
+        assert!(took.as_millis() < 150, "{took:?}");
+        assert_eq!(UserSettings::load_from(&path), UserSettings::default());
+        std::fs::set_permissions(&path, writable).unwrap();
+    }
+    assert_eq!(saved.is_err(), cfg!(windows));
     assert!(temp_files(&dir).is_empty(), "{:?}", temp_files(&dir));
     let _ = std::fs::remove_dir_all(&dir);
 }

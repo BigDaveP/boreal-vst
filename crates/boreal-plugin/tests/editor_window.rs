@@ -21,6 +21,7 @@ use nice_plug_core::editor::{
     Editor, EditorHandle, HostCallbacks, HostMainThreadCaller, HostMethods, SpawnedEditor,
 };
 use std::error::Error;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -89,11 +90,17 @@ struct Rig {
 }
 
 impl Rig {
+    /// Without a settings file.
     fn new() -> Self {
+        Self::on(None)
+    }
+
+    fn on(settings: Option<PathBuf>) -> Self {
         let shared = Arc::new(Shared::default());
         let params = Arc::new(BorealParams::default());
         Self {
-            editor: create_editor(params, shared.clone(), UserSettings::default()).unwrap(),
+            editor: create_editor(params, shared.clone(), UserSettings::default(), settings)
+                .unwrap(),
             shared,
             host: Arc::new(Host::default()),
         }
@@ -196,6 +203,33 @@ fn nothing_outlives_the_window() {
         assert_eq!(shared.cal_state.load(Ordering::Relaxed), CAL_IDLE);
         assert_eq!(rig.ui(|ui| ui.texture_scale()), None);
     }
+}
+
+/// Two instances on one settings file: the window that opens takes in what
+/// was saved since the plugin was created, the calibration above all.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_that_opens_reads_the_settings_again() {
+    let Some(_display) = display() else { return };
+    let dir = std::env::temp_dir().join(format!("boreal-window-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let (one, two) = (Rig::on(Some(path.clone())), Rig::on(Some(path.clone())));
+    for cal_dbfs in [-20.0, -25.0] {
+        let settings = UserSettings {
+            cal_dbfs,
+            ..UserSettings::default()
+        };
+        settings.save_to(&path).unwrap();
+        for rig in [&one, &two] {
+            let open = rig.open();
+            open.handle.show(&open.window).unwrap();
+            rig.wait_for_a_frame(&open);
+            assert_eq!(rig.shared.cal_dbfs.load(), cal_dbfs);
+            assert_eq!(rig.ui(|ui| ui.settings().cal_dbfs), cal_dbfs);
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The window takes the size of each scale while it is open, to the pixel,
