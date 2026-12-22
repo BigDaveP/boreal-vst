@@ -162,6 +162,10 @@ impl AllpassChain {
         self.mem.fill(0.0);
     }
 
+    fn copy_state(&mut self, other: &Self) {
+        self.mem.copy_from_slice(&other.mem);
+    }
+
     /// Group delay in high-rate samples at `w` (radians per high-rate sample).
     fn group_delay(&self, w: f64) -> f64 {
         let c2 = (2.0 * w).cos();
@@ -201,6 +205,11 @@ impl HalfBand {
     fn reset(&mut self) {
         self.a0.reset();
         self.a1.reset();
+    }
+
+    fn copy_state(&mut self, other: &Self) {
+        self.a0.copy_state(&other.a0);
+        self.a1.copy_state(&other.a1);
     }
 
     /// Group delay of `H` in high-rate samples at `w` (radians per high-rate
@@ -308,6 +317,15 @@ impl Oversampler {
         for s in &mut self.stages {
             s.up.reset();
             s.down.reset();
+        }
+    }
+
+    /// Takes the filter states of `other`, which has the same factor (no
+    /// allocation).
+    pub fn copy_state(&mut self, other: &Self) {
+        for (s, o) in self.stages.iter_mut().zip(&other.stages) {
+            s.up.copy_state(&o.up);
+            s.down.copy_state(&o.down);
         }
     }
 
