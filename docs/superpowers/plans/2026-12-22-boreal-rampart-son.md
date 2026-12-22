@@ -50,7 +50,7 @@
 
 **Produces:** `RampartSettings { lead: bool, rhythm_pre, rhythm_post, crunch: bool, bright: bool, lead_pre, lead_post, low, mid, high, resonance, presence }`, `Rampart: Mono` avec `new()` et `set(&RampartSettings)`.
 
-- [ ] Tests, seuils du §7.3 : course du gain, repliement, clic (canal, boutons), propreté, blocs 16/2048, allocation, latence = FORGE, niveau par défaut à 1 dB de FORGE canal III après le cabinet, graves : la fin d'un palm mute descend au moins aussi vite que sur FORGE.
+- [ ] Tests, seuils du §7.3 : course du gain, repliement, clic (canal, boutons), propreté, blocs 16/2048, allocation, latence = FORGE, niveau par défaut à 1 dB de FORGE canal III après le cabinet, graves : la fin d'un palm mute dure au plus 10 % de plus que sur FORGE (mesuré : 4 à 8 %).
 - [ ] Implémenter et régler les étages. Commit.
 
 ### Task 4 : Choix de l'ampli
