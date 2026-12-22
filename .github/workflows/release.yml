@@ -14,18 +14,50 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# The job that makes the release asks for more.
 permissions:
-  contents: write # the draft release
+  contents: read
 
+# Every action is pinned to a commit: a tag can be moved, and the installer job's token can write to
+# the repository. The version of each is in the comment beside it.
 jobs:
-  installer:
-    name: Windows installer
+  tests:
+    name: Tests (Windows)
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test --workspace --release
+
+  # Only if the tests pass.
+  installer:
+    name: Windows installer
+    needs: tests
+    runs-on: windows-latest
+    permissions:
+      contents: write # the draft release
+      actions: read # SignPath reads the job's details and downloads the artifact with this token
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Version from the tag
         id: version
@@ -49,7 +81,7 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Bundle (VST3 + CLAP)
         run: |
@@ -62,7 +94,7 @@ jobs:
 
       - name: Upload the unsigned installer
         id: upload-unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-unsigned
           path: target/installer/Boreal-Setup-${{ steps.version.outputs.version }}.exe
@@ -83,7 +115,7 @@ jobs:
 
       - name: Sign with SignPath
         if: steps.signing.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -105,7 +137,7 @@ jobs:
 
       - name: Keep the signed installer
         if: steps.signing.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-signed
           path: signed/Boreal-Setup-${{ steps.version.outputs.version }}.exe

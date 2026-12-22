@@ -44,7 +44,7 @@ Python est cherché sous `$PYTHON`, puis `python3`, puis `python` ; un candidat 
 | `tokens.py` | `resolve(svg)` : `var(--x)` → valeur « stage » du jeton |
 | `fonts/Archivo*.ttf` | Archivo variable (OFL), source et sha256 dans `ASSETS.md` |
 
-Tests du kit (Python, `pytest`) : `python -m pytest tools/art/tests`.
+Tests (`pytest`, à la version épinglée : `pip install -r tools/art/requirements-dev.txt`) : `python -m pytest tools/art/tests`. La CI Linux les lance.
 
 `gear.OUTLINE` vaut `False` par défaut : les aperçus du design system gardent leurs `<text>` et sortent identiques. Seul `export.py` le passe à `True`.
 
