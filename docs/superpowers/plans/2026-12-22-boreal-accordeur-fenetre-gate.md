@@ -164,7 +164,7 @@ impl Clamp {
   - `clamp_tames_noise_under_a_weak_note` : bruit à −62 dBFS sous une note tenue à THRESH ; bande 1,8–8 kHz : au moins 6 dB de moins que sans gate, et la fondamentale perd au plus 0,5 dB.
   - `clamp_decay_sets_the_closing_time` : 60 dB de chute en `decay_ms` à 5, 20, 60, 188 et 500 ms, à 15 % ou 5 ms près.
   - `clamp_recovers_from_a_huge_sample` : un échantillon de 2e19 ne laisse pas le gate ouvert.
-  - `clamp_silence_is_silent` : entrée à THRESH − 6 dB pendant 300 ms : sortie réduite d'au moins 25 dB ; à THRESH − 20 dB : au moins 55 dB.
+  - `clamp_silence_is_silent` : entrée à THRESH − 10 dB pendant 300 ms : sortie réduite d'au moins 25 dB ; à THRESH − 20 dB : au moins 55 dB.
   - `clamp_keeps_the_attack` : silence de 0,5 s puis note à −20 dBFS (sinus, cordes pincées E2, G3, E5), THRESH −42 : les 10 premières ms perdent au plus 1,5 dB.
   - `clamp_no_ripple_on_low_notes` : sinus 73,4 Hz tenu sous THRESH, là où le gate agit, `decay_ms` 60 : le gain varie de moins de 1 dB crête à crête.
   - `clamp_high_threshold_no_click` : THRESH −20, note à −30 dBFS qui s'arrête et repart ; critère de clic existant (`clamp_no_click`).

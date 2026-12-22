@@ -88,7 +88,7 @@ Valeurs retenues (niveau de la corde par rapport à THRESH) :
 - **Filtre de sortie** : 1,8 kHz à THRESH, une octave plus haut tous les 4 dB ; il disparaît du chemin entre 3 et 6 dB au-dessus de THRESH.
 
 Critères :
-- **Le jeu reste entier.** Corde au-dessus de THRESH : le corps (sous 1 kHz) perd au plus 0,5 dB. Corde 6 dB ou plus au-dessus : rien ne change.
+- **Le jeu reste entier.** Corde au-dessus de THRESH : le corps (sous 1 kHz) perd au plus 0,5 dB. Cela vaut pour les cordes graves et moyennes ; une note aiguë (à partir du ré 4 environ) qui s'éteint juste à THRESH peut perdre environ 1,4 dB, à cause du filtre choisi à l'oreille. Corde 6 dB ou plus au-dessus : rien ne change.
 - **Une note ou un accord qui meurt descend d'un seul geste** : jamais de remontée de plus de 0,5 dB, jamais plus de 6 dB de chute en 20 ms. Vaut aussi pour les accords de puissance, jusqu'au drop A. Un battement plus lent (tierce grave, drop B) peut encore faire bouger le gate une fois sous THRESH.
 - **Les silences sont vrais** : souffle 10 dB sous THRESH, au moins 25 dB de moins sur 1,8 à 8 kHz ; 20 dB sous THRESH, au moins 55 dB. Entre les deux, la fermeture est progressive (environ 14 dB à 6 dB sous THRESH) : c'est le prix des courbes choisies à l'oreille.
 - **Le souffle sous une note qui meurt** : guitare bruyante (bruit simulé de −62 dBFS), note sombre arrivée à THRESH : au moins 6 dB d'aigus en moins que sans gate. Au-dessus de THRESH + 6 dB, le gate ne corrige pas le souffle sous la note : il y est transparent, et c'est ce que l'auteur a choisi. Ce point remplace l'ancien critère de 2 dB.
