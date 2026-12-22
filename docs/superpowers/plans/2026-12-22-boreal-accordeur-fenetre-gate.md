@@ -147,29 +147,33 @@ impl Clamp {
 ```
   `ClampSettings` (champs, défauts, plages) ne change pas. `Clamp` n'est plus un `Mono`. Latence : 0.
 
-**Comportement** (valeurs de départ de la spec 5.3 ; `over` = niveau de la corde − THRESH, en dB) :
-- **Écoute** : RMS de 3 ms, attaque 1 ms, **maintien 12 ms** (plus long qu'une demi-période de 73 Hz, sinon le gain ondule sur les notes graves), puis chute de 60 dB en `decay_ms`.
-- **`pre`** : gain −0,5·(12 − over) dB sous over = 12, borné à −40 dB.
-- **`post`** : gain −0,5·(14 − over) dB sous over = 14, plus −2·(−over) dB sous over = 0, borné à −80 dB. L'écoute y est retardée de `path_latency`.
-- **Filtre de `post`** : deux passe-bas du premier ordre, coupure 1800·2^((over−2)/4) Hz, bornée à 1,8–16 kHz ; mélangé au signal direct, part filtrée (16 − over)/4 bornée à 0..1.
-- À over ≥ 16 (gains et mélange arrivés à destination), `pre` et `post` rendent **exactement** leur entrée.
-- Ouverture du gain en 0,5 ms, fermeture en 5 ms.
+**Comportement** (valeurs de la spec 5.3, révisée après l'écoute de l'auteur ; `over` = niveau de la corde − THRESH, en dB) :
+- **Écoute** : RMS glissante de 6 ms (ou puissance sur 0,25 ms si elle dépasse le niveau de 10 dB : l'attaque d'une note), **maintien 32 ms** (assez long pour que le gain ne suive pas les battements d'un accord de puissance, jusqu'au drop A), puis chute de 60 dB en `decay_ms`, de 5 à 500 ms.
+- **`pre`** : gain −0,5·(−over) dB sous over = 0, borné à −40 dB.
+- **`post`** : gain −0,5·(−over) dB sous over = 0, plus −3·(−6 − over) dB sous over = −6, borné à −80 dB. L'écoute y est retardée de `path_latency`.
+- **Filtre de `post`** : deux passe-bas du premier ordre, coupure 1800·2^(over/4) Hz, bornée à 1,8–16 kHz ; mélangé au signal direct, part filtrée (6 − over)/3 bornée à 0..1.
+- À over ≥ 6 (gains et mélange arrivés à destination), `pre` et `post` rendent **exactement** leur entrée.
+- Ouverture du gain en 0,2 ms, fermeture en 5 ms.
 
 - [ ] **Step 1: Tests de `Clamp`**. Aide : une fonction de test qui joue `pre`, un gain fixe de 40 dB, puis `post`.
-  - `clamp_transparent_when_loud` : sinus 110 Hz à −20 dBFS, THRESH −60 : après 100 ms, sortie = entrée × gain, bit à bit.
+  - `clamp_transparent_when_loud` : sinus 110 Hz, THRESH −60, bit à bit après 100 ms : dès le départ, puis après un silence qui a fermé le gate, et à THRESH + 16 dB.
   - `clamp_off_is_transparent` : éteinte depuis le départ, bit à bit, à tout niveau.
   - `clamp_follows_a_dying_note` : note de 110 Hz qui descend de −20 à −80 dBFS en 3 s, plus bruit blanc à −75 dBFS, THRESH −50. Attendu : le gain total ne monte jamais de plus de 0,5 dB pendant la descente, et ne baisse jamais de plus de 6 dB en 20 ms.
-  - `clamp_tames_noise_under_a_weak_note` : bruit à −62 dBFS sous une note tenue à THRESH + 6 dB ; bande 1,8–8 kHz : au moins 8 dB de moins que sans gate, et la fondamentale perd au plus 8 dB.
+  - `clamp_follows_a_dying_power_chord` : E2+B2, D2+A2, C2+G2, A1+E2 qui meurent : mêmes critères.
+  - `clamp_keeps_the_body_of_a_palm_mute` : corde au-dessus de THRESH : le corps (sous 1 kHz) perd au plus 0,5 dB.
+  - `clamp_tames_noise_under_a_weak_note` : bruit à −62 dBFS sous une note tenue à THRESH ; bande 1,8–8 kHz : au moins 6 dB de moins que sans gate, et la fondamentale perd au plus 0,5 dB.
+  - `clamp_decay_sets_the_closing_time` : 60 dB de chute en `decay_ms` à 5, 20, 60, 188 et 500 ms, à 15 % ou 5 ms près.
+  - `clamp_recovers_from_a_huge_sample` : un échantillon de 2e19 ne laisse pas le gate ouvert.
   - `clamp_silence_is_silent` : entrée à THRESH − 6 dB pendant 300 ms : sortie réduite d'au moins 25 dB ; à THRESH − 20 dB : au moins 55 dB.
-  - `clamp_keeps_the_attack` : silence de 0,5 s puis note à −20 dBFS, THRESH −50 : l'énergie des 10 premières ms à au plus 1 dB de celle sans gate.
-  - `clamp_no_ripple_on_low_notes` : sinus 73,4 Hz tenu à THRESH + 8 dB, `decay_ms` 60 : le gain varie de moins de 1 dB crête à crête.
+  - `clamp_keeps_the_attack` : silence de 0,5 s puis note à −20 dBFS (sinus, cordes pincées E2, G3, E5), THRESH −42 : les 10 premières ms perdent au plus 1,5 dB.
+  - `clamp_no_ripple_on_low_notes` : sinus 73,4 Hz tenu sous THRESH, là où le gate agit, `decay_ms` 60 : le gain varie de moins de 1 dB crête à crête.
   - `clamp_high_threshold_no_click` : THRESH −20, note à −30 dBFS qui s'arrête et repart ; critère de clic existant (`clamp_no_click`).
   - `clamp_post_waits_for_the_path` : avec `path_latency` = 100, l'ouverture de `post` arrive 100 échantillons après celle de `pre` (±1).
   - Garder et adapter `clamp_threshold_change_no_click`, `clamp_clean`, `clamp_block_invariance` (blocs de 1, 64, 480), `clamp_no_alloc`, `clamp_no_click` et son contrôle négatif. Retirer les tests propres à la porte à deux états (`clamp_no_chatter`, `clamp_never_opens_below_threshold`) seulement si un test ci-dessus couvre le même risque ; le dire dans le rapport.
   - Les tests tournent à 44,1, 48 et 96 kHz.
 - [ ] **Step 2: Tests de `Chain`**
-  - `chain_clamp_cuts_noise_while_playing` : signal fabriqué qui imite le riff de l'auteur (rafales de dents de scie passées dans un passe-bas à 800 Hz, 73 et 98 Hz, à −18 dBFS RMS, séparées d'arrêts à −52 dBFS ; bruit de fond à −90 dBFS), EMBER allumée (drive 7,7, tone 8,1, level 8,4), FORGE canal 3 gain 6,9. Bande au-dessus de 1,8 kHz, arrêts comparés aux rafales : à THRESH −42, au moins 6 dB plus bas que le même écart avec CLAMP éteinte ; à −36, au moins 12 dB. Deux cas, la partie mesurée commençant une fois la chute de DECAY finie : `decay_ms` 188, arrêts de 160 ms mesurés à partir de 120 ms ; `decay_ms` 60, arrêts de 80 ms mesurés à partir de 50 ms. Rafales : au plus 0,5 dB de différence avec CLAMP éteinte.
-  - `chain_clamp_recovers_a_noisy_guitar` (critères 1 à 3 de la spec 5.3) : bruit blanc de −62 dBFS RMS ajouté à une note tenue de 110 Hz riche en harmoniques, THRESH −60, mêmes réglages d'ampli ; bande 1,8–8 kHz. Note à −30 dBFS : au plus 1 dB d'écart avec la même note sans bruit et CLAMP éteinte ; à −42 dBFS : au plus 2 dB ; sans note : au moins 25 dB de moins que CLAMP éteinte.
+  - `chain_clamp_cuts_noise_while_playing` : signal fabriqué qui imite le riff de l'auteur (rafales de dents de scie passées dans un passe-bas à 800 Hz, 73 et 98 Hz, à −18 dBFS RMS, séparées d'arrêts à −52 dBFS ; bruit de fond à −90 dBFS), EMBER allumée (drive 7,7, tone 8,1, level 8,4), FORGE canal 3 gain 6,9. Bande au-dessus de 1,8 kHz, arrêts comparés aux rafales : à THRESH −42, au moins 6 dB plus bas que le même écart avec CLAMP éteinte ; à −36, au moins 12 dB. Deux cas, la partie mesurée commençant une fois la chute de DECAY finie : `decay_ms` 188, arrêts de 160 ms mesurés à partir de 120 ms ; `decay_ms` 60, arrêts de 80 ms mesurés à partir de 60 ms. Rafales : au plus 0,5 dB de différence avec CLAMP éteinte.
+  - `chain_clamp_tames_a_noisy_guitar` : bruit blanc de −62 dBFS RMS ajouté à une note sombre de 110 Hz (2,5–6 kHz à environ −45 dB du total) arrivée à THRESH −50 : le bruit ajoute au moins 5 dB d'aigus CLAMP éteinte, CLAMP en retire au moins 6 ; 7 dB au-dessus de THRESH, sortie identique ; sans note, au moins 25 dB de moins.
   - `chain_author_threshold_is_unchanged_when_loud` : THRESH −61, rafales seules sans arrêt : sortie identique bit à bit à CLAMP éteinte après 200 ms.
   - Les tests existants de `Chain` passent sans qu'un seuil soit assoupli ; `latency()` inchangée.
   - `clamp_params_unchanged` dans `params.rs` : identifiants `clamp_on`, `clamp_thresh` (−90..−20, défaut −60), `clamp_decay` (5..500, défaut 60).

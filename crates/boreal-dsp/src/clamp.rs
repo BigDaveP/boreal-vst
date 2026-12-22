@@ -9,50 +9,57 @@
 //!         +-> listen --+------------ delay(path latency) --------------+
 //! ```
 //!
-//! `over` is the string's level minus THRESH, in dB. From 10 dB up, both
+//! `over` is the string's level minus THRESH, in dB. From 6 dB up, both
 //! stages return exactly their input. As the string dies they turn the sound
 //! down little by little, and the low-pass closes on what is left of the
 //! highs: the hiss. No lookahead: no latency.
 
 use crate::util::{Smoother, db_to_gain};
 
-/// The listener: a running RMS (one-pole on the square)...
-const RMS_MS: f32 = 3.0;
-/// ...then a rise of this time constant...
-const ATTACK_MS: f32 = 1.0;
-/// ...and the highest value over this time, longer than the half period of a
-/// low D (73 Hz), so that the gain does not follow the wave itself. Then the
-/// level falls by 60 dB in `decay_ms`.
-const HOLD_MS: f32 = 12.0;
-/// Where `post` is steep, the level only turns back up for a rise larger
-/// than this: the gain would follow the hiss's own ups and downs.
-const RISE_DB: f32 = 2.0;
+/// The listener: the guitar's RMS over this time, about the half period of a
+/// low E (82 Hz)...
+const RMS_MS: f32 = 6.0;
+/// ...or its power over this much shorter time when that is `JUMP` times the
+/// level (10 dB): the attack of a note after a rest...
+const QUICK_MS: f32 = 0.25;
+const JUMP: f32 = 10.0;
+/// ...and the highest value over this time: the gain follows neither the wave
+/// of a bass note nor the beats of a low power chord. Then the level falls by
+/// 60 dB in `decay_ms`.
+const HOLD_MS: f32 = 32.0;
+/// Under THRESH the level only turns back up for a rise larger than this, and
+/// stays this much behind it: the hiss's own ups and downs do not move the
+/// gain.
+const PLAY_DB: f32 = 2.0;
+/// After a reset the gate stays open for this time, the time to hear a note
+/// that is already there, then closes at once whatever DECAY says.
+const START_MS: f32 = 10.0;
 /// The level of silence, as a power (-140 dB).
 const SILENCE: f32 = 1e-14;
+/// Largest square taken in: one absurd sample must not make the level
+/// infinite.
+const MAX_SQUARE: f32 = 1e30;
 
 /// From this level above THRESH up, `pre` and `post` return exactly their
 /// input.
-const OPEN_DB: f32 = 10.0;
-/// `pre`: gain change per dB of `over` below the knee, and its floor.
-const PRE_KNEE_DB: f32 = 9.0;
+const OPEN_DB: f32 = 6.0;
+/// `pre`: gain change per dB under THRESH, and its floor.
 const PRE_SLOPE: f32 = 0.5;
 const PRE_FLOOR_DB: f32 = -40.0;
-/// `post`: the same, plus a steeper slope from a little above THRESH down.
-const POST_KNEE_DB: f32 = OPEN_DB;
+/// `post`: the same, plus a steeper slope from a little under THRESH down.
 const POST_SLOPE: f32 = 0.5;
-const POST_STEEP_DB: f32 = 2.0;
-const POST_STEEP_SLOPE: f32 = 2.0;
+const POST_STEEP_DB: f32 = -6.0;
+const POST_STEEP_SLOPE: f32 = 3.0;
 const POST_FLOOR_DB: f32 = -80.0;
-/// `post`'s low-pass (two one-poles): its cutoff is the lowest one at
-/// `LP_BASE_DB` and doubles every `LP_OCTAVE_DB`.
+/// `post`'s low-pass (two one-poles): its cutoff is the lowest one at THRESH
+/// and doubles every `LP_OCTAVE_DB`.
 const LP_HZ: (f32, f32) = (1_800.0, 16_000.0);
-const LP_BASE_DB: f32 = 4.0;
-const LP_OCTAVE_DB: f32 = 3.0;
+const LP_OCTAVE_DB: f32 = 4.0;
 /// The low-pass fades out between these two levels.
-const LP_FADE_DB: (f32, f32) = (7.0, OPEN_DB);
+const LP_FADE_DB: (f32, f32) = (3.0, OPEN_DB);
 
 /// The gains open and close with these time constants.
-const OPEN_MS: f32 = 0.5;
+const OPEN_MS: f32 = 0.2;
 const CLOSE_MS: f32 = 5.0;
 /// Closer than this (-100 dB), a gain lands on its target.
 const SNAP: f32 = 1e-5;
@@ -89,18 +96,22 @@ fn step_coef(ms: f32, rate: f32) -> f32 {
     1.0 - (-1.0 / (ms * 0.001 * rate)).exp()
 }
 
+/// `ms` in control steps, at least one.
+fn steps(ms: f32, control_rate: f32) -> usize {
+    (ms * 0.001 * control_rate).round().max(1.0) as usize
+}
+
 fn pre_gain(over: f32) -> f32 {
-    db_to_gain((PRE_SLOPE * (over - PRE_KNEE_DB)).clamp(PRE_FLOOR_DB, 0.0))
+    db_to_gain((PRE_SLOPE * over).clamp(PRE_FLOOR_DB, 0.0))
 }
 
 fn post_gain(over: f32) -> f32 {
-    let db = POST_SLOPE * (over - POST_KNEE_DB).min(0.0)
-        + POST_STEEP_SLOPE * (over - POST_STEEP_DB).min(0.0);
+    let db = POST_SLOPE * over.min(0.0) + POST_STEEP_SLOPE * (over - POST_STEEP_DB).min(0.0);
     db_to_gain(db.max(POST_FLOOR_DB))
 }
 
 fn lowpass_hz(over: f32) -> f32 {
-    let hz = LP_HZ.0 * ((over - LP_BASE_DB) / LP_OCTAVE_DB).exp2();
+    let hz = LP_HZ.0 * (over / LP_OCTAVE_DB).exp2();
     hz.clamp(LP_HZ.0, LP_HZ.1)
 }
 
@@ -111,46 +122,48 @@ fn dry_share(over: f32) -> f32 {
 
 /// The string's level.
 struct Listener {
-    rms_coef: f32,
-    attack_coef: f32,
     /// Factor of the level's fall per control step.
     release: f32,
     /// THRESH, moved at the control rate.
     thresh: Smoother,
-    /// Running mean square of the guitar.
-    ms: f32,
-    /// `ms` after the attack, and its last values, `HOLD_MS` long.
-    rise: f32,
-    recent: Vec<f32>,
-    pos: usize,
-    /// The level, as a power, before `RISE_DB`; then, in dB, after it.
+    /// Sum of the squares since the last control step.
+    sum: f32,
+    /// The guitar's power in the last control steps, `RMS_MS` long.
+    powers: Vec<f32>,
+    power_pos: usize,
+    /// Control steps in `QUICK_MS`.
+    quick: usize,
+    /// Their mean in the last control steps, `HOLD_MS` long.
+    means: Vec<f32>,
+    mean_pos: usize,
+    /// The level, as a power, before `PLAY_DB`; then, in dB, after it.
     level: f32,
     level_db: f32,
-    /// Whether the level is on its way up.
-    rising: bool,
+    /// Control steps left of `START_MS`.
+    starting: usize,
 }
 
 impl Listener {
     fn new() -> Self {
         Self {
-            rms_coef: 0.0,
-            attack_coef: 0.0,
             release: 0.0,
             thresh: Smoother::new(SMOOTH_MS),
-            ms: 0.0,
-            rise: 0.0,
-            recent: Vec::new(),
-            pos: 0,
+            sum: 0.0,
+            powers: Vec::new(),
+            power_pos: 0,
+            quick: 1,
+            means: Vec::new(),
+            mean_pos: 0,
             level: 0.0,
             level_db: 0.0,
-            rising: false,
+            starting: 0,
         }
     }
 
-    fn prepare(&mut self, sample_rate: f32, control_rate: f32) {
-        self.rms_coef = step_coef(RMS_MS, sample_rate);
-        self.attack_coef = step_coef(ATTACK_MS, control_rate);
-        self.recent = vec![0.0; (HOLD_MS * 0.001 * control_rate).round().max(1.0) as usize];
+    fn prepare(&mut self, control_rate: f32) {
+        self.powers = vec![0.0; steps(RMS_MS, control_rate)];
+        self.quick = steps(QUICK_MS, control_rate);
+        self.means = vec![0.0; steps(HOLD_MS, control_rate)];
         self.thresh.prepare(control_rate);
     }
 
@@ -162,46 +175,52 @@ impl Listener {
 
     #[inline]
     fn hear(&mut self, x: f32) {
-        self.ms += (x * x - self.ms) * self.rms_coef;
-        if self.ms < 1e-24 {
-            self.ms = 0.0;
-        }
+        self.sum += (x * x).min(MAX_SQUARE);
     }
 
-    /// One control step: the string's level above THRESH, in dB.
-    fn over(&mut self) -> f32 {
-        if self.ms > self.rise {
-            self.rise += (self.ms - self.rise) * self.attack_coef;
-        } else {
-            self.rise = self.ms;
-        }
-        self.recent[self.pos] = self.rise;
-        self.pos = (self.pos + 1) % self.recent.len();
-        let highest = self.recent.iter().copied().fold(SILENCE, f32::max);
+    /// One control step, `every` samples after the last: the string's level
+    /// above THRESH, in dB.
+    fn over(&mut self, every: usize) -> f32 {
+        self.powers[self.power_pos] = self.sum / every as f32;
+        self.power_pos = (self.power_pos + 1) % self.powers.len();
+        self.sum = 0.0;
+        // Added up afresh each time: no rounding error piles up.
+        let n = self.powers.len();
+        let mean = self.powers.iter().sum::<f32>() / n as f32;
+        let quick = (1..=self.quick)
+            .map(|k| self.powers[(self.power_pos + n - k) % n])
+            .sum::<f32>()
+            / self.quick as f32;
+        let attack = quick > self.level * JUMP;
+        self.means[self.mean_pos] = if attack { quick.max(mean) } else { mean };
+        self.mean_pos = (self.mean_pos + 1) % self.means.len();
+        let highest = self.means.iter().copied().fold(SILENCE, f32::max);
         self.level = highest.max(self.level * self.release);
 
         let now = 10.0 * self.level.log10();
         let thresh = self.thresh.next();
-        let held = self.level_db < thresh + POST_STEEP_DB && now <= self.level_db + RISE_DB;
-        self.rising = now >= self.level_db && (self.rising || !held);
-        if self.rising || now < self.level_db {
-            self.level_db = now;
+        let play = (thresh - now).clamp(0.0, PLAY_DB);
+        self.level_db = self.level_db.clamp(now - play, now);
+        let over = self.level_db - thresh;
+        if self.starting > 0 {
+            self.starting -= 1;
+            return over.max(OPEN_DB);
         }
-        self.level_db - thresh
+        over
     }
 
-    /// Starts open, as after a loud note that has just stopped: a note played
-    /// at once is left alone from its first sample.
-    fn reset(&mut self, thresh_db: f32) {
+    /// Starts open: a note played at once is left alone from its first
+    /// sample.
+    fn reset(&mut self, thresh_db: f32, control_rate: f32) {
         self.thresh.snap(thresh_db);
-        let open_db = thresh_db + OPEN_DB + 1.0;
-        self.ms = 0.0;
-        self.rise = 0.0;
-        self.recent.fill(10f32.powf(open_db / 10.0));
-        self.pos = 0;
-        self.level = 0.0;
-        self.level_db = open_db;
-        self.rising = false;
+        self.sum = 0.0;
+        self.powers.fill(0.0);
+        self.power_pos = 0;
+        self.means.fill(0.0);
+        self.mean_pos = 0;
+        self.level = SILENCE;
+        self.level_db = 10.0 * SILENCE.log10();
+        self.starting = steps(START_MS, control_rate);
     }
 }
 
@@ -302,7 +321,7 @@ impl Clamp {
         self.path_latency = path_latency;
         // `pre` gets ahead of `post` by a block and the path at most.
         self.heard = vec![0.0; (max_block + path_latency) / self.every + 2];
-        self.listener.prepare(sample_rate, self.control_rate());
+        self.listener.prepare(self.control_rate());
         self.open = step_coef(OPEN_MS, sample_rate);
         self.close = step_coef(CLOSE_MS, sample_rate);
         self.pre_on.prepare(sample_rate);
@@ -314,7 +333,8 @@ impl Clamp {
 
     /// Clears the state; the settings jump to their targets.
     pub fn reset(&mut self) {
-        self.listener.reset(self.settings.thresh_db);
+        self.listener
+            .reset(self.settings.thresh_db, self.control_rate());
         let on = if self.on { 1.0 } else { 0.0 };
         self.pre_on.snap(on);
         self.post_on.snap(on);
@@ -350,7 +370,7 @@ impl Clamp {
             self.listener.hear(*x);
             if self.pre_wait == 0 {
                 self.pre_wait = self.every;
-                let over = self.listener.over();
+                let over = self.listener.over(self.every);
                 self.heard[self.write] = over;
                 self.write = (self.write + 1) % self.heard.len();
                 self.pre_gain.target = pre_gain(over);
@@ -387,6 +407,11 @@ impl Clamp {
             }
             *x *= engaged(gain, on);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn path_latency(&self) -> usize {
+        self.path_latency
     }
 
     fn control_rate(&self) -> f32 {

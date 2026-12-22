@@ -316,13 +316,11 @@ fn string(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
     x
 }
 
-/// A held note rich in harmonics, at `rms` dBFS: 40 partials at 1/k, a
-/// little sharp of the harmonics as a stiff string's are, and out of step
-/// with each other. Not a sawtooth: its partials are all in step, and this
-/// much gain squares it into a wave with few highs of its own. The hiss then
-/// adds about 13 dB of highs under a loud note, where the gate must leave the
-/// sound alone: that would measure the amp, not the gate.
-fn held_note(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
+/// A held dark note, at `rms` dBFS, as a dry electric guitar gives: 40
+/// partials at 1/k^2 (2.5 to 6 kHz is about 45 dB under the total), a little
+/// sharp of the harmonics as a stiff string's are, and out of step with each
+/// other.
+fn dark_note(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
     use std::f64::consts::TAU;
     let n = (secs * sr) as usize;
     let phases = noise(1, 0.0, 40);
@@ -331,7 +329,7 @@ fn held_note(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
         let kf = (k + 1) as f64;
         let step = TAU * hz as f64 * kf * (1.0 + 1e-4 * kf * kf).sqrt() / sr as f64;
         for (i, v) in x.iter_mut().enumerate() {
-            *v += ((step * i as f64 + TAU * phase as f64).sin() / kf) as f32;
+            *v += ((step * i as f64 + TAU * phase as f64).sin() / (kf * kf)) as f32;
         }
     }
     let g = db_to_gain(rms - rms_db(&x));
@@ -361,13 +359,13 @@ fn windows_db(x: &[f32], w: usize, keep: impl Fn(usize) -> bool) -> f32 {
 
 /// A muted riff through a high-gain amp: the stops come out as loud as the
 /// notes, and CLAMP turns them down without touching the notes. Each stop is
-/// measured once DECAY's fall is over.
+/// measured once the listener's hold and DECAY's fall are over.
 #[test]
 fn chain_clamp_cuts_noise_while_playing() {
     // On a 10 ms grid: 240 ms bursts, then stops of `stop` windows, measured
     // from the window `from` on.
     let burst = 24;
-    for (decay_ms, stop, from) in [(188.0, 16, 12), (60.0, 8, 5)] {
+    for (decay_ms, stop, from) in [(188.0, 16, 12), (60.0, 8, 6)] {
         for sr in CLAMP_RATES {
             let w = (0.010 * sr) as usize;
             let mut x = Vec::new();
@@ -405,25 +403,43 @@ fn chain_clamp_cuts_noise_while_playing() {
     }
 }
 
-/// A hissing guitar into the same amp, THRESH set on its hiss: the notes
-/// sound like the same notes without hiss, and the silences are silent.
+/// A hissing guitar into the same amp, a dark note: once it has died down to
+/// THRESH the gate takes the hiss under it down; 6 dB higher it leaves the
+/// sound alone, hiss included.
 #[test]
-fn chain_clamp_recovers_a_noisy_guitar() {
+fn chain_clamp_tames_a_noisy_guitar() {
     for sr in CLAMP_RATES {
-        let band_db = |x: &[f32], s: &ChainSettings| {
-            let (y, _) = run(&mut make(sr, s, 64), x, &[64]);
-            rms_db(&band(&y, sr, 1800.0, 8000.0)[(0.5 * sr) as usize..])
-        };
-        let (on, off) = (high_gain(true, -60.0), high_gain(false, -60.0));
-        for (level, most) in [(-30.0, 1.0), (-42.0, 2.0), (-50.0, 2.0)] {
-            let clean = held_note(sr, 110.0, level, 1.5);
-            let d = band_db(&with_noise(&clean, 43, -62.0), &on) - band_db(&clean, &off);
-            println!("sr {sr}: note at {level} dBFS, {d:.2} dB from the clean guitar");
-            assert!(d.abs() <= most, "sr {sr}: note at {level}: {d} dB");
-        }
+        let thresh = -50.0;
+        let play = |x: &[f32], on: bool| run(&mut make(sr, &high_gain(on, thresh), 64), x, &[64]).0;
+        let from = (0.5 * sr) as usize;
+        let highs_db = |y: &[f32]| rms_db(&band(y, sr, 1800.0, 8000.0)[from..]);
+
+        let clean = dark_note(sr, 110.0, thresh, 1.5);
+        let dark = rms_db(&band(&clean, sr, 2500.0, 6000.0)) - rms_db(&clean);
+        assert!(
+            (-50.0..-42.0).contains(&dark),
+            "sr {sr}: {dark} dB of highs"
+        );
+        let hissing = with_noise(&clean, 43, -62.0);
+        let (off, on) = (
+            highs_db(&play(&hissing, false)),
+            highs_db(&play(&hissing, true)),
+        );
+        let excess = off - highs_db(&play(&clean, false));
+        println!(
+            "sr {sr}: hiss adds {excess:.1} dB of highs, CLAMP takes {:.1} off",
+            off - on
+        );
+        assert!(excess >= 5.0, "sr {sr}: hiss only adds {excess} dB");
+        assert!(off - on >= 6.0, "sr {sr}: only {} dB less highs", off - on);
+
+        let loud = with_noise(&dark_note(sr, 110.0, thresh + 7.0, 1.5), 43, -62.0);
+        let same = play(&loud, true) == play(&loud, false);
+        assert!(same, "sr {sr}: changed 7 dB over THRESH");
+
         let hiss = with_noise(&silence((1.5 * sr) as usize), 43, -62.0);
-        let less = band_db(&hiss, &off) - band_db(&hiss, &on);
-        println!("sr {sr}: no note, {less:.1} dB less hiss");
+        let less = highs_db(&play(&hiss, false)) - highs_db(&play(&hiss, true));
+        println!("sr {sr}: no note, 12 dB under THRESH, {less:.1} dB less hiss");
         assert!(less >= 25.0, "sr {sr}: only {less} dB less hiss");
     }
 }

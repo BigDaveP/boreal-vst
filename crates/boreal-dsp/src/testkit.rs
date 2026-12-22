@@ -73,6 +73,29 @@ pub fn peak_db(x: &[f32]) -> f32 {
     20.0 * p.max(1e-15).log10()
 }
 
+/// A plucked string: 30 harmonics at most, `peak` dBFS, starting from zero.
+/// The level falls by `fall` dB per second, its highs faster.
+pub fn pluck(sr: f32, hz: f32, peak: f32, fall: f32, secs: f32) -> Vec<f32> {
+    use std::f64::consts::{PI, TAU};
+    let n = (sr * secs).round() as usize;
+    let mut x = vec![0.0f64; n];
+    for k in (1..=30).take_while(|&k| k as f32 * hz < 8_000.0) {
+        let k = f64::from(k);
+        // Picked at 13 % of the string.
+        let amp = (0.13 * PI * k).sin() / k;
+        let step = TAU * k * f64::from(hz) / f64::from(sr);
+        let decay = 10f64.powf(-f64::from(fall) * (1.0 + 0.2 * (k - 1.0)) / 20.0 / f64::from(sr));
+        let mut a = amp;
+        for (i, v) in x.iter_mut().enumerate() {
+            *v += a * (step * i as f64).sin();
+            a *= decay;
+        }
+    }
+    let top = x.iter().fold(1e-12f64, |m, v| m.max(v.abs()));
+    let g = f64::from(dbfs_to_amp(peak)) / top;
+    x.iter().map(|v| (v * g) as f32).collect()
+}
+
 /// Fourth-order Butterworth filter (24 dB per octave).
 fn butterworth4(x: &[f32], sr: f32, kind: BiquadKind, hz: f32) -> Vec<f32> {
     let mut stages = [0.541_196_1, 1.306_563].map(|q| {
@@ -88,6 +111,11 @@ fn butterworth4(x: &[f32], sr: f32, kind: BiquadKind, hz: f32) -> Vec<f32> {
 /// `x` above `hz`.
 pub fn highs(x: &[f32], sr: f32, hz: f32) -> Vec<f32> {
     butterworth4(x, sr, BiquadKind::HighPass, hz)
+}
+
+/// `x` below `hz`.
+pub fn lows(x: &[f32], sr: f32, hz: f32) -> Vec<f32> {
+    butterworth4(x, sr, BiquadKind::LowPass, hz)
 }
 
 /// `x` between `lo` and `hi` Hz.

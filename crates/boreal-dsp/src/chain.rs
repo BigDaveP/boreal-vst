@@ -360,3 +360,22 @@ impl Default for Chain {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CLAMP's second stage waits for the sound to come through the amp: by
+    /// the path's latency, at every rate the host may move to.
+    #[test]
+    fn clamp_is_told_the_path_latency() {
+        let mut c = Chain::new();
+        let mut seen = Vec::new();
+        for sr in [44_100.0, 192_000.0, 48_000.0, 96_000.0] {
+            c.prepare(sr, 64);
+            assert_eq!(c.clamp.path_latency(), c.latency(), "sr {sr}");
+            seen.push(c.latency());
+        }
+        assert_eq!(seen, [11, 16, 11, 13]);
+    }
+}
