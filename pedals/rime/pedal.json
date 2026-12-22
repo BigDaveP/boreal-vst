@@ -26,7 +26,7 @@
       {"id": "lows", "block": "filter", "in": "input", "shape": "lowpass", "slope": 6, "freq": {"knob": "lows", "from": 40, "to": 422.5, "taper": "exp"}},
       {"id": "highs", "block": "mix", "in": ["input", "lows"], "levels": [1, -1]},
       {"id": "voice", "block": "delay", "ms": {"value": 7.5, "mod": {"by": "lfo", "amount": {"knob": "depth", "from": 0, "to": 3.5}}}},
-      {"id": "veil", "block": "filter", "shape": "lowpass", "slope": 6, "freq": {"knob": "dark", "from": 14083, "to": 3000, "taper": "exp"}},
+      {"id": "veil", "block": "filter", "shape": "lowpass", "slope": 6, "freq": {"knob": "dark", "from": 35208, "to": 1200, "taper": "exp"}},
       {"id": "mix", "block": "blend", "in": ["highs", "veil"], "amount": {"knob": "mix", "from": 0, "to": 1}},
       {"id": "sum", "block": "mix", "in": ["lows", "mix"]}
     ]

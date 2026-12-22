@@ -77,6 +77,21 @@ Une vis porte `id`, `label` en français et en anglais, et `default`. Un bouton 
 | `envelope` | `threshold` −80 à 0 dB, −40 ; `range` 1 à 80 dB, 40 ; `attack` 0,1 à 500 ms, 5 ; `release` 1 à 5000 ms, 100 | contrôle : 0 au seuil, 1 à `range` au-dessus |
 | `lfo` | `rate` 0,01 à 20 Hz, 1 ; `spread` 0 à 0,5 tour, 0,25 : avance du côté droit | contrôle, −1 à 1 ; `wave` : `sine`, `triangle`, `square` |
 
+**Les unités.** Le son est en pleine échelle : 1 vaut 0 dBFS. Une guitare ordinaire joue autour de 0,1 à 0,5. Les niveaux de `mix` sont des facteurs (1 laisse le son tel quel, 0,5 enlève 6 dB, −1 inverse), `amount` d'un `blend` va de 0 (première entrée) à 1 (seconde), et `feedback` est la part du son renvoyée au début. `q` et `amount` n'ont pas d'unité : `q` à 0,707 est neutre, plus haut résonne.
+
+**Les courbes de `clip`.** `x` est le son qui entre, `y` celui qui sort, avec `bias` à 0 et `headroom` à 1. `headroom` agrandit ou réduit toute la courbe : à 0,5, le son plafonne deux fois plus bas et sature deux fois plus tôt. `bias` s'ajoute à `x`.
+
+| `curve` | Forme | Sortie | Petit signal | Caractère |
+|---|---|---|---|---|
+| `soft` | tanh(x) | −1 à 1 | × 1 | arrondie, celle d'EMBER |
+| `hard` | x, coupé net à 1 | −1 à 1 | × 1 | sèche, propre jusqu'au plafond |
+| `diode` | 1 − e^(−x), même chose en bas | −1 à 1 | × 1 | sature tôt, monte lentement au plafond |
+| `tube` | 0,6 · tanh(x / 0,6) en haut, tanh(x) en bas | −1 à 0,6 | × 1 | inégale, harmoniques paires |
+| `fold` | sin(x · π/2) | −1 à 1 | × 1,57 | se replie passé 1, plate après 4 |
+| `rectify` | la valeur absolue, coupée à 1 | 0 à 1 | × 1 | une octave plus haut |
+
+Il faut presque toujours un `gain` avant le `clip` pour l'atteindre, et un autre après pour ramener le volume.
+
 `delay` et `phaser` donnent le son traité seul : `blend` ou `mix` ajoute le son propre.
 
 **Une courbe dessinée** : `"points": [[-4, -0.9], [-1, -0.8], [0, 0], [1, 0.7], [4, 0.75]]`. De 2 à 17 points, de gauche à droite, `x` entre −4 et 4, `y` entre −1,5 et 1,5. Le moteur passe par tous les points sans dépasser ; après le dernier, la courbe est plate. Une courbe inégale, ou un `bias`, décale l'onde, et le bloc retire ce décalage. Une courbe égale n'y touche pas, mais une vraie guitare n'est pas égale : après une grosse saturation, ajoutez un `filter` `highpass`, `slope` 6, à 30 Hz.
@@ -96,7 +111,7 @@ Une vis porte `id`, `label` en français et en anglais, et `default`. Un bouton 
 | Taille du fichier | 64 Ko |
 | Blocs, boutons, vis | 32, 8, 8 |
 | Delay, au total | 4 secondes |
-| Travail, au total | 200 unités (EMBER : 38, BURR : 84) |
+| Travail, au total | 200 unités (EMBER : 38, BURR : 94) |
 | Nombres | finis, dans les bornes du bloc |
 
 Le refus dit où et pourquoi : ``circuit[2] `clip`.points: the points go from left to right, 0.01 apart at least``.
