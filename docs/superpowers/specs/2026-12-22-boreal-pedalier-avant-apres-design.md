@@ -41,7 +41,7 @@ Maquettes : `docs/superpowers/mockups/`, produites par `tools/art/board_mockup.p
 - Trois titres numérotés : avant l'ampli, ampli et baffle, après l'ampli.
 - Une place vide en pointillé termine chaque partie ; elle s'allume quand on tient une pédale au-dessus.
 - Les pédales rétrécissent pour rester sur une rangée. Un clic en ouvre une en grand.
-- Le tiroir couvre l'ampli seulement : les deux parties restent visibles pendant qu'on glisse.
+- Le tiroir de cette maquette est remplacé par la caisse (à confirmer) : `caisse-famille.png`, `caisse-recherche.png` et, avec les douze premières pédales, `caisse-debut.png`. La chaîne complète reste visible au-dessus pendant qu'on glisse.
 
 ## 4. Sauvegarde
 
@@ -59,4 +59,6 @@ Le champ `board` du projet, en JSON :
 - Les paramètres et les champs d'une version plus récente sont mis de côté dans le champ `kept` et réécrits à l'enregistrement. La version qui les connaît les remet à leur place.
 - Une pédale de Boréal est sur le pédalier une seule fois. La TN-1 est toujours la première.
 
-Le moteur ne lit pas encore `board` : l'ordre du son reste TN-1, CLAMP, EMBER, FORGE. C'est l'étape suivante.
+Le moteur suit `board` : `Board::order` en tire l'ordre des pédales connues, que le fil audio lit dans un atomique (`SharedBoard`). Un nouvel ordre est pris dans un silence de 24 ms : 8 ms pour descendre, 8 ms à zéro, 8 ms pour remonter. Pour l'ordre par défaut, le son est identique à l'octet près. CLAMP écoute toujours la guitare à l'entrée, où qu'il soit ; EMBER absent garde sa latence, donc celle du plugin ne change jamais.
+
+Le chorus, le phaser et le flanger existent dans le moteur (`boreal_dsp::modulation`), pas encore dans le plugin : ni paramètre ni identifiant avant l'accord sur les noms.

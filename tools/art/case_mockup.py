@@ -1,7 +1,9 @@
-"""Mockups of the pedal case once it holds a hundred pedals: python3 tools/art/case_mockup.py <out dir>.
+"""Mockups of the pedal case, made for a hundred pedals: python3 tools/art/case_mockup.py <out dir>.
 
-famille:   one compartment open, a row per kind of pedal, from the softest to the hardest.
-recherche: a word typed, the matching pedals of every compartment.
+A road case open under the rig: the families are sewn in its lid, the pedals lie in its compartments.
+famille:   one family open, a compartment per kind of pedal, from the softest to the hardest.
+recherche: a word typed, the matching pedals of every family.
+debut:     the first twelve pedals, all in sight.
 
 The pedals with a number for a name do not exist: they stand for those to come. So do the counts.
 """
@@ -68,82 +70,168 @@ def search(x, y, w, typed=''):
     return ''.join(g)
 
 
-def case(active, counts):
-    """The rig, the case, and the lids of its compartments; `active`: the open one."""
+LID, BODY, FRONT = 238, 326, 832           # y of the lid's edge, of the hinges, of the front wall
+IN = (30, 340, 1140, 482)                  # the inside of the box: x, y, w, h
+
+
+def patch(x, y, w, h, color, name, count, on, dim):
+    """A felt label sewn in the lid: a family."""
+    lines = [name] if ' et ' not in name else [name.split(' et ')[0], 'et ' + name.split(' et ')[1]]
+    g = [felt(x, y, w, h, color, 6)]
+    if on:
+        g.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#fff" fill-opacity=".13"/>')
+    g.append(f'<rect x="{x + 4}" y="{y + 4}" width="{w - 8}" height="{h - 8}" rx="4" fill="none" stroke="{'#f4e9d4' if on else '#fff'}" '
+             f'stroke-opacity="{.95 if on else .28}" stroke-width="{1.8 if on else 1.2}" stroke-dasharray="6 4"/>')
+    top = y + h / 2 + (5 if len(lines) == 1 else -4)
+    g += [text(x + 14, top + 18 * k, line, 14.5, INK, 700) for k, line in enumerate(lines)]
+    g.append(text(x + w - 13, top, str(count), 14.5, INK, 600, 'end'))
+    return f'<g opacity="{dim}">{"".join(g)}</g>'
+
+
+def latch(cx, y):
+    """A butterfly latch, half on the front wall."""
+    return (f'<g filter="url(#dropsm)"><rect x="{cx - 34}" y="{y}" width="68" height="34" rx="4" fill="url(#chromeV)" stroke="#23272c"/>'
+            f'<rect x="{cx - 27}" y="{y + 6}" width="54" height="22" rx="3" fill="#15171a"/>'
+            f'<ellipse cx="{cx}" cy="{y + 17}" rx="19" ry="7" fill="url(#chromeLin)" stroke="#23272c"/><circle cx="{cx}" cy="{y + 17}" r="3.4" fill="#2b2f35"/></g>')
+
+
+def hinge(cx):
+    knuckles = ''.join(f'<rect x="{cx - 38 + k * 19}" y="{BODY - 6}" width="18" height="12" rx="3" fill="url(#chromeV)" stroke="#23272c" stroke-width=".8"/>' for k in range(4))
+    return f'<g filter="url(#dropsm)">{knuckles}</g>'
+
+
+def flight_case(active, counts, typed=''):
+    """The rig, and the road case open under it: the families are sewn in the lid."""
     rig = ['tn1', 'clamp', None, 'ember', 'amp', 'orbit']
-    line, hole = run(rig, 156, 86, amp_w=330, gap=34)
-    g = [f'<rect y="56" width="{W}" height="{TOP - 56}" fill="url(#rails)"/>', line,
-         f'<rect x="{f(hole[0])}" y="{f(hole[1])}" width="{f(hole[2])}" height="{f(hole[3])}" rx="6" style="fill:var(--ember-500);stroke:var(--ember-500)" fill-opacity=".14" stroke-width="2"/>',
-         f'<rect x="8" y="{TOP}" width="{W - 16}" height="{H - TOP - 6}" rx="12" fill="#0c0d0f" stroke="#33383f"/>'
-         f'<rect x="14" y="{TOP + 6}" width="{W - 28}" height="{H - TOP - 18}" rx="8" fill="none" stroke="url(#chromeLin)" stroke-width="3"/>',
-         corners(8, TOP, W - 16, H - TOP - 6, 24)]
-    y0, step = TOP + 18, 97
+    line, hole = run(rig, 146, 80, amp_w=310, gap=34)
+    hx, hy, hw, hh = hole
+    g = [f'<rect y="56" width="{W}" height="{H - 56}" fill="url(#rails)"/>', line,
+         f'<rect x="{f(hx)}" y="{f(hy)}" width="{f(hw)}" height="{f(hh)}" rx="6" style="fill:var(--ember-500);stroke:var(--ember-500)" fill-opacity=".14" stroke-width="2"/>']
+    # the lid leans back: narrower at its far edge
+    g.append(f'<path d="M34 {LID} H{W - 34} L{W - 10} {BODY} H10 Z" fill="#101215" stroke="url(#chromeLin)" stroke-width="5" stroke-linejoin="round"/>'
+             f'<path d="M44 {LID + 7} H{W - 44} L{W - 25} {BODY - 4} H25 Z" fill="#1b1e22"/><path d="M44 {LID + 7} H{W - 44} L{W - 25} {BODY - 4} H25 Z" fill="url(#felt)"/>')
+    pw, x = 135, 48
     for i, ((name, color, _), count) in enumerate(zip(FAMILIES, counts)):
-        y, on = y0 + i * step, i == active
-        g.append(felt(28, y, 206 if on else 192, 88, color))
-        dim = 1 if count and (on or active is None) else .78 if count else .4
-        two = name.split(' et ')
-        g.append(f'<g opacity="{dim}">' + (text(46, y + 34, name, 16, INK, 700) if len(two) == 1 else
-                 text(46, y + 28, two[0], 16, INK, 700) + text(46, y + 47, 'et ' + two[1], 16, INK, 700))
-                 + text(46, y + (56 if len(two) == 1 else 69), str(count), 14, INK, 500)
-                 + (star(200, y + 29, 9) if i == 0 else '') + '</g>')
-    return g, y0, 6 * step - 9
+        dim = 1 if count else .4
+        g.append(patch(x, LID + 15, pw, 56, color, name, count, i == active, dim))
+        x += pw + 7
+    g.append(search(W - 298, LID + 26, 250, typed))
+    # the box: metal rim, deep walls, front wall with its latches and handle
+    ix, iy, iw, ih = IN
+    g.append(f'<rect x="8" y="{BODY}" width="{W - 16}" height="{H - BODY - 4}" rx="10" fill="#0b0c0e" stroke="#33383f"/>'
+             f'<rect x="13" y="{BODY + 4}" width="{W - 26}" height="{FRONT - BODY + 2}" rx="6" fill="none" stroke="url(#chromeLin)" stroke-width="4"/>'
+             f'<rect x="{ix - 12}" y="{iy - 7}" width="{iw + 24}" height="{ih + 14}" rx="5" fill="#050607"/>')
+    g += [hinge(170), hinge(W - 170)]
+    wall = (corners(8, BODY, W - 16, H - BODY - 4, 24) + latch(230, FRONT - 6) + latch(W - 230, FRONT - 6)
+            + f'<g filter="url(#dropsm)"><rect x="512" y="{FRONT + 7}" width="176" height="18" rx="9" fill="#17191c" stroke="#3a3f46"/>'
+              f'<rect x="498" y="{FRONT + 5}" width="26" height="22" rx="4" fill="url(#chromeV)"/><rect x="676" y="{FRONT + 5}" width="26" height="22" rx="4" fill="url(#chromeV)"/></g>')
+    return g, wall, hole
+
+
+def tray(x, y, w, h, color):
+    """A compartment: its lining, sunk between the partitions."""
+    return (felt(x, y, w, h, color, 4)
+            + f'<path d="M{x + 3} {y + h - .8} h{w - 6}" stroke="#fff" stroke-opacity=".2" stroke-width="1.4"/>'
+              f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="2"/>')
+
+
+def harder(x0, x1, y):
+    """Along a compartment: the pedals go from the softest to the hardest."""
+    return f'<path d="M{f(x0)} {y + 3} L{f(x1)} {y - 3} V{y + 5} L{f(x0)} {y + 4} Z" fill="#f4e9d4" fill-opacity=".5"/>'
 
 
 def famille():
     active = 3
-    g, y0, h = case(active, [n for *_, n in FAMILIES])
-    x = 226
-    g.append(felt(x, y0, 946, h, FAMILIES[active][1]))
-    g.append(search(x + 652, y0 + 12, 270))
-    first, step, w = x + 158, 86, 58
-    g.append(text(first - w / 2, y0 + 34, 'Doux', 14.5, INK, 600) + text(first + 5.05 * step, y0 + 34, 'Féroce', 14.5, INK, 600, 'end')
-             + f'<path d="M{first + 20} {y0 + 29} H{first + 5.05 * step - 62} m-7 -4 l7 4 l-7 4" fill="none" style="stroke:{INK}" stroke-opacity=".7" stroke-width="1.4"/>')
-    rows = [('Boost', 5, {}), ('Overdrive', 9, {3: 'ember'}), ('Distorsion', 8, {6: 'anvil'}), ('Fuzz', 6, {3: 'burr'})]
-    rnd, number = random.Random(8), 1
-    for r, (kind, count, ours) in enumerate(rows):
-        cy = y0 + 114 + r * 126
-        g.append(text(x + 22, cy + 5, kind, 16, INK, 700))
-        for k in range(count):
-            cx = first + k * step
-            g.append(well(cx, cy, w, w * kit.H / kit.W))
-            if k in ours:
-                if ours[k] == 'anvil':
-                    g.append(face_at(bm.FACES['anvil'](), cx, cy, w))
-            else:
-                g.append(face_at(stand_in(number, rnd), cx, cy, w))
-                number += 1
-    # the pedal under the pointer comes forward, with what it does
-    cx, cy = first + 3 * step, y0 + 114 + 3 * 126 - 32
-    g.append(f'<rect x="{cx + 34}" y="{cy - 62}" width="322" height="146" rx="6" fill="#0a0c0f" stroke="#000" filter="url(#drop)"/>'
-             + text(cx + 78, cy - 28, 'BURR', 20, INK, 800, width=115) + star(cx + 330, cy - 35, 10, False)
-             + text(cx + 78, cy + 2, 'Épais et rugueux, au bord', 15, SOFT, 500) + text(cx + 78, cy + 22, 'de la panne.', 15, SOFT, 500)
-             + text(cx + 78, cy + 58, 'Écouter', 15, 'var(--ember-300)', 700)
-             + f'<path d="M{cx + 141} {cy + 47} l10 6 l-10 6 Z" style="fill:var(--ember-300)"/>')
-    g.append(pedal('burr', cx, cy, 108) + pointer(cx + 12, cy + 26))
+    g, wall, _ = flight_case(active, [n for *_, n in FAMILIES])
+    ix, iy, iw, ih = IN
+    color, w, step = FAMILIES[active][1], 70, 80
+    rnd, number, spots = random.Random(8), 1, {}
+    rh = (ih - 16) / 3
+    rows = [[('Overdrive', 9, {3: 'ember'})], [('Distorsion', 8, {6: 'anvil'})], [('Boost', 5, {}), ('Fuzz', 6, {3: 'burr'})]]
+    for r, row in enumerate(rows):
+        y, x = iy + r * (rh + 8), ix
+        for c, (kind, count, ours) in enumerate(row):
+            tw = iw if len(row) == 1 else (514, iw - 522)[c]
+            left = 104 if len(row) == 1 else 88
+            g.append(tray(x, round(y), tw, round(rh), color))
+            g.append(tape(x + left / 2 + 6, y + rh / 2 - 12, kind, (-3, 2, -2, 3)[r + c]))
+            cy, first = y + rh / 2 - 5, x + left + 48
+            for k in range(count):
+                cx = first + k * step
+                g.append(well(cx, cy, w, w * kit.H / kit.W))
+                if ours.get(k) == 'burr':
+                    spots['burr'] = (cx, cy)
+                elif k in ours:
+                    g.append(face_at(bm.FACES['anvil'](), cx, cy, w) if ours[k] == 'anvil' else '')
+                else:
+                    g.append(face_at(stand_in(number, rnd), cx, cy, w))
+                    number += 1
+            g.append(harder(first - w / 2, first + (count - 1) * step + w / 2, y + rh - 10))
+            if r == 0:
+                g.append(text(first + (count - 1) * step + w / 2 + 12, y + rh - 7, 'Du plus doux au plus féroce', 13.5, '#f4e9d4', 600))
+            x += tw + 8
+    g.append(wall)
+    # the pedal under the pointer comes out of the foam, its paper tag tied to it
+    cx, cy = spots['burr'][0], spots['burr'][1] - 30
+    tx, ty, ink = cx - 346, cy - 66, '#17181a'
+    g.append(f'<g transform="rotate(-1.5 {tx + 262} {ty})"><path d="M{tx + 242} {ty} H{tx} V{ty + 134} H{tx + 242} L{tx + 262} {ty + 112} V{ty + 22} Z" fill="#e9e1cf" filter="url(#drop)"/>'
+             f'<circle cx="{tx + 247}" cy="{ty + 67}" r="5" fill="#0c0d0f"/>'
+             + text(tx + 20, ty + 34, 'BURR', 20, ink, 800, width=115) + star(tx + 216, ty + 27, 10, False).replace('stroke:' + INK, 'stroke:' + ink)
+             + text(tx + 20, ty + 60, 'Épais et rugueux, au bord', 14.5, '#3a3a38', 500) + text(tx + 20, ty + 79, 'de la panne.', 14.5, '#3a3a38', 500)
+             + f'<path d="M{tx + 21} {ty + 100} l11 6.5 l-11 6.5 Z" fill="{ink}"/>' + text(tx + 39, ty + 112, 'Écouter', 15, ink, 700) + '</g>')
+    g.append(f'<path d="M{cx - 50} {cy + 6} Q {cx - 74} {cy + 26} {tx + 247} {ty + 68}" fill="none" stroke="#cbbf9f" stroke-width="2"/>')
+    g.append(pedal('burr', cx, cy, 116) + pointer(cx + 10, cy + 30))
+    return frame(''.join(g), CASE_DEFS)
+
+
+def debut():
+    """The same box with the first twelve pedals: every compartment fits, so none is hidden."""
+    held = 'burr'
+    counts = [3, 3, 3, 3, 3, 0]
+    g, wall, hole = flight_case(None, counts)
+    rig = ['tn1', 'clamp', 'ember', 'orbit', held]
+    ix, iy, iw, ih = IN
+    tw, th, w = (iw - 8) // 2, (ih - 8) // 2, 98
+    trays = [(1, ['tn1', 'clamp', 'press']), (2, ['howl', 'warp', 'delve']), (3, ['ember', 'anvil', 'burr']), (4, ['tide', 'orbit', 'wake'])]
+    for t, (family, names) in enumerate(trays):
+        x, y = ix + (t % 2) * (tw + 8), iy + (t // 2) * (th + 8)
+        g.append(tray(x, y, tw, th, FAMILIES[family][1]))
+        for k, n in enumerate(names):
+            cx, cy = x + 104 + k * 179, y + 102
+            bw, bh = box(n, w)
+            g.append(well(cx, cy, bw, bh))
+            if n not in rig:
+                g.append(pedal(n, cx, cy, w))
+            g.append(tape(cx, y + 201, bm.ROLES[n], (-1.2, .8, -.5, 1.4, .4, -1, .9, -.7, 1.1, -.4, -1.3, .6)[t * 3 + k]))
+    g.append(wall)
+    g.append(f'<g transform="rotate(-6 {f(hole[0] + 70)} 190)">{pedal(held, hole[0] + 50, 164, 96)}</g>' + pointer(hole[0] + 58, 178))
     return frame(''.join(g), CASE_DEFS)
 
 
 def recherche():
-    g, y0, h = case(None, [1, 0, 4, 2, 0, 1])
-    x = 226
-    g.append(f'<rect x="{x}" y="{y0}" width="946" height="{h}" rx="5" fill="#15171b"/><rect x="{x}" y="{y0}" width="946" height="{h}" rx="5" fill="url(#felt)"/>')
-    g.append(search(x + 652, y0 + 12, 270, 'octave') + text(x + 30, y0 + 36, '7 pédales', 18, INK, 700))
+    g, wall, _ = flight_case(None, [1, 0, 4, 2, 0, 1], 'octave')
+    ix, iy, iw, ih = IN
     rnd = random.Random(5)
     found = [('delve', 'Octaver', 2), ('warp', 'Whammy', 2), (31, 'Octaver', 2), (34, 'Harmoniseur', 2), (22, 'Fuzz octave', 3), (27, 'Fuzz octave', 3), (91, 'Reverb octave', 5)]
-    w = 98
-    for i, (what, role, family) in enumerate(found):
-        cx, cy = x + 128 + (i % 4) * 230, y0 + 166 + (i // 4) * 252
+    w, tw, th = 98, (iw - 24) // 4, (ih - 8) // 2
+    for i in range(8):
+        x, y = ix + (i % 4) * (tw + 8), iy + (i // 4) * (th + 8)
+        if i >= len(found):
+            g.append(tray(x, y, tw, th, '#15171b'))
+            continue
+        what, role, family = found[i]
+        cx, cy = x + tw // 2, y + 102
         bw, bh = box(what, w) if isinstance(what, str) else (w, w * kit.H / kit.W)
-        g.append(felt(f(cx - 98), cy - 100, 196, 238, FAMILIES[family][1]))
+        g.append(tray(x, y, tw, th, FAMILIES[family][1]) + well(cx, cy, bw, bh))
         g.append(pedal(what, cx, cy, w) if isinstance(what, str) else face_at(stand_in(what, rnd), cx, cy, w))
-        g.append(tape(cx, cy + 103, role, (-1, .8, -.6, 1.1, .5, -.9, .7)[i]))
+        g.append(tape(cx, y + 201, role, (-1, .8, -.6, 1.1, .5, -.9, .7)[i]))
+    g.append(wall)
     return frame(''.join(g), CASE_DEFS)
 
 
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    for name, draw in (('famille', famille), ('recherche', recherche)):
-        with open(os.path.join(out, f'caisse-100-{name}.svg'), 'w', encoding='utf-8') as fh:
+    for name, draw in (('famille', famille), ('recherche', recherche), ('debut', debut)):
+        with open(os.path.join(out, f'caisse-{name}.svg'), 'w', encoding='utf-8') as fh:
             fh.write(draw())
