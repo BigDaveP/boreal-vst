@@ -112,6 +112,35 @@ pub extern "C" fn amp(on: u32, channel: u32, gain: f32) {
     });
 }
 
+/// FORGE with its whole front, from `numbers`: on or off, the channel 1 to 3, then
+/// that channel's gain, bass, mid, treble, presence and master, the resonance, all 0
+/// to 10, the equalizer on or off, and its five bands in dB.
+#[unsafe(no_mangle)]
+pub extern "C" fn amp_front() {
+    with(|b, _, n| {
+        let mut s = ForgeSettings::default();
+        s.channel = n[1].clamp(1.0, 3.0) as _;
+        let c = &mut s.ch[s.channel as usize - 1];
+        for (to, v) in [
+            &mut c.gain,
+            &mut c.bass,
+            &mut c.mid,
+            &mut c.treble,
+            &mut c.presence,
+            &mut c.master,
+            &mut s.resonance,
+        ]
+        .into_iter()
+        .zip(&n[2..])
+        {
+            *to = v.clamp(0.0, 10.0);
+        }
+        s.geq_on = n[9] != 0.0;
+        s.geq_db.copy_from_slice(&n[10..15]);
+        b.set_amp(n[0] != 0.0, &s);
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn volume(v: f32) {
     with(|b, _, _| b.set_volume(v));
