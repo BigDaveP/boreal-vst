@@ -91,6 +91,10 @@ pub struct BorealParams {
 
     #[id = "out_volume"]
     pub out_volume: FloatParam,
+    /// The pedals after the amp are in its effects loop, or on the
+    /// microphone's cable.
+    #[id = "a_fx_loop"]
+    pub fx_loop: BoolParam,
 
     #[nested(group = "CLAMP")]
     pub clamp: ClampParams,
@@ -283,6 +287,7 @@ impl Default for BorealParams {
             board: Arc::default(),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
+            fx_loop: BoolParam::new("Effects Loop", d.fx_loop),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
             rime: RimeParams::new(d.chorus_on, &d.chorus),
@@ -564,6 +569,7 @@ impl BorealParams {
                     distance_cm: self.cab_a.mic_distance.value(),
                 },
             },
+            fx_loop: self.fx_loop.value(),
             out_db: self.out_volume.value(),
             board: self.board.order(),
             chorus_on: self.rime.on.value(),
@@ -652,6 +658,7 @@ mod tests {
             "a_mic_x",
             "a_mic_y",
             "a_mic_distance",
+            "a_fx_loop",
             "a_model",
             "a_rampart_channel",
             "a_rampart_rhythm_pre",
