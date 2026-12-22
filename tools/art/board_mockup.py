@@ -31,7 +31,7 @@ FACES = {
     'warp': kit.warp, 'delve': board_pedals.delve, 'ember': ember_pedal, 'anvil': board_pedals.anvil,
     'burr': board_pedals.burr, 'rime': board_pedals.rime, 'whorl': board_pedals.whorl, 'wake': board_pedals.wake,
 }
-ROLES = {'tamp': 'Compresseur', 'howl': 'Wah', 'warp': 'Whammy', 'delve': 'Octaver', 'ember': 'Overdrive',
+ROLES = {'tamp': 'Compresseur', 'howl': 'Wah', 'warp': 'Transposeur', 'delve': 'Octaver', 'ember': 'Overdrive',
          'anvil': 'Distorsion métal', 'burr': 'Fuzz', 'rime': 'Chorus', 'whorl': 'Phaser', 'wake': 'Flanger',
          'clamp': 'Noise gate', 'tn1': 'Accordeur'}
 JACK = {'warp': 163}                        # centre height of the side jacks, in face units

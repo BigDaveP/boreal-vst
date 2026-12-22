@@ -13,7 +13,7 @@ Les groupes de référence fixent les priorités de son :
 | Groupe | Ce qu'il demande au plugin |
 |---|---|
 | Metallica | Ampli high-gain américain à canaux (esprit Mesa Mark/Rectifier), boost devant, EQ graphique en « V » |
-| Gojira | High-gain moderne serré, noise gate solide, whammy très présente, accordages bas |
+| Gojira | High-gain moderne serré, noise gate solide, transposeur très présent, accordages bas |
 | Lamb of God | High-gain style 5150, boost devant, gate très serré, cab 4x12 V30 |
 | Tool | Ampli moderne mélangé à un britannique, phaser, flanger, delays synchronisés au tempo, octaver |
 | Opeth | Clairs et acoustiques soignés (chorus, reverb), autant que le death metal |
@@ -30,7 +30,7 @@ Les groupes de référence fixent les priorités de son :
 - Un routage stéréo à **deux amplis** (Mono, Dual, Wet/Dry).
 - Un **accordeur** précis au cent près, avec les accordages bas.
 - Un chemin **électro-acoustique** qui ne passe pas par un ampli.
-- Tout paramètre **automatisable** dans le logiciel et assignable en **MIDI learn** (wah et whammy à la pédale d'expression).
+- Tout paramètre **automatisable** dans le logiciel et assignable en **MIDI learn** (wah et transposeur à la pédale d'expression).
 - Une interface fidèle au design system Boréal (section 6.4).
 - Des **tests de son** automatiques, et des fichiers WAV rendus à partir de guitares directes (DI) pour que l'auteur écoute.
 
@@ -118,7 +118,7 @@ Le pédalier est **mono**, comme un vrai pédalier devant un ampli ; la largeur 
 | ANVIL | Distorsion métal | Distorsion épaisse à EQ actif | GAIN, LEVEL, LOW, HIGH, TIGHT, MID+ |
 | (à nommer) | Fuzz | Fuzz à silicium | FUZZ, TONE, LEVEL |
 | HOWL | Wah | Wah à inductance, course réglable | pédale, Q, plage |
-| WARP | Whammy | Transposition ±2 octaves, harmonies, glissements à la pédale | intervalle, pédale, mix |
+| WARP | Transposeur | Transposition ±2 octaves, harmonies, glissements à la pédale | intervalle, pédale, mix |
 | (à nommer) | Octaver | Octave basse et haute, monophonique (Tool) | SUB, UP, DRY |
 | (à nommer) | Chorus | Chorus analogique (clairs Opeth) | RATE, DEPTH, MIX |
 | (à nommer) | Phaser | Phaser 4/8 étages (Tool) | RATE, DEPTH, FEEDBACK |
@@ -209,7 +209,7 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 - Les changements lourds (charger une capture NAM, une IR, changer de modèle) se préparent hors du fil audio puis s'échangent par un message sans verrou, avec un fondu enchaîné.
 - Les paramètres sont lissés pour éviter les craquements.
 - Les dénormaux sont désactivés dans le fil audio.
-- **Latence** *(décision de Claude)* : l'auteur joue à travers le plugin en enregistrant, donc la latence s'entend. Sans WARP, le plugin ajoute **au plus 1 ms** : le suréchantillonnage utilise des filtres à phase minimale (pas de phase linéaire). Cette latence fixe est déclarée à l'hôte et ne change jamais. WARP ajoute au plus 10 ms quand elle est engagée, comme une vraie whammy ; cette latence-là n'est pas déclarée, pour ne pas faire recalculer la compensation de l'hôte à chaque engagement.
+- **Latence** *(décision de Claude)* : l'auteur joue à travers le plugin en enregistrant, donc la latence s'entend. Sans WARP, le plugin ajoute **au plus 1 ms** : le suréchantillonnage utilise des filtres à phase minimale (pas de phase linéaire). Cette latence fixe est déclarée à l'hôte et ne change jamais. WARP ajoute au plus 10 ms quand elle est engagée, comme une vraie pédale de ce genre ; cette latence-là n'est pas déclarée, pour ne pas faire recalculer la compensation de l'hôte à chaque engagement.
 
 ### 6.3 Paramètres
 - Chaque pédale, chaque ampli et chaque unité du rack a ses paramètres fixes, tous automatisables. A et B ont chacun leur jeu complet de paramètres d'ampli et de cabinet.
@@ -258,7 +258,7 @@ Chaque étape finit par quelque chose que l'auteur peut charger dans Ableton et 
 4. **Le reste du pédalier** et le réordonnancement.
 5. **Sovereign**, les autres cabinets, les micros déplaçables, SPLIT et BLEND.
 6. **Le rack** : EQ 7 bandes, modulation, DRIFT, VAULT, looper.
-7. **WARP** (whammy) et **HOWL** (wah), MIDI learn.
+7. **WARP** (transposeur) et **HOWL** (wah), MIDI learn.
 8. **Le chemin acoustique**.
 9. **Captures NAM**.
 10. **Presets de départ**, A/B, README public, première version publiée.
@@ -267,7 +267,7 @@ Les amplis de la v1.1 viennent après.
 
 ## 10. Ce qui est laissé au constructeur
 
-- Les algorithmes précis (modèle de lampe, tone stack, pitch shifter de la whammy, reverb, détection de hauteur), tant qu'ils passent les tests de la section 7.
+- Les algorithmes précis (modèle de lampe, tone stack, algorithme de WARP, reverb, détection de hauteur), tant qu'ils passent les tests de la section 7.
 - Le facteur de suréchantillonnage par étage.
 - Les noms des pédales encore « à nommer », dans l'esprit des autres (un mot anglais court, en majuscules sérigraphiées).
 - La source des IR et des DI, si la licence permet la redistribution.

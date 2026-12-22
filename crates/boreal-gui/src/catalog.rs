@@ -19,7 +19,7 @@ pub enum Category {
     Wah,
     Filter,
     Octaver,
-    Whammy,
+    Transposer,
     Harmonizer,
     Chorus,
     Phaser,
@@ -36,7 +36,7 @@ use Category::*;
 pub const GROUPS: [&[Category]; 5] = [
     &[Tuner, NoiseGate, Compressor, Equalizer],
     &[Boost, Overdrive, Distortion, Fuzz],
-    &[Wah, Filter, Octaver, Whammy, Harmonizer],
+    &[Wah, Filter, Octaver, Transposer, Harmonizer],
     &[Chorus, Phaser, Flanger, Tremolo, Vibrato],
     &[Delay, Reverb],
 ];
@@ -55,7 +55,7 @@ impl Category {
             Wah => ("Wah", "Wah"),
             Filter => ("Filtre", "Filter"),
             Octaver => ("Octaver", "Octaver"),
-            Whammy => ("Whammy", "Whammy"),
+            Transposer => ("Transposeur", "Pitch shifter"),
             Harmonizer => ("Harmoniseur", "Harmonizer"),
             Chorus => ("Chorus", "Chorus"),
             Phaser => ("Phaser", "Phaser"),

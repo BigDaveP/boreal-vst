@@ -73,7 +73,7 @@ fn lines(category: Category) -> Vec<Line> {
             curve(60, |t| 0.9 * sin(t, 1.0)),
             curve(60, |t| 0.45 * sin(t, 2.0)),
         ],
-        Whammy => vec![curve(90, |t| 0.9 * sin(t + 2.2 * t * t, 1.0))],
+        Transposer => vec![curve(90, |t| 0.9 * sin(t + 2.2 * t * t, 1.0))],
         Harmonizer => vec![
             curve(60, |t| 0.55 + 0.4 * sin(t, 2.0)),
             curve(60, |t| -0.55 + 0.4 * sin(t, 2.0)),
