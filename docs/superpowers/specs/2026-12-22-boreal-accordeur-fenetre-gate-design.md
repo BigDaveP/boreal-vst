@@ -80,16 +80,24 @@ CLAMP éteinte : aucun des trois effets, le signal passe tel quel.
 
 ### 5.3 Ce qui doit être vrai
 
-Valeurs de départ, tirées de l'essai sur le riff de l'auteur : expandeur d'entrée sous THRESH + 12 dB, pente 0,5 dB par dB ; expandeur de sortie sous THRESH + 14 dB, pente 0,5. Le constructeur peut les ajuster pour satisfaire ces critères, mesurés sur 1,8 à 8 kHz avec un bruit de −62 dBFS ajouté à une prise propre et THRESH réglé sur ce bruit :
+*Révisé le 22 décembre 2026 après l'écoute de l'auteur. La première version commençait à baisser tout le son 10 dB au-dessus de THRESH et mangeait la résonance grave des palm mutes. L'auteur a retenu la version où le gate ferme d'abord les aigus et ne touche au corps que sous THRESH (« −42 est bon, −36 coupe encore »).*
 
-- Corde au-dessus de −34 dBFS : au plus 1 dB d'écart avec la même prise **sans bruit**.
-- Corde de −34 à −50 dBFS : au plus 2 dB d'écart (aujourd'hui : 5 à 10 dB de bruit en trop).
-- Corde sous −60 dBFS : au moins 25 dB de moins qu'aujourd'hui sans gate.
-- Note tenue : la descente est continue, sans saut de plus de 6 dB en 20 ms.
-- **Sur le vrai riff de l'auteur** (prise sèche, ses réglages, EMBER à 7,7), écart des aigus entre les moments joués (corde au-dessus de −30 dBFS) et les arrêts (corde sous −48 dBFS). Aujourd'hui : 0,3 dB, donc les arrêts sont aussi bruyants que les notes. Avec THRESH à −42 : au moins 6 dB ; à −36 : au moins 12 dB. Les moments joués ne bougent pas de plus de 0,5 dB. Cette prise reste locale : un test du dépôt reproduit la situation avec un signal fabriqué.
+Valeurs retenues (niveau de la corde par rapport à THRESH) :
+- **Expandeur d'entrée** : rien au-dessus de THRESH, pente 0,5 en dessous.
+- **Expandeur de sortie** : rien au-dessus de THRESH, pente 0,5 en dessous, puis 3 dB de plus par dB à partir de 6 dB sous THRESH, pour de vrais silences.
+- **Filtre de sortie** : 1,8 kHz à THRESH, une octave plus haut tous les 4 dB ; il disparaît du chemin entre 3 et 6 dB au-dessus de THRESH.
+
+Critères :
+- **Le jeu reste entier.** Corde au-dessus de THRESH : le corps (sous 1 kHz) perd au plus 0,5 dB. Corde 6 dB ou plus au-dessus : rien ne change.
+- **Une note ou un accord qui meurt descend d'un seul geste** : jamais de remontée de plus de 0,5 dB, jamais plus de 6 dB de chute en 20 ms. Vaut aussi pour deux cordes qui battent, jusqu'au drop A.
+- **Les silences sont vrais** : 6 dB sous THRESH, au moins 25 dB de moins sur 1,8 à 8 kHz ; 20 dB sous THRESH, au moins 55 dB.
+- **Le souffle sous une note qui meurt** : guitare bruyante (bruit simulé de −62 dBFS), note sombre arrivée à THRESH : au moins 6 dB d'aigus en moins que sans gate. Au-dessus de THRESH + 6 dB, le gate ne corrige pas le souffle sous la note : il y est transparent, et c'est ce que l'auteur a choisi. Ce point remplace l'ancien critère de 2 dB.
+- **L'attaque après un silence passe** : à THRESH −42, note de −20 dBFS, les 10 premières ms perdent au plus 1,5 dB.
+- **DECAY règle bien la fermeture** sur toute sa plage : 60 dB de chute en `decay_ms`, de 5 à 500 ms, à 15 % ou 5 ms près, une fois passé le maintien fixe de l'écoute.
+- **Sur le vrai riff de l'auteur** (prise sèche, ses réglages, DECAY 188), THRESH à −42 : les aigus des arrêts (corde sous −48 dBFS) baissent d'au moins 6 dB, les moments joués (au-dessus de −30 dBFS) ne bougent pas, et le corps perd au plus 0,5 dB tant que la corde est au-dessus de −48 dBFS. Cette prise reste locale : un test du dépôt reproduit la situation avec un signal fabriqué.
 - Aucune latence ajoutée. L'écoute de la corde est retardée de la latence d'EMBER et de l'ampli, pour que la sortie se referme au bon moment.
 
-Le bruit de −62 dBFS est **simulé** : la vraie guitare de l'auteur est beaucoup plus silencieuse (−94 dBFS). Ce qu'il entend vient surtout du gain d'EMBER et de l'ampli, qui remonte les petits bruits de cordes. La validation finale se fait à son oreille.
+La vraie guitare de l'auteur est très silencieuse (−94 dBFS). Ce qu'il entend vient surtout du gain d'EMBER et de l'ampli, qui remonte les petits bruits de cordes. La validation finale se fait à son oreille.
 
 ## 6. Approches considérées
 
