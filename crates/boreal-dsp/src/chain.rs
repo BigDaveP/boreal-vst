@@ -1,15 +1,20 @@
 //! The signal chain (spec §5.1), mono in, the same signal on both outputs:
 //!
 //! ```text
-//! input -> calibration -+-> CLAMP -> EMBER -> FORGE -> cabinet -> trim, volume -> L, R
-//!                       |
+//! input -> calibration -+-> CLAMP pre -> EMBER -> FORGE -> cabinet -> CLAMP post -> trim, volume -> L, R
+//!                       |       |                                        ^
+//!                       |       +------- the clean guitar's level -------+
 //!                       +-> tuner (always listens; mutes the output while on)
 //! ```
 //!
-//! A pedal's on/off crossfades over 5 ms between its output and its dry
-//! input. A bypassed pedal keeps running, so switching it back on fades in a
+//! CLAMP listens to the clean guitar and acts twice: on the guitar, and on
+//! the amplified sound, where the amplified noise is. It switches itself on
+//! and off.
+//!
+//! EMBER's on/off crossfades over 5 ms between its output and its dry
+//! input. Bypassed, it keeps running, so switching it back on fades in a
 //! processor that already has the input's history, and its dry path is
-//! delayed by the pedal's own latency: `latency()` never changes with the
+//! delayed by its own latency: `latency()` never changes with the
 //! switches, only with the sample rate.
 //!
 //! The tuner analyses every block, on or off (rule R45). Turning it on mutes
@@ -162,7 +167,6 @@ pub struct Chain {
     cal: Smoother,
     tuner: Tuner,
     clamp: Clamp,
-    clamp_bypass: Bypass,
     ember: Ember,
     ember_bypass: Bypass,
     forge: Forge,
@@ -172,7 +176,7 @@ pub struct Chain {
     mute: Smoother,
     in_meter: RmsMeter,
     out_meter: RmsMeter,
-    /// Working buffer and the bypasses' dry copy, `max_block` long.
+    /// Working buffer and the bypass's dry copy, `max_block` long.
     buf: Vec<f32>,
     dry: Vec<f32>,
 }
@@ -211,7 +215,6 @@ impl Chain {
             cal: Smoother::new(SMOOTH_MS),
             tuner: Tuner::new(48_000.0),
             clamp: Clamp::new(),
-            clamp_bypass: Bypass::new(),
             ember: Ember::new(),
             ember_bypass: Bypass::new(),
             forge: Forge::new(),
@@ -236,16 +239,16 @@ impl Chain {
         let s = self.settings;
         // Each processor gets the settings before `prepare`, which snaps
         // its smoothing to them: a fresh activation does not ramp.
-        self.clamp.set(&s.clamp);
-        self.clamp.prepare(sr, max_block);
         self.ember.set(&s.ember);
         self.ember.prepare(sr, max_block);
         self.forge.set(&s.forge);
         self.forge.prepare(sr, max_block);
         self.cab.set(&s.cab);
         self.cab.prepare(sr, max_block);
-        self.clamp_bypass
-            .prepare(sr, self.clamp.latency(), s.clamp_on);
+        self.clamp.set(s.clamp_on, &s.clamp);
+        // The path from `pre` to `post`. The cabinet reports no latency: its
+        // IR peaks within 0.2 ms, and CLAMP opens that much ahead of it.
+        self.clamp.prepare(sr, max_block, self.latency());
         self.ember_bypass
             .prepare(sr, self.ember.latency(), s.ember_on);
         self.tuner = Tuner::new(sr);
@@ -267,8 +270,7 @@ impl Chain {
     pub fn set(&mut self, s: &ChainSettings) {
         self.settings = *s;
         self.cal.set_target(cal_gain(s.cal_dbfs));
-        self.clamp.set(&s.clamp);
-        self.clamp_bypass.set(s.clamp_on);
+        self.clamp.set(s.clamp_on, &s.clamp);
         self.ember.set(&s.ember);
         self.ember_bypass.set(s.ember_on);
         self.forge.set(&s.forge);
@@ -286,11 +288,8 @@ impl Chain {
         self.ember.reset();
         self.forge.reset();
         self.cab.reset();
-        for b in [&mut self.clamp_bypass, &mut self.ember_bypass] {
-            b.dry_delay.reset();
-        }
+        self.ember_bypass.dry_delay.reset();
         let s = self.settings;
-        self.clamp_bypass.mix.snap(Bypass::target(s.clamp_on));
         self.ember_bypass.mix.snap(Bypass::target(s.ember_on));
         self.cal.snap(cal_gain(s.cal_dbfs));
         self.volume.snap(volume_gain(s.out_db));
@@ -323,10 +322,11 @@ impl Chain {
         }
         self.in_meter.push(buf);
         self.tuner.push(buf);
-        self.clamp_bypass.process(&mut self.clamp, buf, dry);
+        self.clamp.pre(buf);
         self.ember_bypass.process(&mut self.ember, buf, dry);
         self.forge.process(buf);
         self.cab.process(buf);
+        self.clamp.post(buf);
         for ((&x, l), r) in buf.iter().zip(out_l.iter_mut()).zip(out_r.iter_mut()) {
             let y = x * self.volume.next() * self.mute.next();
             let y = if y.abs() < 1e-18 { 0.0 } else { y };
@@ -339,7 +339,7 @@ impl Chain {
     /// Added latency in samples at the `prepare` rate: EMBER's and FORGE's
     /// oversamplers. Constant for a given rate, whatever the switches.
     pub fn latency(&self) -> usize {
-        self.clamp.latency() + self.ember.latency() + self.forge.latency() + self.cab.latency()
+        self.ember.latency() + self.forge.latency() + self.cab.latency()
     }
 
     /// The tuner's latest reading, on or off; `None` while it hears no clear

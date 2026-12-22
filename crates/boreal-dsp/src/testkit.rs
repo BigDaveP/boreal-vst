@@ -1,6 +1,7 @@
 //! Test signals and checks shared by the DSP tests (feature `testkit`).
 
 use crate::Mono;
+use crate::util::{Biquad, BiquadKind};
 use realfft::RealFftPlanner;
 
 fn dbfs_to_amp(dbfs: f32) -> f32 {
@@ -70,6 +71,28 @@ pub fn rms_db(x: &[f32]) -> f32 {
 pub fn peak_db(x: &[f32]) -> f32 {
     let p = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     20.0 * p.max(1e-15).log10()
+}
+
+/// Fourth-order Butterworth filter (24 dB per octave).
+fn butterworth4(x: &[f32], sr: f32, kind: BiquadKind, hz: f32) -> Vec<f32> {
+    let mut stages = [0.541_196_1, 1.306_563].map(|q| {
+        let mut b = Biquad::default();
+        b.set(kind, sr, hz, q, 0.0);
+        b
+    });
+    x.iter()
+        .map(|&v| stages.iter_mut().fold(v, |v, b| b.tick(v)))
+        .collect()
+}
+
+/// `x` above `hz`.
+pub fn highs(x: &[f32], sr: f32, hz: f32) -> Vec<f32> {
+    butterworth4(x, sr, BiquadKind::HighPass, hz)
+}
+
+/// `x` between `lo` and `hi` Hz.
+pub fn band(x: &[f32], sr: f32, lo: f32, hi: f32) -> Vec<f32> {
+    butterworth4(&highs(x, sr, lo), sr, BiquadKind::LowPass, hi)
 }
 
 fn blackman_harris(n: usize) -> Vec<f32> {

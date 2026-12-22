@@ -387,6 +387,27 @@ mod tests {
         assert_eq!(ids, want);
     }
 
+    /// The new gate keeps the saved projects' values: same identifiers, same
+    /// ranges (automation is stored normalized), same defaults.
+    #[test]
+    fn clamp_params_unchanged() {
+        let p = BorealParams::default();
+        let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
+        for id in ["clamp_on", "clamp_thresh", "clamp_decay"] {
+            assert!(ids.iter().any(|i| i == id), "{id} is gone");
+        }
+        let c = &p.clamp;
+        assert!(!c.on.default_plain_value());
+        for (param, min, max, default) in [
+            (&c.thresh, -90.0, -20.0, -60.0),
+            (&c.decay, 5.0, 500.0, 60.0),
+        ] {
+            assert_eq!(param.preview_plain(0.0), min);
+            assert_eq!(param.preview_plain(1.0), max);
+            assert_eq!(param.default_plain_value(), default);
+        }
+    }
+
     /// Every parameter reaches its own field of the chain settings: moving
     /// any one of them away from its default changes the settings, and no
     /// two parameters change them the same way.

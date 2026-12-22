@@ -1,6 +1,7 @@
 use boreal_dsp::amp::ForgeChannelSettings;
 use boreal_dsp::chain::{Chain, ChainSettings};
 use boreal_dsp::testkit::*;
+use boreal_dsp::util::{OnePole, db_to_gain};
 
 #[global_allocator]
 static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
@@ -279,6 +280,176 @@ fn chain_latency_budget() {
             (best_lag as i64 - lat as i64).abs() <= 1,
             "sr {sr}: latency() {lat}, cross-correlation peak at {best_lag}"
         );
+    }
+}
+
+const CLAMP_RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
+
+/// A high-gain sound: the overdrive pushed hard into channel 3.
+fn high_gain(clamp_on: bool, thresh_db: f32) -> ChainSettings {
+    let mut s = ChainSettings {
+        clamp_on,
+        ember_on: true,
+        ..ChainSettings::default()
+    };
+    s.clamp.thresh_db = thresh_db;
+    s.clamp.decay_ms = 188.0;
+    s.ember.drive = 7.7;
+    s.ember.tone = 8.1;
+    s.ember.level = 8.4;
+    s.forge.channel = 3;
+    s.forge.ch[2].gain = 6.9;
+    s
+}
+
+/// A plucked-string stand-in: a sawtooth through a low-pass at 800 Hz, at
+/// `rms` dBFS.
+fn string(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
+    let n = (secs * sr) as usize;
+    let mut lp = OnePole::default();
+    lp.set(800.0, sr);
+    let mut x: Vec<f32> = (0..n)
+        .map(|i| lp.lowpass(2.0 * (i as f32 * hz / sr + 0.5).fract() - 1.0))
+        .collect();
+    let g = db_to_gain(rms - rms_db(&x));
+    x.iter_mut().for_each(|v| *v *= g);
+    x
+}
+
+/// A held note rich in harmonics, at `rms` dBFS: 40 partials at 1/k, a
+/// little sharp of the harmonics as a stiff string's are, and out of step
+/// with each other. Not a sawtooth: its partials are all in step, and this
+/// much gain squares it into a wave with few highs of its own. The hiss then
+/// adds about 13 dB of highs under a loud note, where the gate must leave the
+/// sound alone: that would measure the amp, not the gate.
+fn held_note(sr: f32, hz: f32, rms: f32, secs: f32) -> Vec<f32> {
+    use std::f64::consts::TAU;
+    let n = (secs * sr) as usize;
+    let phases = noise(1, 0.0, 40);
+    let mut x = vec![0.0f32; n];
+    for (k, &phase) in phases.iter().enumerate() {
+        let kf = (k + 1) as f64;
+        let step = TAU * hz as f64 * kf * (1.0 + 1e-4 * kf * kf).sqrt() / sr as f64;
+        for (i, v) in x.iter_mut().enumerate() {
+            *v += ((step * i as f64 + TAU * phase as f64).sin() / kf) as f32;
+        }
+    }
+    let g = db_to_gain(rms - rms_db(&x));
+    x.iter_mut().for_each(|v| *v *= g);
+    x
+}
+
+/// `x` plus white noise at `rms` dBFS.
+fn with_noise(x: &[f32], seed: u64, rms: f32) -> Vec<f32> {
+    // Uniform noise: its RMS is 4.77 dB under its peak.
+    let hiss = noise(seed, rms + 4.7712, x.len());
+    x.iter().zip(&hiss).map(|(a, b)| a + b).collect()
+}
+
+/// Mean power, in dB, of the windows of `w` samples that `keep` picks by
+/// their index.
+fn windows_db(x: &[f32], w: usize, keep: impl Fn(usize) -> bool) -> f32 {
+    let kept: Vec<f32> = x
+        .chunks_exact(w)
+        .enumerate()
+        .filter(|(i, _)| keep(*i))
+        .flat_map(|(_, c)| c.iter().copied())
+        .collect();
+    assert!(!kept.is_empty());
+    rms_db(&kept)
+}
+
+/// A muted riff through a high-gain amp: the stops come out as loud as the
+/// notes, and CLAMP turns them down without touching the notes. Each stop is
+/// measured once DECAY's fall is over.
+#[test]
+fn chain_clamp_cuts_noise_while_playing() {
+    // On a 10 ms grid: 240 ms bursts, then stops of `stop` windows, measured
+    // from the window `from` on.
+    let burst = 24;
+    for (decay_ms, stop, from) in [(188.0, 16, 12), (60.0, 8, 5)] {
+        for sr in CLAMP_RATES {
+            let w = (0.010 * sr) as usize;
+            let mut x = Vec::new();
+            for k in 0..8 {
+                let hz = [73.4, 98.0][k % 2];
+                x.extend(&string(sr, hz, -18.0, 1.0)[..burst * w]);
+                x.extend(&string(sr, hz, -52.0, 1.0)[..stop * w]);
+            }
+            let x = with_noise(&x, 41, -90.0);
+            let highs_of = |clamp_on: bool, thresh: f32| {
+                let mut s = high_gain(clamp_on, thresh);
+                s.clamp.decay_ms = decay_ms;
+                let mut c = make(sr, &s, 64);
+                let lat = c.latency();
+                let (y, _) = run(&mut c, &x, &[64]);
+                // On the input's grid; the first burst only warms the amp up.
+                let y = &highs(&y, sr, 1800.0)[lat..];
+                let period = burst + stop;
+                (
+                    windows_db(y, w, |i| i >= period && i % period < burst),
+                    windows_db(y, w, |i| i >= period && i % period >= burst + from),
+                )
+            };
+            let (off_play, off_stop) = highs_of(false, -42.0);
+            for (thresh, want) in [(-42.0, 6.0), (-36.0, 12.0)] {
+                let (play, stop) = highs_of(true, thresh);
+                let deeper = (play - stop) - (off_play - off_stop);
+                let moved = play - off_play;
+                let case = format!("sr {sr}, DECAY {decay_ms}, THRESH {thresh}");
+                println!("{case}: stops {deeper:.1} dB deeper, notes move {moved:.2} dB");
+                assert!(deeper >= want, "{case}: stops only {deeper} dB deeper");
+                assert!(moved.abs() <= 0.5, "{case}: notes move {moved} dB");
+            }
+        }
+    }
+}
+
+/// A hissing guitar into the same amp, THRESH set on its hiss: the notes
+/// sound like the same notes without hiss, and the silences are silent.
+#[test]
+fn chain_clamp_recovers_a_noisy_guitar() {
+    for sr in CLAMP_RATES {
+        let band_db = |x: &[f32], s: &ChainSettings| {
+            let (y, _) = run(&mut make(sr, s, 64), x, &[64]);
+            rms_db(&band(&y, sr, 1800.0, 8000.0)[(0.5 * sr) as usize..])
+        };
+        let (on, off) = (high_gain(true, -60.0), high_gain(false, -60.0));
+        for (level, most) in [(-30.0, 1.0), (-42.0, 2.0), (-50.0, 2.0)] {
+            let clean = held_note(sr, 110.0, level, 1.5);
+            let d = band_db(&with_noise(&clean, 43, -62.0), &on) - band_db(&clean, &off);
+            println!("sr {sr}: note at {level} dBFS, {d:.2} dB from the clean guitar");
+            assert!(d.abs() <= most, "sr {sr}: note at {level}: {d} dB");
+        }
+        let hiss = with_noise(&silence((1.5 * sr) as usize), 43, -62.0);
+        let less = band_db(&hiss, &off) - band_db(&hiss, &on);
+        println!("sr {sr}: no note, {less:.1} dB less hiss");
+        assert!(less >= 25.0, "sr {sr}: only {less} dB less hiss");
+    }
+}
+
+/// THRESH low, as the saved projects have it: a loud string sounds exactly
+/// as it does without CLAMP.
+#[test]
+fn chain_author_threshold_is_unchanged_when_loud() {
+    for sr in CLAMP_RATES {
+        let mut x = Vec::new();
+        for k in 0..4 {
+            x.extend(string(sr, [73.4, 98.0][k % 2], -18.0, 0.24));
+        }
+        let x = with_noise(&x, 47, -90.0);
+        let (on, _) = run(&mut make(sr, &high_gain(true, -61.0), 64), &x, &[64]);
+        let (off, _) = run(&mut make(sr, &high_gain(false, -61.0), 64), &x, &[64]);
+        let from = (0.2 * sr) as usize;
+        assert!(rms_db(&off[from..]) > -40.0, "no output");
+        let first_ok = (0..x.len())
+            .rfind(|&i| on[i] != off[i])
+            .map_or(0, |i| i + 1);
+        println!(
+            "sr {sr}: identical from {:.0} ms",
+            1000.0 * first_ok as f32 / sr
+        );
+        assert_eq!(on[from..], off[from..], "sr {sr}");
     }
 }
 
