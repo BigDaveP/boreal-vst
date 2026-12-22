@@ -237,7 +237,7 @@ fn nearest_string(hz: f32, a4: f32, strings: &[i32], flats: u8) -> Option<NoteRe
 /// How long the last reading stays on after the pitch is lost, seconds.
 pub const HOLD_S: f64 = 1.0;
 
-/// A new note shows once it has been read this long without a break,
+/// A new note shows once it has been read this long, no other between,
 /// seconds: at an attack, or in a chord, the detector reads octaves and
 /// letters that are not there, for a few hundredths of a second each.
 pub const CONFIRM_S: f64 = 0.07;
@@ -247,6 +247,10 @@ pub const CONFIRM_OCTAVE_S: f64 = 0.12;
 /// time it was read: a late frame alone never confirms a note, it takes
 /// three that agree.
 const CONFIRM_STEP_S: f64 = CONFIRM_S / 2.0;
+/// A silence this long at most, seconds, only pauses that time: the detector
+/// loses the pitch for a moment at each pick. After a longer one it starts
+/// again.
+const PAUSE_S: f64 = 0.06;
 
 /// The pitch to show: the last note confirmed ([`CONFIRM_S`]), kept
 /// [`HOLD_S`] after it is last heard. Its deviation follows each reading at
@@ -263,10 +267,30 @@ pub struct TunerHold {
 #[derive(Clone, Copy, Debug)]
 struct Unconfirmed {
     hz: f32,
-    /// How long it has been read without a break, seconds…
+    /// How long it has been read, seconds, pauses left out…
     read_s: f64,
     /// …up to this time.
     at: f64,
+    /// Not read since this time.
+    silent: Option<f64>,
+}
+
+impl Unconfirmed {
+    /// Not read at `now_s`: still the same try, unless the silence is too
+    /// long. The frame before may be long past, and hide some of it.
+    fn pause(self, now_s: f64) -> Option<Self> {
+        let silent = self.silent.or(Some(now_s));
+        (now_s - self.at <= PAUSE_S).then_some(Self { silent, ..self })
+    }
+
+    /// How long it has been read when it is again at `now_s`.
+    fn read_until(&self, now_s: f64) -> f64 {
+        match self.silent {
+            None => self.read_s + (now_s - self.at).clamp(0.0, CONFIRM_STEP_S),
+            Some(since) if now_s - since <= PAUSE_S => self.read_s,
+            Some(_) => 0.0,
+        }
+    }
 }
 
 impl TunerHold {
@@ -282,13 +306,13 @@ impl TunerHold {
         self.shown = self.shown.filter(|&(_, at)| now_s - at <= HOLD_S);
         let shown = self.shown.and_then(|(hz, _)| read(hz, a4, mode));
         let Some(heard) = read(hz, a4, mode) else {
-            self.next = None;
+            self.next = self.next.and_then(|n| n.pause(now_s));
             return shown;
         };
         if shown.is_none_or(|s| s.note() != heard.note()) {
             let read_s = match self.next {
                 Some(n) if read(n.hz, a4, mode).map(|r| r.note()) == Some(heard.note()) => {
-                    n.read_s + (now_s - n.at).clamp(0.0, CONFIRM_STEP_S)
+                    n.read_until(now_s)
                 }
                 _ => 0.0,
             };
@@ -301,6 +325,7 @@ impl TunerHold {
                     hz,
                     read_s,
                     at: now_s,
+                    silent: None,
                 });
                 return shown;
             }

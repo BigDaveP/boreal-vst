@@ -449,8 +449,11 @@ fn a_stray_reading_is_never_held() {
     for fps in [30.0, 57.0, 60.0, 144.0] {
         let seen = shown(fps, &[(0.0, 0.2), (77.782, 0.05), (0.0, 1.5)]);
         assert_eq!(notes(&seen), [None], "{fps} images a second");
-        // Nor do strays of the same note add up over the silences between.
-        let strays = [(77.782, 0.04), (0.0, 0.04)].repeat(5);
+        // Nor do strays of the same note add up over longer silences, or
+        // over short ones the time in between.
+        let strays = [(77.782, 0.05), (0.0, 0.1)].repeat(5);
+        assert_eq!(notes(&shown(fps, &strays)), [None], "{fps} images a second");
+        let strays = [(77.782, 0.5 / fps), (0.0, 0.034)].repeat(9);
         assert_eq!(notes(&shown(fps, &strays)), [None], "{fps} images a second");
 
         // Heard until 0.5 s; strays at 0.9 s, and just before the end.
@@ -471,7 +474,74 @@ fn a_stray_reading_is_never_held() {
     }
 }
 
-/// A new note shows once it has been read for about 70 ms without a break,
+/// The detector loses the pitch for a moment at each pick: a silence of
+/// 60 ms at most pauses the time a new note has been read, and is not part of
+/// it. A longer one, or another note, starts it again.
+#[test]
+fn a_pick_pauses_the_confirmation() {
+    // Every millisecond: when D3 shows, in ms after the first reading.
+    let shows = |pitches: &[(f32, f64)]| {
+        let seen = shown(1000.0, pitches);
+        seen.iter().position(|r| r.map(name) == D3)
+    };
+    let near_ms = |got: Option<usize>, want: usize| got.is_some_and(|ms| ms.abs_diff(want) <= 3);
+    // 40 ms, a silence, and the 30 ms left: later by the silence.
+    for silence in [10, 30, 58] {
+        let gap = f64::from(silence) / 1000.0;
+        let at = shows(&[(D3_HZ, 0.04), (0.0, gap), (D3_HZ, 0.2)]);
+        assert!(near_ms(at, 70 + silence as usize), "{silence} ms: {at:?}");
+    }
+    // Two picks.
+    let twice = [(D3_HZ, 0.03), (0.0, 0.05), (D3_HZ, 0.03), (0.0, 0.05)];
+    let at = shows(&[&twice[..], &[(D3_HZ, 0.2)]].concat());
+    assert!(near_ms(at, 170), "{at:?}");
+    // Not long enough without the silence.
+    let short = [(D3_HZ, 0.03), (0.0, 0.05), (D3_HZ, 0.03), (0.0, 0.3)];
+    assert_eq!(shows(&short), None);
+
+    // Longer: the 70 ms start again.
+    for silence in [62, 100, 500] {
+        let gap = f64::from(silence) / 1000.0;
+        let at = shows(&[(D3_HZ, 0.06), (0.0, gap), (D3_HZ, 0.2)]);
+        assert!(near_ms(at, 130 + silence as usize), "{silence} ms: {at:?}");
+    }
+    // Another note in the silence: again.
+    let other = [(D3_HZ, 0.06), (0.0, 0.01), (110.0, 0.005), (0.0, 0.01)];
+    let at = shows(&[&other[..], &[(D3_HZ, 0.2)]].concat());
+    assert!(near_ms(at, 155), "{at:?}");
+
+    // An octave from the note shown, 120 ms are read in the same way.
+    let octave = [(73.416, 0.3), (D3_HZ, 0.08), (0.0, 0.05), (D3_HZ, 0.2)];
+    let at = shows(&octave);
+    assert!(near_ms(at, 470), "{at:?}");
+
+    // A late frame on either side of a silence may hide a longer one.
+    for late in [[0.05, 0.4, 0.42], [0.05, 0.07, 0.42]] {
+        let mut hold = TunerHold::default();
+        for i in 0..4 {
+            let now = f64::from(i) / 60.0;
+            assert_eq!(hold.update(D3_HZ, A4, chromatic(0), now), None);
+        }
+        for (now, hz) in late.into_iter().zip([D3_HZ, 0.0, D3_HZ]) {
+            assert_eq!(hold.update(hz, A4, chromatic(0), now), None, "{late:?}");
+        }
+        let after = hold.update(D3_HZ, A4, chromatic(0), 0.47);
+        assert_eq!(after, None, "{late:?}");
+    }
+}
+
+/// At a window's frame rates, a note picked fast, four times lost for 34 ms,
+/// shows.
+#[test]
+fn a_note_picked_fast_shows() {
+    for fps in [30.0, 57.0, 60.0, 144.0] {
+        let picks = [(D3_HZ, 0.067), (0.0, 0.034)].repeat(4);
+        let seen = shown(fps, &[&[(110.0, 0.5)], &picks[..]].concat());
+        assert_eq!(notes(&seen).last(), Some(&D3), "{fps} images a second");
+    }
+}
+
+/// A new note shows once it has been read for about 70 ms,
 /// one an octave away for 120 ms: always under 150 ms, whatever the frame
 /// rate.
 #[test]
