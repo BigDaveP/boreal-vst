@@ -127,6 +127,12 @@ pub extern "C" fn output(right: u32) -> *const f32 {
     with(|b, _, _| b.output[usize::from(right != 0)].as_ptr() as usize) as *const f32
 }
 
+/// The last samples out of a pedal, before the amp.
+#[unsafe(no_mangle)]
+pub extern "C" fn pedal_out(of: u32) -> *const f32 {
+    with(|b, _, _| b.pedal_out(side(of)).as_ptr() as usize) as *const f32
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn process(n: usize) {
     with(|b, _, _| b.process(n.min(BLOCK)));
@@ -149,7 +155,7 @@ pub extern "C" fn peaks(count: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn response(i: usize, count: usize) {
     with(|b, _, n| {
-        if let Some(p) = b.edited() {
+        if let Some(p) = b.newest() {
             n.iter_mut()
                 .take(count)
                 .for_each(|v| *v = p.response_db(i, *v));
@@ -161,7 +167,7 @@ pub extern "C" fn response(i: usize, count: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn transfer(i: usize, count: usize) {
     with(|b, _, n| {
-        if let Some(p) = b.edited() {
+        if let Some(p) = b.newest() {
             n.iter_mut()
                 .take(count)
                 .for_each(|v| *v = p.transfer(i, *v));

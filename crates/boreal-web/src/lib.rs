@@ -17,10 +17,25 @@ use boreal_dsp::util::{OnePole, Smoother, db_to_gain};
 /// Largest block of `process`: what an audio worklet asks for.
 pub const BLOCK: usize = 128;
 const FADE_MS: f32 = 12.0;
+const SETTLE: u32 = 4;
 /// The two rigs are compared over about this long.
 const LEVEL_MS: f32 = 800.0;
 /// The original is moved by this much at most to match the other, dB.
 const MATCH_DB: f32 = 24.0;
+
+/// A page is not a mixing desk: it plays twice as loud as the plugin,
+/// and rounds off the few peaks that go too high.
+const LOUDER: f32 = 2.0;
+
+fn limit(x: f32) -> f32 {
+    const KNEE: f32 = 0.7;
+    let over = x.abs() - KNEE;
+    if over <= 0.0 {
+        x
+    } else {
+        (KNEE + (1.0 - KNEE) * (over / (1.0 - KNEE)).tanh()).copysign(x)
+    }
+}
 
 /// The pedal being worked on, and the one it started from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,13 +44,25 @@ pub enum Side {
     Original = 1,
 }
 
+type Pair = [BlockPedal; 2];
+
 struct Rig {
-    pedal: Option<[BlockPedal; 2]>,
+    pedal: Option<Pair>,
+    /// The one it replaces, heard less and less while `swap` goes from 0 to 1,
+    /// and the one that waits for the end of it.
+    leaving: Option<Pair>,
+    waiting: Option<Pair>,
+    swap: Smoother,
+    /// Blocks a new pedal still has to run unheard: a filter that starts in the
+    /// middle of a note gives a thump.
+    settle: u32,
     /// Alone, the pedal is in the clean sound's way: 0 off, 1 on.
     on: Smoother,
     amp: Forge,
     cab: Cab,
     out: [[f32; BLOCK]; 2],
+    /// Out of the pedal, before the amp: what an oscilloscope on the pedal shows.
+    pedal_out: [f32; BLOCK],
     /// Its loudness: the sound without its lows, squared, averaged.
     low: OnePole,
     power: f32,
@@ -46,14 +73,22 @@ impl Rig {
         let mut on = Smoother::new(FADE_MS);
         on.prepare(sr);
         on.snap(1.0);
+        let mut swap = Smoother::new(FADE_MS);
+        swap.prepare(sr);
+        swap.snap(1.0);
         let mut low = OnePole::default();
         low.set(180.0, sr);
         let mut rig = Self {
             pedal: None,
+            leaving: None,
+            waiting: None,
+            swap,
+            settle: 0,
             on,
             amp: Forge::new(),
             cab: Cab::new(),
             out: [[0.0; BLOCK]; 2],
+            pedal_out: [0.0; BLOCK],
             low,
             power: 0.0,
         };
@@ -62,40 +97,81 @@ impl Rig {
         rig
     }
 
-    fn process(&mut self, input: &[f32], after: bool, amp: bool, slow: f32) {
-        let n = input.len();
-        let [l, r] = &mut self.out;
-        let (l, r) = (&mut l[..n], &mut r[..n]);
-        l.copy_from_slice(input);
-        let mut dry = [[0.0; BLOCK]; 2];
-        let mut fade = [0.0; BLOCK];
+    fn put(&mut self, pair: Pair) {
+        if self.leaving.is_some() {
+            self.waiting = Some(pair);
+        } else {
+            self.leaving = self.pedal.replace(pair);
+            if self.leaving.is_some() {
+                self.swap.snap(0.0);
+                self.settle = SETTLE;
+            }
+        }
+    }
+
+    /// The pedal's sound in place of the clean one, on one side or both.
+    fn play(&mut self, sides: &mut [&mut [f32]]) {
+        let n = sides.first().map_or(0, |s| s.len());
+        let (mut fade, mut swap) = ([0.0; BLOCK], [1.0; BLOCK]);
         fade[..n].iter_mut().for_each(|f| *f = self.on.next());
-        let blend = |wet: &mut [f32], dry: &[f32]| {
-            for ((w, d), f) in wet.iter_mut().zip(dry).zip(&fade) {
+        if self.settle > 0 {
+            self.settle -= 1;
+            if self.settle == 0 {
+                self.swap.set_target(1.0);
+            }
+        }
+        swap[..n].iter_mut().for_each(|f| *f = self.swap.next());
+        let Some(pair) = &mut self.pedal else { return };
+        for (i, side) in sides.iter_mut().enumerate() {
+            let (mut dry, mut old) = ([0.0; BLOCK], [0.0; BLOCK]);
+            dry[..n].copy_from_slice(side);
+            pair[i].process(side);
+            if let Some(l) = &mut self.leaving {
+                old[..n].copy_from_slice(&dry[..n]);
+                l[i].process(&mut old[..n]);
+                for ((w, o), f) in side.iter_mut().zip(&old).zip(&swap) {
+                    *w = o + (*w - o) * f;
+                }
+            }
+            for ((w, d), f) in side.iter_mut().zip(&dry).zip(&fade) {
                 *w = d + (*w - d) * f;
             }
-        };
-        if !after && let Some([p, _]) = &mut self.pedal {
-            dry[0][..n].copy_from_slice(l);
-            p.process(l);
-            blend(l, &dry[0]);
+        }
+        if swap[n - 1] >= 1.0
+            && self.leaving.take().is_some()
+            && let Some(next) = self.waiting.take()
+        {
+            self.put(next);
+        }
+    }
+
+    fn process(&mut self, input: &[f32], after: bool, amp: bool, slow: f32) {
+        if input.is_empty() {
+            return;
+        }
+        let mut out = std::mem::replace(&mut self.out, [[0.0; BLOCK]; 2]);
+        let n = input.len();
+        let [l, r] = &mut out;
+        let (l, r) = (&mut l[..n], &mut r[..n]);
+        l.copy_from_slice(input);
+        if !after {
+            self.play(&mut [l]);
+            self.pedal_out[..n].copy_from_slice(l);
         }
         if amp {
             self.amp.process(l);
             self.cab.process(l);
         }
         r.copy_from_slice(l);
-        if after && let Some([a, b]) = &mut self.pedal {
-            dry[0][..n].copy_from_slice(l);
-            a.process(l);
-            b.process(r);
-            blend(l, &dry[0]);
-            blend(r, &dry[0]);
+        if after {
+            self.play(&mut [l, r]);
+            self.pedal_out[..n].copy_from_slice(l);
         }
         for (a, b) in l.iter().zip(r.iter()) {
             let x = self.low.highpass(0.5 * (a + b));
             self.power += slow * (x * x - self.power);
         }
+        self.out = out;
     }
 }
 
@@ -136,8 +212,8 @@ impl Bench {
         }
     }
 
-    /// Puts a pedal in a rig. `keep` holds the knobs where they are, for a
-    /// change of its circuit.
+    /// Puts a pedal in a rig, its knobs at `knobs`. One that plays already
+    /// fades out, so a circuit can change while it is heard.
     pub fn load(&mut self, side: Side, file: &str, knobs: &[f32]) -> Result<(), String> {
         let pedal = Pedal::parse(file).map_err(|e| e.to_string())?;
         let mut pair = [BlockPedal::new(&pedal), BlockPedal::right(&pedal)];
@@ -146,14 +222,18 @@ impl Bench {
                 p.set(i, v);
             }
             p.prepare(self.sr, BLOCK);
+            // Its values are read as it runs: a moment of silence, and its
+            // curves can be drawn.
+            p.process(&mut [0.0; 32]);
         }
-        self.rigs[side as usize].pedal = Some(pair);
+        self.rigs[side as usize].put(pair);
         Ok(())
     }
 
     pub fn knob(&mut self, side: Side, i: usize, v: f32) {
-        if let Some(pair) = &mut self.rigs[side as usize].pedal {
-            pair.iter_mut().for_each(|p| p.set(i, v));
+        let r = &mut self.rigs[side as usize];
+        for p in r.pedal.iter_mut().chain(&mut r.waiting).flatten() {
+            p.set(i, v);
         }
     }
 
@@ -186,6 +266,18 @@ impl Bench {
         self.rigs[0].pedal.as_mut().map(|p| &mut p[0])
     }
 
+    /// The last pedal put in the edited rig, heard already or not: the one whose
+    /// curves are drawn.
+    pub fn newest(&mut self) -> Option<&BlockPedal> {
+        let r = &self.rigs[0];
+        r.waiting.as_ref().or(r.pedal.as_ref()).map(|p| &p[0])
+    }
+
+    /// The last samples out of a pedal, before the amp.
+    pub fn pedal_out(&self, side: Side) -> &[f32; BLOCK] {
+        &self.rigs[side as usize].pedal_out
+    }
+
     /// `n` samples of `input` to `output`.
     pub fn process(&mut self, n: usize) {
         let n = n.min(BLOCK);
@@ -198,7 +290,7 @@ impl Bench {
             let g = (edited.power / original.power).sqrt();
             self.level.set_target(g.clamp(1.0 / most, most));
         }
-        let trim = db_to_gain(OUTPUT_TRIM_DB) * if self.amp { 1.0 } else { 2.0 };
+        let trim = LOUDER * db_to_gain(OUTPUT_TRIM_DB) * if self.amp { 1.0 } else { 2.0 };
         for i in 0..n {
             let (side, level) = (self.side.next(), self.level.next());
             let g = self.volume.next() * trim;
@@ -207,7 +299,7 @@ impl Bench {
                 .iter_mut()
                 .zip(edited.out.iter().zip(&original.out))
             {
-                o[i] = (g * (e[i] * (1.0 - side) + a[i] * side * level)).clamp(-1.0, 1.0);
+                o[i] = limit(g * (e[i] * (1.0 - side) + a[i] * side * level));
             }
         }
     }
@@ -252,6 +344,52 @@ mod tests {
             let original = rms(&mut b, 2.0);
             assert!((edited - original).abs() < 0.5, "{edited} / {original}");
         }
+    }
+
+    /// A curve drawn with the mouse loads the pedal again and again while it
+    /// plays: no jump larger than those of the sound itself.
+    #[test]
+    fn a_circuit_changes_without_a_click() {
+        let step = |change: bool| {
+            let mut b = Bench::new(48_000.0);
+            b.set_amp(false, &ForgeSettings::default());
+            b.load(Side::Edited, EMBER, &[3.0, 5.0, 5.0]).unwrap();
+            let (mut last, mut most, mut t) = (0.0f32, 0.0f32, 0.0f32);
+            for k in 0..600 {
+                for x in &mut b.input {
+                    *x = 0.2 * (t * std::f32::consts::TAU).sin();
+                    t = (t + 110.0 / 48_000.0).fract();
+                }
+                if change && k > 100 && k % 3 == 0 {
+                    b.load(Side::Edited, EMBER, &[3.0, 5.0, 5.0]).unwrap();
+                }
+                b.process(BLOCK);
+                for &v in &b.output[0] {
+                    if k > 50 {
+                        most = most.max((v - last).abs());
+                    }
+                    last = v;
+                }
+            }
+            most
+        };
+        let (still, changing) = (step(false), step(true));
+        assert!(changing < 1.5 * still, "{changing} / {still}");
+    }
+
+    /// A page that only draws curves never calls `process`.
+    #[test]
+    fn curves_are_those_of_the_last_pedal_without_playing() {
+        let curve = |name| {
+            format!(
+                r#"{{"knobs":[],"sound":{{"version":1,"trims":[],"circuit":[{{"id":"c","block":"clip","curve":"{name}"}}]}}}}"#
+            )
+        };
+        let mut b = Bench::new(48_000.0);
+        for name in ["soft", "hard", "fold", "hard"] {
+            b.load(Side::Edited, &curve(name), &[]).unwrap();
+        }
+        assert_eq!(b.newest().unwrap().transfer(0, 3.0), 1.0);
     }
 
     #[test]
