@@ -5,6 +5,7 @@
 use super::Scene;
 use crate::assets::Jacks;
 use crate::layout::{Line, Spot};
+use crate::widgets::model;
 use egui::epaint::CubicBezierShape;
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 
@@ -148,9 +149,9 @@ pub fn over_stage(scene: &Scene, spots: &[Spot], zoom: f32, two_rows: bool, bypa
     let width = WIDTH * zoom.max(0.75);
     let o = scene.origin.to_vec2();
     let of = |part| spots.iter().filter(move |s: &&Spot| s.place.part == part);
-    let forge = scene.object("forge_a");
-    let [jx, jy] = forge.object.input.unwrap_or_default();
-    let jack = forge.at + vec2(jx, jy);
+    let amp = scene.object(model::object(scene.bridge));
+    let [jx, jy] = amp.object.input.unwrap_or_default();
+    let jack = amp.at + vec2(jx, jy);
     // Beside the head, on the way down to its input.
     let turn = jack + vec2(70.0, -155.0);
     let arrive = [turn, turn + vec2(22.0, 160.0), jack + vec2(60.0, 0.0), jack];

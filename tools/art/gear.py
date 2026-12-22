@@ -52,11 +52,11 @@ def ticks(cx, cy, r, n=11, color='var(--ink-200)', w=1.2, length=3.5):
     return ''.join(out)
 
 def knob(cx, cy, r, v, style='black', tick=None, label=None, label_color='var(--ink-100)', label_dy=None, label_above=False, label_size=7.5, parts='all',
-         tick_gap=4, label_y=None):
+         tick_gap=4, label_y=None, key=None):
     """`parts` splits the knob for the plugin export: 'fixed' = ticks and label (they stay still),
     'moving' = the cap with its pointer (one filmstrip frame), 'all' = both (design-system previews).
     `tick_gap`: space between the cap and its tick ring. `label_y`: baseline of the label, to line up
-    knobs of different sizes."""
+    knobs of different sizes. `key`: its name in the export, when two knobs of an object share a label."""
     d = ang(v); g = []; bd = []
     if style == 'chrome':
         bd.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#chrome)"/>')

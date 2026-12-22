@@ -18,10 +18,10 @@ use crate::catalog::{self, Entry};
 use crate::shared::Shared;
 use crate::tuner_logic::Press;
 use crate::vfd;
-use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on};
+use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on, model};
 use egui::{
-    Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2,
-    vec2,
+    Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 /// Every object of the scene, in painting order. The TN-1 is on the floor,
@@ -55,10 +55,18 @@ pub const VIEWS: &[&str] = &[
 /// The pedals that a new project's board does not have.
 pub const PEDALS_OFF: &[&str] = &["rime", "whorl", "wake"];
 
-/// Every object the window draws: [`OBJECTS`], [`VIEWS`], then
-/// [`PEDALS_OFF`].
+/// The amps that a new project does not play: they take FORGE's place.
+pub const AMPS_OFF: &[&str] = &["rampart_a"];
+
+/// Every object the window draws: [`OBJECTS`], [`VIEWS`], [`PEDALS_OFF`],
+/// then [`AMPS_OFF`].
 pub fn all_objects() -> impl Iterator<Item = &'static str> {
-    OBJECTS.iter().chain(VIEWS).chain(PEDALS_OFF).copied()
+    OBJECTS
+        .iter()
+        .chain(VIEWS)
+        .chain(PEDALS_OFF)
+        .chain(AMPS_OFF)
+        .copied()
 }
 
 /// What a frame of the scene is painted with.
@@ -166,6 +174,19 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("forge_a", "750") => "a_forge_geq_750",
         ("forge_a", "2.2K") => "a_forge_geq_2200",
         ("forge_a", "6.6K") => "a_forge_geq_6600",
+        ("forge_a" | "rampart_a", "name") => model::PARAM,
+        ("rampart_a", "channel") => "a_rampart_channel",
+        ("rampart_a", "RHYTHM PRE") => "a_rampart_rhythm_pre",
+        ("rampart_a", "RHYTHM POST") => "a_rampart_rhythm_post",
+        ("rampart_a", "crunch") => "a_rampart_crunch",
+        ("rampart_a", "bright") => "a_rampart_bright",
+        ("rampart_a", "LEAD PRE") => "a_rampart_lead_pre",
+        ("rampart_a", "LEAD POST") => "a_rampart_lead_post",
+        ("rampart_a", "LOW") => "a_rampart_low",
+        ("rampart_a", "MID") => "a_rampart_mid",
+        ("rampart_a", "HIGH") => "a_rampart_high",
+        ("rampart_a", "RES") => "a_rampart_resonance",
+        ("rampart_a", "PRES") => "a_rampart_presence",
         _ => return None,
     })
 }
@@ -281,6 +302,19 @@ impl Placed<'_> {
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .clicked()
         })
+    }
+
+    /// A click on the amp's name this frame.
+    pub fn name_clicked(&self) -> bool {
+        let Some(rect) = self.hit("name") else {
+            return false;
+        };
+        let name = model::AMPS.iter().find(|(o, _)| *o == self.name);
+        let r = (self.scene.ui).interact(rect, self.id("zone", "name"), Sense::click());
+        r.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, name.map_or(self.name, |(_, n)| n))
+        });
+        r.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }
 
     /// The pedal's footswitch or treadle: a click flips its on/off
@@ -403,6 +437,13 @@ impl Placed<'_> {
                 let id = self.id("toggle", &toggle.name);
                 Switch { id, param, rect }.show(self.scene.ui, self.scene.bridge);
             }
+        }
+        self.toggles_at_rest();
+    }
+
+    /// Each toggle as its parameter says; none can be flipped.
+    pub fn toggles_at_rest(&self) {
+        for toggle in &self.object.toggles {
             let up = is_on(self.value(&toggle.name, 1));
             let image = if up { &toggle.up } else { &toggle.down };
             self.centred(image, self.point(toggle.cx, toggle.cy));
@@ -517,6 +558,11 @@ mod tests {
             ("forge_a", "eq"),
             ("forge_a", "chan_1"),
             ("forge_a", "chan_3"),
+            ("forge_a", "name"),
+            ("rampart_a", "name"),
+            ("rampart_a", "channel"),
+            ("rampart_a", "crunch"),
+            ("rampart_a", "bright"),
         ] {
             assert!(param(name, hit, 1).is_some(), "{name}: {hit}");
             assert!(manifest.objects[name].hits.iter().any(|h| h.name == hit));
@@ -559,7 +605,7 @@ mod tests {
         assert!(!OBJECTS.contains(&settings::OBJECT), "drawn only when open");
         assert_eq!(
             all_objects().count(),
-            OBJECTS.len() + VIEWS.len() + PEDALS_OFF.len()
+            OBJECTS.len() + VIEWS.len() + PEDALS_OFF.len() + AMPS_OFF.len()
         );
     }
 }

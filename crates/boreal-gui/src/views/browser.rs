@@ -14,6 +14,7 @@ use crate::i18n::{Lang, Text, tr};
 use crate::layout::{AMP, LINE_ZONE, Line, PEDAL};
 use crate::tuner_logic::Lights;
 use crate::widgets::knob::EMBER_300;
+use crate::widgets::model;
 use egui::epaint::{Mesh, Shape};
 use egui::{
     Align2, Color32, CursorIcon, FontFamily, FontId, Id, Margin, Painter, Pos2, Rect, Response,
@@ -234,7 +235,7 @@ fn line(scene: &Scene, browser: &Browser, look: &Look) -> Option<Action> {
     let bypass = scene.shared.tuner_bypass.load(Ordering::Relaxed);
     cables::on_line(scene, look.line, bypass);
     let zoom = look.line.amp.width() / AMP.x;
-    let amp = scene.object_at("forge_a", look.line.amp.min, zoom);
+    let amp = scene.object_at(model::object(scene.bridge), look.line.amp.min, zoom);
     let shade = look.line.amp.expand(1.0).translate(o + vec2(0.0, 3.0));
     painter.rect_filled(shade, 5.0, Color32::from_black_alpha(120));
     stage::head(&amp, false);

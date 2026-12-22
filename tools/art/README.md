@@ -18,6 +18,7 @@ python3 tools/art/cover4.py design
 | `kit.py` | Le kit de pédales (règle R39) : peinture à grain fin et marbrure (`finish`, une graine par pédale dans `SEEDS`), boîtiers chanfreinés (`compact_shell`, `plate_box`, `stomp_shell`), caoutchouc grenu (`rubber_pad`), boutons à jupe crantée (`knob`), DEL (`led`), interrupteur (`footswitch`), jacks. Chaque pédale est une `Face` (ses unités : 440 × 778 pour un boîtier compact) ; ses textes passent par `Silk`, qui échoue si deux textes sont à moins de 4 unités (`check_text_gaps`). WARP (`warp()`) y attend l'étape 7, sans être exporté |
 | `board_pedals.py` | Les pédales à venir, dessinées avec le kit : TAMP, HOWL, DELVE, ANVIL, BURR, RIME, WHORL, WAKE (noms définitifs). L'export prend celles que le moteur joue : RIME, WHORL, WAKE |
 | `board_mockup.py` | Les maquettes du pédalier en deux parties : `python3 tools/art/board_mockup.py <dossier>` écrit trois SVG (jeu, plein, tiroir) ; captures dans `docs/superpowers/mockups/` |
+| `rampart.py` | L'ampli RAMPART : façade d'acier perforé dont les trous dessinent des épinettes, panneau à une rangée ; `python3 tools/art/rampart.py <dossier>` écrit les maquettes ; `export.py` en fait l'objet `rampart_a`, à la place exacte de FORGE |
 | `picker_mockup.py` | Trois façons de choisir une pédale (la caisse, sur place, le banc d'essai) : même usage |
 | `browser_mockup.py` | Le sélecteur de pédales : catégories, tablettes et pédale choisie, avec cent pédales ou les douze premières ; les pédales numérotées sont fictives |
 | `case_mockup.py` | La caisse (écartée), avec cent pédales en vingt catégories (une catégorie, une recherche) et avec les douze premières ; les pédales numérotées sont fictives |
@@ -67,6 +68,7 @@ Format du manifest : coordonnées logiques à 100 %. `images.<nom>` donne `w`, `
 | `needle` | aiguille dessinée en direct : pivot `cx`, `cy`, `length` (px), angles `from_deg` (valeur 0) → `to_deg` (valeur 1) en degrés (0 = vers le haut, sens horaire), `width` (px), `color`, découpée par `clip` [x, y, w, h]. VU : `red_from_deg`, début de l'arc rouge (0 VU) |
 | `vfd` | (barre du haut, accordeur en direct, afficheurs du panneau de réglages) fenêtre `rect`, `origin` du premier caractère, `dot`, `gap`, `cell_w`, `color`, `dim` (points éteints), `glow_blur` |
 | `strip` | (`live_tuner`) les segments d'écart, à droite de la note : `count` segments de `w` × `h`, le premier en `x`, `y`, un tous les `step` ; le plugin les dessine |
+| `input` | (`forge_a`, `rampart_a`) la prise d'entrée ; la zone `name` de ces deux objets change d'ampli |
 | `overlays` | images posées **après** le contenu dessiné en direct (reflet du VFD, lèvre des VU) |
 | `modes` | (`tn1_big`) les 14 modes de l'accordeur dans l'ordre imprimé sur l'échelle : `label` imprimé (`3`, `2`, `♭`, `BASS`, `6`…) et `led`, la DEL sous laquelle il est imprimé (−10…10, décalage depuis la DEL centrale) |
 | `sprites` | (`settings_panel`) images que la vue place elle-même : `latch_up` et `latch_down` (étirées à la largeur du bouton, coins gardés), `step_left`, `step_right`, `ladder_green`, `ladder_amber`, `ladder_red`, `cal_marker` |

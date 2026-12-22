@@ -80,13 +80,15 @@ def test_controls_scale_with_their_object(manifest):
     assert strips_of('whorl') == {'RATE': 'knob_skirt_cream_r24_55', 'DEPTH': 'knob_skirt_cream_r12_95',
                                   'FEEDBACK': 'knob_skirt_cream_r12_95'}
     assert set(strips_of('wake').values()) == {'knob_skirt_black_r11_59'}
-    assert len(strips) == 9
+    rampart = strips_of('rampart_a')
+    assert set(rampart.values()) == {'knob_black_r15'} and len(rampart) == 9, 'PRE and POST have a name for each channel'
+    assert len(strips) == 10
     # an image of the 2x strip fits in deflate's 32 KB window with the one before, which is nearly the same:
     # above that, the file is six times larger; only WHORL's big knob is worth it
     large = {name for name, s in strips.items() if 2 * s['cell'][0] * 2 * s['cell'][1] * 4 > 32768}
     assert large == {'knob_skirt_cream_r24_55'}
     # whole pixels, so that a filmstrip or a lamp is as sharp in every place
-    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a'):
+    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a', 'rampart_a'):
         o = objects[name]
         for part in o.get('knobs', []) + o.get('lamps', []) + o.get('toggles', []):
             assert part['cx'] == int(part['cx']) and part['cy'] == int(part['cy']), (name, part)
@@ -197,6 +199,8 @@ def forge_as_drawn(monkeypatch):
         drawn['slider', label] = (x + w / 2, y + h / 2, 0, h)
     x, y, w, h = drawn['toggle', 'eq']
     drawn['zone', 'eq'] = (x, y, 16, 26)  # both places of the lever, and about 2 around it
+    x, y, w, h = gear2.FORGE_BADGE
+    drawn['zone', 'name'] = (x + w / 2, y + h / 2, w, h)
     return drawn
 
 
@@ -223,7 +227,7 @@ def in_forge(manifest, x, y):
 
 def test_forge_controls_are_where_they_are_drawn(manifest, monkeypatch):
     drawn = forge_as_drawn(monkeypatch)
-    assert len(drawn) == 7 + 4 + 1 + 1 + 5 + 4  # knobs, lamps, toggle, glow, sliders, zones
+    assert len(drawn) == 7 + 4 + 1 + 1 + 5 + 5  # knobs, lamps, toggle, glow, sliders, zones
     x, y, w, h = drawn.pop(('glow', ''))
     room = {'knob': 2, 'lamp': 8, 'toggle': 20}
     want = {part: (*in_forge(manifest, *at[:2]), 1.2 * at[2], 1.2 * at[3], 1, room.get(part[0], .5))
@@ -234,6 +238,17 @@ def test_forge_controls_are_where_they_are_drawn(manifest, monkeypatch):
     want['lamp', 'tube_glow'] = (glow['w'] / 2, glow['h'] / 2, glow['w'], glow['h'], 0, 0)
     assert glow['w'] == manifest['images'][o['image']]['w'] and glow['h'] >= 1.2 * (y + h)
     check_parts(manifest, 'forge_a', want)
+
+
+def test_rampart_takes_the_place_of_forge(manifest):
+    assert rect(manifest, 'rampart_a') == rect(manifest, 'forge_a')
+    o, forge = manifest['objects']['rampart_a'], manifest['objects']['forge_a']
+    assert o['input'] == forge['input'], 'the cable does not move'
+    assert len({k['cy'] for k in o['knobs']}) == 1, 'one row'
+    assert {lamp['name'] for lamp in o['lamps']} == {'jewel', 'rhythm', 'lead'}
+    assert {t['name'] for t in o['toggles']} == {'channel', 'crunch', 'bright'}
+    for amp in (o, forge):
+        assert [h['name'] for h in amp['hits']].count('name') == 1
 
 
 def test_forge_rows_have_even_steps(manifest):
@@ -253,7 +268,7 @@ def test_forge_engraving_follows_its_controls(exported, manifest, tmp_path, monk
     monkeypatch.setattr(gear, 'ticks', lambda cx, cy, *a, **kw: rings.append((cx, cy)) or ticks(cx, cy, *a, **kw))
     for module in (gear, gear2):
         monkeypatch.setattr(module, 'silk', lambda x, y, text, *a, **kw:
-                            labels.update({text: x}) or silk(x, y, text, *a, **kw))
+                            (labels.setdefault(text, x), silk(x, y, text, *a, **kw))[1])   # FORGE is drawn first
     export.stage(export.Export(str(tmp_path)))
     monkeypatch.undo()
     found = parts(manifest, 'forge_a')

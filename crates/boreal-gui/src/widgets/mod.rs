@@ -9,6 +9,7 @@
 
 pub mod channel;
 pub mod knob;
+pub mod model;
 pub mod slider;
 pub mod switch;
 
