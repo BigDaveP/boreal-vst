@@ -3,7 +3,7 @@
   "id": "tide",
   "version": "1.0.0",
   "name": "TIDE",
-  "author": "Boréal",
+  "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "chorus",
   "place": "after",
@@ -14,6 +14,7 @@
     {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 5},
     {"id": "mix", "label": "MIX", "name": {"fr": "Mélange", "en": "Mix"}, "default": 5}
   ],
+  "face": {"drawing": "tide"},
   "sound": {
     "version": 1,
     "trims": [

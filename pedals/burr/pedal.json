@@ -3,7 +3,7 @@
   "id": "burr",
   "version": "1.0.0",
   "name": "BURR",
-  "author": "Boréal",
+  "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "fuzz",
   "place": "before",
@@ -14,6 +14,7 @@
     {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5},
     {"id": "tone", "label": "TONE", "name": {"fr": "Tonalité", "en": "Tone"}, "default": 5}
   ],
+  "face": {"drawing": "burr"},
   "sound": {
     "version": 1,
     "trims": [

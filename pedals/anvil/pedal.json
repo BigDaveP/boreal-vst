@@ -3,7 +3,7 @@
   "id": "anvil",
   "version": "1.0.0",
   "name": "ANVIL",
-  "author": "Boréal",
+  "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "distortion",
   "place": "before",
@@ -15,6 +15,7 @@
     {"id": "low", "label": "LOW", "name": {"fr": "Graves", "en": "Low"}, "default": 6},
     {"id": "high", "label": "HIGH", "name": {"fr": "Aigus", "en": "High"}, "default": 5}
   ],
+  "face": {"drawing": "anvil"},
   "sound": {
     "version": 1,
     "trims": [

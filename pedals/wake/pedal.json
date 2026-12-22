@@ -3,7 +3,7 @@
   "id": "wake",
   "version": "1.0.0",
   "name": "WAKE",
-  "author": "Boréal",
+  "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "flanger",
   "place": "after",
@@ -15,6 +15,7 @@
     {"id": "regen", "label": "REGEN", "name": {"fr": "Retour", "en": "Regeneration"}, "default": 5},
     {"id": "mix", "label": "MIX", "name": {"fr": "Mélange", "en": "Mix"}, "default": 5}
   ],
+  "face": {"drawing": "wake"},
   "sound": {
     "version": 1,
     "trims": [
