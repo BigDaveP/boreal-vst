@@ -33,7 +33,7 @@ Ce document garde la trace des choix faits pendant la construction. Chaque déci
 | Grande TN-1 ouverte, l'accordeur en direct reste sous le voile ; un clic dessus ou sur le diapason ouvre et ferme. | Simple et cohérent avec le diapason. | Un afficheur peu lisible pendant que la TN-1 est ouverte. |
 | Les segments de l'afficheur gardent les couleurs de la maquette approuvée, pas les jetons du design system. | La maquette fait foi. | Trois constantes. |
 | La zone de clic de la petite TN-1 couvre tout le boîtier. Les deux prises gardent la leur. | La face devient un afficheur qu'on veut cliquer. | Un rectangle dans `export.py`. |
-| Une nouvelle note s'affiche après 70 ms de lecture, ou 120 ms si elle est exactement à une octave de la note affichée. Un silence de 60 ms ou moins met ce compte en pause ; une autre note le remet à zéro. | Sur les prises de l'auteur, l'affichage clignotait : 122 notes de 50 ms ou moins, contre 0 avec cette règle. À chaque coup de médiator, la lecture se perd de 20 à 60 ms. | La lettre arrive environ 80 ms après la première lecture et des notes très rapides ne s'affichent pas. Trois constantes. |
+| Une nouvelle note s'affiche après 70 ms de lecture, ou 120 ms si elle est exactement à une octave de la note affichée. Un silence de 60 ms ou moins met ce compte en pause ; une autre note le remet à zéro. | Sur les prises de l'auteur, l'affichage clignotait : 122 notes de 50 ms ou moins, contre 0 avec cette règle. À chaque coup de médiator, la lecture se perd de 20 à 60 ms. | La lettre arrive environ 80 ms après la première lecture et certaines notes ne s'affichent pas en jeu rapide. Trois constantes. |
 
 ## Valeurs finales du gate
 
@@ -68,6 +68,7 @@ Machine virtuelle partagée à 4 cœurs, 48 kHz, blocs de 64.
 ## Points reportés
 
 **Gate**
+- aucun test ne fixe les deux planchers (−40 et −80 dB) ;
 - aucun test n'allume CLAMP pendant une note forte (vérifié à la main : pas de clic) ;
 - une note aiguë (à partir du ré 4 environ) tenue juste au-dessus de THRESH perd plus de 0,5 dB de corps ; la spec admet environ 1,4 dB ;
 - une note très faible jouée après un silence, à peine au-dessus de THRESH, peut perdre le début de son attaque ;
@@ -75,7 +76,7 @@ Machine virtuelle partagée à 4 cœurs, 48 kHz, blocs de 64.
 - les arrêts très courts à DECAY long restent bruyants.
 
 **Accordeur et fenêtre**
-- des notes très rapides ne s'affichent pas : 12 des 157 notes jouées à 60 images par seconde, 37 sur 172 à 30 images par seconde ;
+- certaines notes ne s'affichent pas, surtout en jeu rapide. Sur les prises de l'auteur, parmi les notes lues au moins 300 ms : 12 sur 157 quand la fenêtre affiche 60 images par seconde, 37 sur 172 à 30 ;
 - en jeu rapide, la DEL de la petite TN-1 est en retard sur la barre du haut : les deux sont de côtés opposés dans 11 % des images où elles sont allumées ;
 - avec des blocs de 4096 échantillons ou plus dans l'hôte, une lecture fausse isolée peut s'afficher : un seul bloc dure plus que les 70 ms de la règle (93 ms à 44,1 kHz) ;
 - un vibrato large d'un demi-ton, rapide (vers 6 Hz) et présent dès l'attaque peut laisser l'afficheur éteint, parfois plusieurs secondes ;

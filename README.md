@@ -155,8 +155,8 @@ montrent la note, sans rien ouvrir et sans couper le son :
 Quand il n'y a plus de note claire, la dernière reste affichée 1 seconde. Puis
 l'afficheur montre `--` et la petite pédale s'éteint.
 
-Une note s'affiche quand elle est tenue environ un dixième de seconde ; les
-notes très rapides peuvent ne pas apparaître.
+Une note s'affiche quand elle est tenue environ un à deux dixièmes de seconde.
+En jeu rapide, certaines notes n'apparaissent pas.
 
 L'accordeur affiche toujours la vraie note, en lettre, avec `#` pour les
 altérations (un mi bémol s'écrit `D#`). En modes guitare et basse, il vise la
