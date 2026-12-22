@@ -110,11 +110,12 @@ impl Default for ChainSettings {
             cab: CabSettings::default(),
             out_db: 0.0,
             board: BoardOrder::default(),
-            chorus_on: false,
+            // Off the board: on as soon as they are put there.
+            chorus_on: true,
             chorus: ChorusSettings::default(),
-            phaser_on: false,
+            phaser_on: true,
             phaser: PhaserSettings::default(),
-            flanger_on: false,
+            flanger_on: true,
             flanger: FlangerSettings::default(),
         }
     }

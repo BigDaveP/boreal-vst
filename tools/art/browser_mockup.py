@@ -180,7 +180,7 @@ def window(rig, tried, *panel):
 
 
 BAR = f'<rect x="{GRID_X + GRID_W - 9}" y="{TOP + HEAD + 8}" width="4" height="380" rx="2" style="fill:var(--ink-300)"/>'
-RIG = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'orbit']
+RIG = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'whorl']
 BURR = ('burr', 'BURR', 'Fuzz', ['Épais et rugueux, au bord', 'de la panne.'], 'Garder sur le pédalier')
 
 
@@ -195,11 +195,11 @@ def fuzz():
 
 
 def tout():
-    ours = [('tn1', 'TN-1'), ('clamp', 'CLAMP'), ('press', 'PRESS'), ('ember', 'EMBER'), ('anvil', 'ANVIL'), ('burr', 'BURR'), ('howl', 'HOWL'), ('delve', 'DELVE'),
-            ('warp', 'WARP'), ('tide', 'TIDE'), ('orbit', 'ORBIT'), ('wake', 'WAKE')]
+    ours = [('tn1', 'TN-1'), ('clamp', 'CLAMP'), ('tamp', 'TAMP'), ('ember', 'EMBER'), ('anvil', 'ANVIL'), ('burr', 'BURR'), ('howl', 'HOWL'), ('delve', 'DELVE'),
+            ('warp', 'WARP'), ('rime', 'RIME'), ('whorl', 'WHORL'), ('wake', 'WAKE')]
     have = {'Accordeur', 'Noise gate', 'Compresseur', 'Overdrive', 'Distorsion', 'Fuzz', 'Wah', 'Octaver', 'Whammy', 'Chorus', 'Phaser', 'Flanger'}
     groups = [x for x in ([n for n in g if n in have] for g in GROUPS) if x]
-    grid = shelves([(p, n, p in ('ember', 'tide')) for p, n in ours], 'BURR', 98, in_use=('tn1', 'clamp', 'ember', 'orbit'))
+    grid = shelves([(p, n, p in ('ember', 'rime')) for p, n in ours], 'BURR', 98, in_use=('tn1', 'clamp', 'ember', 'whorl'))
     return window(RIG, 'burr', grid, BAR, header('Toutes', 'Par catégorie'), nav(groups, 'Toutes', dict.fromkeys(have, 1)), detail(*BURR))
 
 

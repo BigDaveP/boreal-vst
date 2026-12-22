@@ -76,8 +76,8 @@ PAL.update({
 
 # Seeds of the paint and rubber grain, one pair per pedal: no two pedals share a pattern.
 SEEDS = {'tn1': (11, 5), 'clamp': (23, 9), 'ember': (52, 40), 'warp': (81, 71),
-         'press': (14, 63), 'howl': (27, 35), 'delve': (38, 17), 'anvil': (44, 58), 'burr': (59, 26),
-         'tide': (66, 82), 'orbit': (73, 47), 'wake': (92, 88)}
+         'tamp': (14, 63), 'howl': (27, 35), 'delve': (38, 17), 'anvil': (44, 58), 'burr': (59, 26),
+         'rime': (66, 82), 'whorl': (73, 47), 'wake': (92, 88)}
 
 
 def finish(fid, seed, fine_freq, fine_k, surface, mottle):

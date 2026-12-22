@@ -17,7 +17,7 @@ from tokens import resolve
 
 W, H = bm.WIN_W, bm.WIN_H
 INK, SOFT = 'var(--ink-100)', 'var(--ink-200)'
-ORDER = ['tn1', 'clamp', 'press', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr', 'tide', 'orbit', 'wake']
+ORDER = ['tn1', 'clamp', 'tamp', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr', 'rime', 'whorl', 'wake']
 ROLE = bm.ROLES
 
 
@@ -98,12 +98,12 @@ def tape(cx, y, s, tilt):
 
 
 # The compartments, in the order of the signal, each lined in its own colour.
-TRAYS = [('Accord et dynamique', '#24435a', ['tn1', 'clamp', 'press']), ('Filtre et hauteur', '#4a2f5e', ['howl', 'warp', 'delve']),
-         ('Saturation', '#6b2d1c', ['ember', 'anvil', 'burr']), ('Modulation', '#1d5149', ['tide', 'orbit', 'wake'])]
+TRAYS = [('Accord et dynamique', '#24435a', ['tn1', 'clamp', 'tamp']), ('Filtre et hauteur', '#4a2f5e', ['howl', 'warp', 'delve']),
+         ('Saturation', '#6b2d1c', ['ember', 'anvil', 'burr']), ('Modulation', '#1d5149', ['rime', 'whorl', 'wake'])]
 
 
 def caisse():
-    rig = ['tn1', 'clamp', None, 'ember', 'amp', 'orbit']
+    rig = ['tn1', 'clamp', None, 'ember', 'amp', 'whorl']
     line, hole = run(rig, 156, 86, amp_w=330, gap=34)
     top, held = 252, 'burr'
     g = [f'<rect y="56" width="{W}" height="{top - 56}" fill="url(#rails)"/>', line,
@@ -147,12 +147,12 @@ def place():
                              f'S {x:.1f} {y + 90:.1f}, {x:.1f} {y:.1f}')
     out = lambda x, y: f'M{x:.1f} {y:.1f} C {x:.1f} {y + 60:.1f}, 1150 {y + 60:.1f}, 1220 {y + 40:.1f}'
     g = [bm.floor_back(bm.FRONT), bm.floor_back(bm.AFTER), amp, bm.board(front, bm.FRONT, into, to_amp),
-         window3.plug_front(jx, jy), bm.board(['tide', 'orbit'], bm.AFTER, from_mic, out, None, .98)]
+         window3.plug_front(jx, jy), bm.board(['rime', 'whorl'], bm.AFTER, from_mic, out, None, .98)]
     # everything the choice does not touch steps back
     g.append(f'<rect y="{bm.STAGE[0]}" width="{W}" height="{H - bm.STAGE[0]}" fill="#06080b" fill-opacity=".62"/>'
              f'<rect x="{cx - 200}" y="{bm.STAGE[0]}" width="500" height="{H - bm.STAGE[0]}" fill="url(#reelV)"/>')
     pw, y = 82, bottom + 62
-    for i, n in enumerate(('press', 'howl', 'warp', 'delve')):
+    for i, n in enumerate(('tamp', 'howl', 'warp', 'delve')):
         w, h = box(n, pw)
         a = (1, .92, .8, .6)[i]
         g.append(f'<g opacity="{a}">{pedal(n, cx, y + h / 2, pw)}'
@@ -184,7 +184,7 @@ def banc():
           text(tx, 248, 'Une saturation épaisse et rugueuse, au bord de la panne.', 17, SOFT, 500),
           text(tx, 272, 'Placée tôt, elle réagit au volume de la guitare.', 17, SOFT, 500)]
     # where it goes: the rig in small, the tried pedal in its place
-    rig, sx = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'orbit'], tx
+    rig, sx = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'whorl'], tx
     ry, sw = 376, 54
     prev = None
     wires, bodies = [], []

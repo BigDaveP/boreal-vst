@@ -21,6 +21,13 @@
       ],
       "frames": 128
     },
+    "knob_skirt_black_r11_59": {
+      "cell": [
+        34,
+        34
+      ],
+      "frames": 128
+    },
     "knob_skirt_black_r17_05": {
       "cell": [
         44,
@@ -35,10 +42,24 @@
       ],
       "frames": 128
     },
+    "knob_skirt_cream_r12_95": {
+      "cell": [
+        36,
+        36
+      ],
+      "frames": 128
+    },
     "knob_skirt_cream_r17_05": {
       "cell": [
         44,
         44
+      ],
+      "frames": 128
+    },
+    "knob_skirt_cream_r24_55": {
+      "cell": [
+        60,
+        60
       ],
       "frames": 128
     }
@@ -104,14 +125,6 @@
       "h": 374,
       "w": 1200
     },
-    "floor_cables": {
-      "h": 620,
-      "w": 1000
-    },
-    "floor_cables_bypass": {
-      "h": 620,
-      "w": 1000
-    },
     "forge_a": {
       "h": 216,
       "w": 658
@@ -119,6 +132,10 @@
     "forge_glow": {
       "h": 136,
       "w": 658
+    },
+    "jack_nut": {
+      "h": 22,
+      "w": 12
     },
     "jewel_r7_8_off": {
       "h": 74,
@@ -155,6 +172,34 @@
     "live_tuner_glare": {
       "h": 12,
       "w": 202
+    },
+    "plug_front": {
+      "h": 34,
+      "w": 34
+    },
+    "plug_l": {
+      "h": 84,
+      "w": 84
+    },
+    "plug_r": {
+      "h": 84,
+      "w": 84
+    },
+    "rime_body": {
+      "h": 265,
+      "w": 150
+    },
+    "rime_led_off": {
+      "h": 16,
+      "w": 16
+    },
+    "rime_led_on": {
+      "h": 16,
+      "w": 16
+    },
+    "rime_shadow": {
+      "h": 349,
+      "w": 234
     },
     "settings_panel": {
       "h": 504,
@@ -503,6 +548,38 @@
     "vu_out": {
       "h": 34,
       "w": 76
+    },
+    "wake_body": {
+      "h": 265,
+      "w": 150
+    },
+    "wake_led_off": {
+      "h": 14,
+      "w": 14
+    },
+    "wake_led_on": {
+      "h": 14,
+      "w": 14
+    },
+    "wake_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "whorl_body": {
+      "h": 265,
+      "w": 150
+    },
+    "whorl_led_off": {
+      "h": 16,
+      "w": 16
+    },
+    "whorl_led_on": {
+      "h": 16,
+      "w": 16
+    },
+    "whorl_shadow": {
+      "h": 349,
+      "w": 234
     }
   },
   "objects": {
@@ -524,6 +601,10 @@
         }
       ],
       "image": "clamp_body",
+      "jacks": {
+        "in": 103,
+        "out": 103
+      },
       "knobs": [
         {
           "cx": 40,
@@ -568,6 +649,10 @@
         }
       ],
       "image": "ember_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
       "knobs": [
         {
           "cx": 38,
@@ -607,16 +692,6 @@
     },
     "floor": {
       "image": "floor",
-      "x": 0,
-      "y": 56
-    },
-    "floor_cables": {
-      "image": "floor_cables",
-      "x": 0,
-      "y": 56
-    },
-    "floor_cables_bypass": {
-      "image": "floor_cables_bypass",
       "x": 0,
       "y": 56
     },
@@ -663,6 +738,10 @@
         }
       ],
       "image": "forge_a",
+      "input": [
+        624,
+        171
+      ],
       "knobs": [
         {
           "cx": 204,
@@ -842,6 +921,70 @@
       },
       "x": 551,
       "y": 10
+    },
+    "patch": {
+      "image": "plug_front",
+      "sprites": [
+        "plug_l",
+        "plug_r",
+        "jack_nut"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    "rime": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            47.73,
+            201.82,
+            54.55,
+            54.55
+          ]
+        }
+      ],
+      "image": "rime_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
+      "knobs": [
+        {
+          "cx": 38,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "RATE"
+        },
+        {
+          "cx": 112,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 75,
+          "cy": 80,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "MIX"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 193,
+          "name": "led",
+          "off": "rime_led_off",
+          "on": "rime_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "rime_shadow"
+      },
+      "x": 743,
+      "y": 112
     },
     "settings_panel": {
       "hits": [
@@ -1135,6 +1278,11 @@
         }
       ],
       "image": "tn1_body",
+      "jacks": {
+        "bypass": 145,
+        "in": 103,
+        "out": 103
+      },
       "lamps": [
         {
           "cx": 68,
@@ -1855,6 +2003,120 @@
       ],
       "x": 1016,
       "y": 12
+    },
+    "wake": {
+      "hits": [
+        {
+          "name": "treadle",
+          "rect": [
+            1.36,
+            92.73,
+            147.27,
+            170.45
+          ]
+        }
+      ],
+      "image": "wake_body",
+      "jacks": {
+        "in": 103,
+        "out": 103
+      },
+      "knobs": [
+        {
+          "cx": 19,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "RATE"
+        },
+        {
+          "cx": 56,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 94,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "REGEN"
+        },
+        {
+          "cx": 131,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "MIX"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 80,
+          "name": "led",
+          "off": "wake_led_off",
+          "on": "wake_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "wake_shadow"
+      },
+      "x": 743,
+      "y": 112
+    },
+    "whorl": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            47.73,
+            201.82,
+            54.55,
+            54.55
+          ]
+        }
+      ],
+      "image": "whorl_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
+      "knobs": [
+        {
+          "cx": 75,
+          "cy": 59,
+          "filmstrip": "knob_skirt_cream_r24_55",
+          "label": "RATE"
+        },
+        {
+          "cx": 29,
+          "cy": 127,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 121,
+          "cy": 127,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "FEEDBACK"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 193,
+          "name": "led",
+          "off": "whorl_led_off",
+          "on": "whorl_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "whorl_shadow"
+      },
+      "x": 743,
+      "y": 112
     }
   },
   "scales": [
