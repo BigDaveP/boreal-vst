@@ -1,4 +1,4 @@
-use boreal_dsp::amp::ForgeChannelSettings;
+use boreal_dsp::amp::{AmpModel, ForgeChannelSettings};
 use boreal_dsp::board::{BoardOrder, Pedal};
 use boreal_dsp::chain::{Chain, ChainSettings};
 use boreal_dsp::testkit::*;
@@ -942,12 +942,85 @@ fn board_is_stereo_only_after_the_cabinet() {
     }
 }
 
+/// The board `s` with its pedals after the amp in the effects loop, or not.
+fn looped(s: &ChainSettings, fx_loop: bool) -> ChainSettings {
+    ChainSettings { fx_loop, ..*s }
+}
+
+/// Without a pedal to hear in it, the loop is not there, to the bit.
+#[test]
+fn loop_is_silent_when_empty() {
+    for sr in RATES {
+        let x = filtered_noise(11, sr, 0.4);
+        for after in [&[][..], &[Clamp]] {
+            let s = on_board(&[Ember], after);
+            let a = play_64(sr, &looped(&s, true), &x);
+            assert_eq!(a, play_64(sr, &looped(&s, false), &x), "sr {sr} {after:?}");
+        }
+    }
+}
+
+/// With its pedals switched off, going through the loop sounds like not
+/// going through it: same level, same timing, both sides alike.
+#[test]
+fn loop_changes_nothing_by_itself() {
+    for sr in RATES {
+        for model in [AmpModel::Forge, AmpModel::Rampart] {
+            let mut s = on_board(&[Clamp, Ember], &[Chorus]);
+            (s.model, s.clamp_on, s.chorus_on) = (model, false, false);
+            s.forge.channel = 1;
+            let from = (0.3 * sr) as usize;
+            for hz in [110.0, 440.0, 2_000.0] {
+                let x = sine(sr, hz, -18.0, 0.8);
+                let (l, r) = play_64(sr, &looped(&s, true), &x);
+                let (want, _) = play_64(sr, &looped(&s, false), &x);
+                assert_eq!(l, r, "sr {sr} {model:?}");
+                let off = rms_db(&l[from..]) - rms_db(&want[from..]);
+                assert!(off.abs() < 0.5, "sr {sr} {model:?} {hz} Hz: {off} dB");
+                let diff: Vec<f32> = l.iter().zip(&want).map(|(a, b)| a - b).collect();
+                let diff = rms_db(&diff[from..]) - rms_db(&want[from..]);
+                println!("sr {sr} {model:?} {hz} Hz: level {off:.2} dB, difference {diff:.1} dB");
+            }
+        }
+    }
+}
+
+/// The chorus before the power amp is not the chorus after the microphone,
+/// and it is stereo in both places.
+#[test]
+fn loop_is_heard() {
+    let sr = 48_000.0;
+    let x = filtered_noise(12, sr, 1.5);
+    let s = on_board(&[Clamp, Ember], &[Chorus]);
+    let (l, r) = play_64(sr, &looped(&s, true), &x);
+    let (m, _) = play_64(sr, &looped(&s, false), &x);
+    assert!(max_diff(&l, &m) > 0.01);
+    assert!(max_diff(&l, &r) > 0.01);
+}
+
+/// Back in the loop, nothing is left of what it last played.
+#[test]
+fn loop_leaves_no_old_sound() {
+    let sr = 48_000.0;
+    let s = on_board(&[], &[Chorus]);
+    let mut c = make(sr, &looped(&s, true), 64);
+    run(&mut c, &filtered_noise(13, sr, 0.5), &[64]);
+    c.set(&looped(&s, false));
+    run(&mut c, &silence(24_000), &[64]);
+    c.set(&looped(&s, true));
+    let (l, r) = run(&mut c, &silence(24_000), &[64]);
+    for y in [&l, &r] {
+        assert!(peak_db(&y[..]) < -80.0, "{} dB", peak_db(y));
+    }
+}
+
 /// A pedal off the board is the same as a pedal switched off.
 #[test]
 fn board_absent_is_off() {
     let sr = 48_000.0;
     let x = filtered_noise(5, sr, 0.5);
-    let mut off = on_board(&[Clamp, Ember], &[Chorus]);
+    // In the loop, only the way through it is heard.
+    let mut off = looped(&on_board(&[Clamp, Ember], &[Chorus]), false);
     (off.clamp_on, off.ember_on, off.chorus_on) = (false, false, false);
     assert_eq!(play_64(sr, &on_board(&[], &[]), &x), play_64(sr, &off, &x));
 }
@@ -973,7 +1046,7 @@ fn shuffle() -> [ChainSettings; 6] {
         on_board(&[Clamp, Phaser], &[Chorus, Ember]),
         on_board(&[], &[Flanger, Chorus]),
         on_board(&[Flanger, Ember, Clamp], &[Phaser]),
-        on_board(&[Clamp, Ember], &[]),
+        looped(&on_board(&[Flanger, Ember, Clamp], &[Phaser]), false),
     ]
 }
 

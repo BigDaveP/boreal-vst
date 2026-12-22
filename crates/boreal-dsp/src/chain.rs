@@ -6,6 +6,18 @@
 //!                       +-> tuner (always listens; mutes the output while on)
 //! ```
 //!
+//! With `fx_loop` and a pedal in `[after]`, those are in the amp's effects
+//! loop instead, and the rest is there twice, for a stereo sound:
+//!
+//! ```text
+//! [before] -> preamp -> CLAMP post -> [after] -+-> power amp -> cabinet -> trim, volume -> L
+//!                                              +-> power amp -> cabinet -> trim, volume -> R
+//! ```
+//!
+//! The loop leaves the amp's oversampling and comes back, which takes a few
+//! samples more; the other path waits for as many, so that the latency never
+//! changes.
+//!
 //! `[before]` and `[after]` are the pedals, in the order of the board
 //! ([`BoardOrder`], rule R50): mono before the amp, stereo after the cabinet.
 //! By default, CLAMP's first stage then EMBER, and nothing after. A new order
@@ -82,6 +94,10 @@ pub struct ChainSettings {
     #[cfg_attr(feature = "serde", serde(default))]
     pub rampart: RampartSettings,
     pub cab: CabSettings,
+    /// The pedals after the amp are in its effects loop; if not, they are on
+    /// the microphone's cable. Absent from older settings files: `false`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fx_loop: bool,
     /// Output volume, -60..+12 dB.
     pub out_db: f32,
     /// The pedals' order. Absent from older settings files, like the rest
@@ -116,6 +132,7 @@ impl Default for ChainSettings {
             forge: ForgeSettings::default(),
             rampart: RampartSettings::default(),
             cab: CabSettings::default(),
+            fx_loop: true,
             out_db: 0.0,
             board: BoardOrder::default(),
             // Off the board: on as soon as they are put there.
@@ -304,11 +321,29 @@ enum Step {
     Up,
 }
 
+/// The way through the chain: what a [`Reorder`] changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Route {
+    board: BoardOrder,
+    /// Through the effects loop. Not when it is empty: CLAMP alone does
+    /// nothing there.
+    looped: bool,
+}
+
+impl Route {
+    fn of(s: &ChainSettings) -> Self {
+        Self {
+            board: s.board,
+            looped: s.fx_loop && s.board.after().any(|p| p != Pedal::Clamp),
+        }
+    }
+}
+
 /// Takes a new order while nothing is heard.
 struct Reorder {
     /// The order heard, and the one asked for last.
-    now: BoardOrder,
-    want: BoardOrder,
+    now: Route,
+    want: Route,
     step: Step,
     /// Samples left in the step, out of `len`.
     left: usize,
@@ -318,8 +353,8 @@ struct Reorder {
 impl Reorder {
     fn new() -> Self {
         Self {
-            now: BoardOrder::default(),
-            want: BoardOrder::default(),
+            now: Route::default(),
+            want: Route::default(),
             step: Step::Steady,
             left: 0,
             len: 1,
@@ -339,7 +374,7 @@ impl Reorder {
     }
 
     /// Asks for an order. Tells whether it is taken at once.
-    fn set(&mut self, want: BoardOrder) -> bool {
+    fn set(&mut self, want: Route) -> bool {
         self.want = want;
         if want == self.now {
             return false;
@@ -417,7 +452,14 @@ pub struct Chain {
     flanger: Switched<Flanger>,
     order: Reorder,
     amp: AmpRack,
-    cab: Cab,
+    /// The path `amp` and `cab` last played, and whether they still hold
+    /// something of the other one.
+    looped: bool,
+    settling: bool,
+    /// The wait of the path without the loop.
+    wait: Delay,
+    /// One per side: the right one runs only after the loop.
+    cab: [Cab; 2],
     volume: Smoother,
     /// 1 when the tuner is off, 0 when it mutes the output.
     mute: Smoother,
@@ -468,7 +510,10 @@ impl Chain {
             flanger: Switched::new(Flanger::new()),
             order: Reorder::new(),
             amp: AmpRack::new(),
-            cab: Cab::new(),
+            looped: false,
+            settling: false,
+            wait: Delay::new(0),
+            cab: [Cab::new(), Cab::new()],
             volume: Smoother::new(SMOOTH_MS),
             mute: Smoother::new(FADE_MS),
             in_meter: RmsMeter::new(),
@@ -487,10 +532,12 @@ impl Chain {
         let max_block = max_block.max(1);
         self.max_block = max_block;
         let s = self.settings;
-        self.order.set(s.board);
+        self.order.set(Route::of(&s));
         self.order.prepare(sr);
         // Each processor gets the settings before `prepare`, which snaps
         // its smoothing to them: a fresh activation does not ramp.
+        self.looped = self.order.now.looped;
+        self.settling = false;
         self.set_pedals(&s);
         let ember_on = self.runs(Pedal::Ember, s.ember_on);
         self.ember.prepare(sr, max_block, ember_on);
@@ -499,12 +546,16 @@ impl Chain {
         self.flanger.prepare(sr, s.flanger_on);
         self.amp.set(s.model, &s.forge, &s.rampart);
         self.amp.prepare(sr, max_block);
-        self.cab.set(&s.cab);
-        self.cab.prepare(sr, max_block);
+        self.wait = Delay::new(self.amp.loop_latency());
+        for cab in &mut self.cab {
+            cab.set(&s.cab);
+            cab.prepare(sr, max_block);
+        }
         // The path from the guitar to `post`. The cabinet reports no latency:
         // its IR peaks within 0.2 ms, and CLAMP opens that much ahead of it.
         // With EMBER after the cabinet the path is a few samples shorter:
-        // CLAMP then opens that much late, which its slopes hide.
+        // CLAMP then opens that much late, which its slopes hide; so it does
+        // before the loop, where the sound has not been through all of it.
         self.clamp.prepare(sr, max_block, self.latency());
         self.tuner = Tuner::new(sr);
         self.in_meter.prepare(sr);
@@ -523,7 +574,7 @@ impl Chain {
 
     /// Whether a pedal switched `on` is heard: it is, if it is on the board.
     fn runs(&self, pedal: Pedal, on: bool) -> bool {
-        on && self.order.now.holds(pedal)
+        on && self.order.now.board.holds(pedal)
     }
 
     fn set_pedals(&mut self, s: &ChainSettings) {
@@ -552,6 +603,10 @@ impl Chain {
     /// afresh in their new places.
     fn reordered(&mut self) {
         let s = self.settings;
+        // The other path's: what it last held is old.
+        self.wait.reset();
+        self.settling |= self.order.now.looped != self.looped;
+        self.looped = self.order.now.looped;
         self.set_pedals(&s);
         self.reset_pedals();
     }
@@ -563,10 +618,10 @@ impl Chain {
         self.cal.set_target(cal_gain(s.cal_dbfs));
         self.set_pedals(s);
         self.amp.set(s.model, &s.forge, &s.rampart);
-        self.cab.set(&s.cab);
+        self.cab.iter_mut().for_each(|c| c.set(&s.cab));
         self.volume.set_target(volume_gain(s.out_db));
         self.mute.set_target(mute_target(s));
-        if self.order.set(s.board) {
+        if self.order.set(Route::of(s)) {
             self.reordered();
         }
     }
@@ -577,12 +632,15 @@ impl Chain {
         self.in_meter.reset();
         self.out_meter.reset();
         self.order.settle();
+        self.looped = self.order.now.looped;
+        self.settling = false;
         let s = self.settings;
         self.set_pedals(&s);
         self.clamp.reset();
         self.reset_pedals();
         self.amp.reset();
-        self.cab.reset();
+        self.wait.reset();
+        self.cab.iter_mut().for_each(Cab::reset);
         self.cal.snap(cal_gain(s.cal_dbfs));
         self.volume.snap(volume_gain(s.out_db));
         self.mute.snap(mute_target(&s));
@@ -603,6 +661,12 @@ impl Chain {
             if self.order.advance(end - start) {
                 self.reordered();
             }
+            if self.settling && self.order.step == Step::Up {
+                // The amp has let go of what the other path left in it. The
+                // cabinets would ring with that much longer.
+                self.settling = false;
+                self.cab.iter_mut().for_each(Cab::reset);
+            }
             start = end;
         }
     }
@@ -618,7 +682,10 @@ impl Chain {
         self.in_meter.push(buf);
         self.tuner.push(buf);
         self.clamp.listen(buf);
-        let order = self.order.now;
+        let Route {
+            board: order,
+            looped,
+        } = self.order.now;
         for pedal in order.before() {
             match pedal {
                 Pedal::Clamp => self.clamp.apply(buf),
@@ -632,8 +699,13 @@ impl Chain {
             // Off: only its latency, so that the plugin's never changes.
             self.ember.process(0, buf, dry);
         }
-        self.amp.process(buf);
-        self.cab.process(buf);
+        if looped {
+            self.amp.process_preamp(buf);
+        } else {
+            self.amp.process(buf);
+            self.wait.process(buf);
+            self.cab[0].process(buf);
+        }
         self.clamp.post(buf);
         out_l.copy_from_slice(buf);
         out_r.copy_from_slice(buf);
@@ -648,6 +720,12 @@ impl Chain {
                 Pedal::Chorus => self.chorus.process(out_l, out_r),
                 Pedal::Phaser => self.phaser.process(out_l, out_r),
                 Pedal::Flanger => self.flanger.process(out_l, out_r),
+            }
+        }
+        if looped {
+            for (side, out) in [&mut *out_l, &mut *out_r].into_iter().enumerate() {
+                self.amp.process_power(side, out);
+                self.cab[side].process(out);
             }
         }
         if self.order.step != Step::Steady {
@@ -672,7 +750,7 @@ impl Chain {
     /// Added latency in samples at the `prepare` rate: EMBER's and FORGE's
     /// oversamplers. Constant for a given rate, whatever the switches.
     pub fn latency(&self) -> usize {
-        self.ember.latency() + self.amp.latency() + self.cab.latency()
+        self.ember.latency() + self.amp.latency() + self.amp.loop_latency() + self.cab[0].latency()
     }
 
     /// The tuner's latest reading, on or off; `None` while it hears no clear
@@ -709,6 +787,6 @@ mod tests {
             assert_eq!(c.clamp.path_latency(), c.latency(), "sr {sr}");
             seen.push(c.latency());
         }
-        assert_eq!(seen, [11, 16, 11, 13]);
+        assert_eq!(seen, [15, 20, 15, 17]);
     }
 }

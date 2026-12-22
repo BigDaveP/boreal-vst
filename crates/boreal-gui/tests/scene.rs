@@ -477,6 +477,8 @@ fn snapshot_rampart() {
     let entries = [
         ("a_model", 1.0 / 3.0, 0.0),
         ("a_rampart_channel", 1.0, 1.0),
+        ("a_mic_x", 0.32, 0.32),
+        ("a_mic_y", 0.32, 0.32),
         ("a_rampart_crunch", 1.0, 1.0),
         ("a_rampart_rhythm_pre", 0.6, 0.6),
         ("a_rampart_rhythm_post", 0.5, 0.5),

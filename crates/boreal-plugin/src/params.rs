@@ -71,12 +71,12 @@ fn model_param(default: AmpModel) -> IntParam {
         .with_value_to_string(Arc::new(|n| match n {
             1 => "FORGE".to_owned(),
             2 => "RAMPART".to_owned(),
-            _ => "-".to_owned(),
+            n => n.to_string(),
         }))
         .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
             "FORGE" => Some(1),
             "RAMPART" => Some(2),
-            _ => None,
+            n => n.parse().ok().filter(|n| (1..=MODELS as i32).contains(n)),
         }))
 }
 
@@ -95,6 +95,10 @@ pub struct BorealParams {
 
     #[id = "out_volume"]
     pub out_volume: FloatParam,
+    /// The pedals after the amp are in its effects loop, or on the
+    /// microphone's cable.
+    #[id = "a_fx_loop"]
+    pub fx_loop: BoolParam,
 
     #[nested(group = "CLAMP")]
     pub clamp: ClampParams,
@@ -294,6 +298,7 @@ impl BorealParams {
             preset: Arc::new(RwLock::new(INIT.to_owned())),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
+            fx_loop: BoolParam::new("Effects Loop", d.fx_loop),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
             rime: RimeParams::new(d.chorus_on, &d.chorus),
@@ -575,6 +580,7 @@ impl BorealParams {
                     distance_cm: self.cab_a.mic_distance.value(),
                 },
             },
+            fx_loop: self.fx_loop.value(),
             out_db: self.out_volume.value(),
             board: self.board.order(),
             chorus_on: self.rime.on.value(),
@@ -663,6 +669,7 @@ mod tests {
             "a_mic_x",
             "a_mic_y",
             "a_mic_distance",
+            "a_fx_loop",
             "a_model",
             "a_rampart_channel",
             "a_rampart_rhythm_pre",
@@ -697,8 +704,8 @@ mod tests {
         for (n, name, model) in [
             (1, "FORGE", AmpModel::Forge),
             (2, "RAMPART", AmpModel::Rampart),
-            (3, "-", AmpModel::Forge),
-            (4, "-", AmpModel::Forge),
+            (3, "3", AmpModel::Forge),
+            (4, "4", AmpModel::Forge),
         ] {
             let v = boreal_gui::widgets::model::normalized(n);
             assert_eq!(p.model_a.preview_plain(v), n as i32);
@@ -707,6 +714,17 @@ mod tests {
             // SAFETY: test only. `p` outlives `ptr`, and nothing else holds it.
             unsafe { ptr._internal_set_normalized_value(v) };
             assert_eq!(p.chain_settings(-12.0, false).model, model);
+        }
+    }
+
+    /// Hosts read back what they show, for the empty places of the amp too.
+    #[test]
+    fn amp_model_names_round_trip() {
+        let p = model_param(AmpModel::Forge);
+        for k in 0..MODELS {
+            let v = k as f32 / (MODELS - 1) as f32;
+            let text = p.normalized_value_to_string(v, true);
+            assert_eq!(p.string_to_normalized_value(&text), Some(v), "{text}");
         }
     }
 

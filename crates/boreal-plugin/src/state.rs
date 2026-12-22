@@ -22,6 +22,7 @@ pub const KEPT: &str = "kept";
 
 /// The amp's model, which the framework would leave as it was in a project
 /// that does not have it.
+const FX_LOOP: &str = "a_fx_loop";
 const MODEL: &str = "a_model";
 
 /// Parameters and fields of a later version, written back on save. That
@@ -111,6 +112,14 @@ pub fn prepare(state: &mut PluginState) {
     kept.fields = std::mem::take(&mut state.fields);
 
     let board = board.and_then(|s| Board::from_json(&s)).unwrap_or_default();
+    // A project from before the effects loop heard its pedals after the
+    // microphone. Without any, it takes the loop, like a new one.
+    if !state.params.contains_key(FX_LOOP)
+        && let Ok(looped) =
+            serde_json::from_value(serde_json::json!({ "bool": board.after.is_empty() }))
+    {
+        state.params.insert(FX_LOOP.to_owned(), looped);
+    }
     state.fields.insert(BOARD.to_owned(), json(&board));
     // From before the presets: made from the defaults.
     let preset = preset.unwrap_or_else(|| json(&INIT));
@@ -205,6 +214,21 @@ mod tests {
         assert_eq!(*p.preset.read().unwrap(), "FROM LATER");
         open(&p, project(&[], &[]));
         assert_eq!(*p.preset.read().unwrap(), INIT);
+    }
+
+    /// A project with pedals after the amp from before the effects loop keeps
+    /// its sound; the others are ready for the loop.
+    #[test]
+    fn an_old_project_keeps_its_pedals_after_the_mic() {
+        let looped = |params: &[(&str, f32)], board: &str| {
+            let mut state = project(params, &[(BOARD, board)]);
+            prepare(&mut state);
+            serde_json::to_value(&state.params[FX_LOOP]).unwrap()["bool"].clone()
+        };
+        let after = r#"{"version":1,"before":[{"pedal":"tn1"}],"after":[{"pedal":"rime"}]}"#;
+        let none = r#"{"version":1,"before":[{"pedal":"tn1"}],"after":[]}"#;
+        assert_eq!(looped(&[], after), false);
+        assert_eq!(looped(&[], none), true);
     }
 
     #[test]
