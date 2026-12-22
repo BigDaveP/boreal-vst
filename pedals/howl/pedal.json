@@ -3,7 +3,7 @@
   "id": "howl",
   "version": "1.0.0",
   "name": "HOWL",
-  "author": "Boréal",
+  "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "wah",
   "place": "before",
@@ -12,6 +12,7 @@
   "knobs": [
     {"id": "treadle", "label": "PEDAL", "name": {"fr": "Pédale", "en": "Treadle"}, "default": 5}
   ],
+  "face": {"drawing": "howl"},
   "sound": {
     "version": 1,
     "trims": [
