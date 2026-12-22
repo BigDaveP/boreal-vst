@@ -81,7 +81,7 @@ fn forge_defaults_match_the_brief() {
         presence,
         master,
     };
-    assert_eq!(s.ch[0], c(4.0, 5.0, 5.0, 6.0, 5.0, 5.0));
+    assert_eq!(s.ch[0], c(4.0, 5.0, 5.0, 6.0, 5.0, 8.0));
     assert_eq!(s.ch[1], c(6.0, 5.0, 6.0, 6.0, 5.0, 5.0));
     assert_eq!(s.ch[2], c(7.0, 6.0, 4.0, 6.0, 6.0, 5.0));
     assert!(!s.geq_on);
@@ -305,6 +305,40 @@ fn forge_channel_switch_no_click() {
             let (y, change) = switch(sr, from, to);
             assert_clean(&y);
             assert_no_click(&y, change, sr);
+        }
+    }
+}
+
+/// Going between a loud channel and a quiet one never plays either at the
+/// other's MASTER. The margin is the tone stack letting go of a hotter
+/// preamp, about 3 dB for 10 ms.
+#[test]
+fn forge_channel_switch_has_no_volume_burst() {
+    let sr = 48_000.0;
+    for (loud, quiet) in [(8.0, 3.0), (10.0, 5.0), (7.0, 0.0)] {
+        for (from, to) in [(1, 3), (3, 1), (1, 2), (2, 1)] {
+            let with = |channel: u8| {
+                let mut s = on_channel(channel);
+                s.ch.iter_mut().for_each(|c| c.master = quiet);
+                s.ch[0].master = loud;
+                s
+            };
+            let x = sine(sr, 220.0, REF_DBFS, 0.8);
+            let at = 300 * 64;
+            let mut f = make(sr, with(from));
+            let mut y = x.clone();
+            for (i, b) in y.chunks_mut(64).enumerate() {
+                if i * 64 == at {
+                    f.set(&with(to));
+                }
+                f.process(b);
+            }
+            let steady = peak_db(&y[at - 4_800..at]).max(peak_db(&y[at + 9_600..]));
+            let during = peak_db(&y[at..at + 2_400]);
+            assert!(
+                during < steady + 3.5,
+                "{from} to {to}, {loud}/{quiet}: {during} dB, steady {steady}"
+            );
         }
     }
 }

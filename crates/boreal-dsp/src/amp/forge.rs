@@ -58,8 +58,10 @@
 //! oversamplers and those two roll-offs (7 samples at 44.1 and 48 kHz).
 
 use crate::Mono;
+use crate::amp::balance::Balance;
+use crate::amp::output::{Halves, Output, flush};
 use crate::amp::power::Biquad64;
-use crate::amp::{PowerAmp, ToneStack, ToneStackValues, TubeStage};
+use crate::amp::{PowerVoice, ToneStack, ToneStackValues, TubeStage};
 use crate::oversample::Oversampler;
 use crate::util::{OnePole, Smoother, db_to_gain};
 
@@ -75,6 +77,8 @@ pub(super) const FADE_MS: f32 = 10.0;
 pub(super) const SMOOTH_MS: f32 = 20.0;
 /// Gain from the EQ into the power amp (phase inverter / driver).
 const POWER_DRIVE_DB: f32 = -6.0;
+/// Level of the effects loop over the preamp's, dB: around -12 dBFS peak.
+const SEND_DB: f32 = -11.0;
 /// Once flat, the EQ keeps running this long (its states ring out) before
 /// it is bypassed, ms.
 const GEQ_TAIL_MS: f32 = 100.0;
@@ -132,7 +136,7 @@ impl Default for ForgeSettings {
         Self {
             channel: 3,
             ch: [
-                c(4.0, 5.0, 5.0, 6.0, 5.0, 5.0),
+                c(4.0, 5.0, 5.0, 6.0, 5.0, 8.0),
                 c(6.0, 5.0, 6.0, 6.0, 5.0, 5.0),
                 c(7.0, 6.0, 4.0, 6.0, 6.0, 5.0),
             ],
@@ -407,7 +411,7 @@ impl Fade {
     /// Starts fading towards `want` if needed. If the wanted channel is
     /// the one fading out, the fade reverses; a third channel waits for
     /// the running fade to end.
-    fn update(&mut self, pre: &mut [Preamp; 3]) {
+    fn update(&mut self, pre: &mut [Preamp; 3], balance: &mut Balance<3>) {
         if self.fading() {
             if self.want == self.from {
                 std::mem::swap(&mut self.from, &mut self.to);
@@ -418,16 +422,24 @@ impl Fade {
             self.to = self.want;
             self.done = 0;
             pre[self.to].reset();
+            balance.start();
         }
     }
 
     /// Runs the active preamp over `buf`, or both while fading (`scratch`
     /// holds the second one's copy of the input).
-    fn process(&mut self, pre: &mut [Preamp; 3], buf: &mut [f32], scratch: &mut [f32]) {
+    fn process(
+        &mut self,
+        pre: &mut [Preamp; 3],
+        balance: &mut Balance<3>,
+        buf: &mut [f32],
+        scratch: &mut [f32],
+    ) {
         let mut start = 0;
         while start < buf.len() {
             if !self.fading() {
                 pre[self.to].process(&mut buf[start..]);
+                balance.alone(self.to, &mut buf[start..]);
                 return;
             }
             let n = ((self.len - self.done) as usize).min(buf.len() - start);
@@ -435,6 +447,7 @@ impl Fade {
             other.copy_from_slice(out);
             pre[self.from].process(out);
             pre[self.to].process(other);
+            balance.both(self.from, self.to, out, other);
             let inv = 1.0 / self.len as f32;
             for (k, (a, b)) in out.iter_mut().zip(other.iter()).enumerate() {
                 let pos = (self.done as usize + k) as f32 * inv;
@@ -443,7 +456,7 @@ impl Fade {
             self.done += n as u32;
             start += n;
             if !self.fading() {
-                self.update(pre);
+                self.update(pre, balance);
             }
         }
     }
@@ -554,28 +567,41 @@ impl Geq {
     }
 }
 
-pub struct Forge {
-    pre: [Preamp; 3],
+/// Everything up to the graphic EQ, at the oversampled rate.
+struct Preamps {
+    ch: [Preamp; 3],
     fade: Fade,
+    balance: Balance<3>,
     /// The second preamp's block during a fade (oversampled `max_block`).
     scratch: Vec<f32>,
-    os: Oversampler,
     tone: ToneStack,
     geq: Geq,
-    power: PowerAmp,
-    /// Extra oversampling around the power amp alone.
-    power_os: Oversampler,
-    /// Phase inverter and output transformer roll-offs.
-    pi_lp: [OnePole; 2],
-    xfmr: [OnePole; 2],
+}
+
+impl Preamps {
+    fn process(&mut self, hi: &mut [f32]) {
+        self.fade
+            .process(&mut self.ch, &mut self.balance, hi, &mut self.scratch);
+        for v in hi.iter_mut() {
+            *v = self.geq.tick(self.tone.tick(*v));
+        }
+    }
+}
+
+pub struct Forge {
+    pre: Preamps,
+    os: Oversampler,
+    /// The power amps: the left one, or the only one, then the right.
+    outputs: [Output; 2],
     latency: usize,
+    loop_latency: usize,
 }
 
 /// Group delay, in samples at `rate`, of the TPT one-pole low-pass at `fc`
 /// for a tone at `hz`. That filter is `g (1 + z^-1) / ((1 + g) + (g - 1) z^-1)`
 /// with `g = tan(pi fc / rate)`: half a sample from the numerator, minus
 /// the denominator's group delay.
-fn one_pole_group_delay(fc: f32, hz: f32, rate: f32) -> f64 {
+pub(super) fn one_pole_group_delay(fc: f32, hz: f32, rate: f32) -> f64 {
     let g = (std::f64::consts::PI * (fc.min(0.45 * rate) / rate) as f64).tan();
     let (a0, a1) = (1.0 + g, g - 1.0);
     let c = (2.0 * std::f64::consts::PI * hz as f64 / rate as f64).cos();
@@ -584,16 +610,15 @@ fn one_pole_group_delay(fc: f32, hz: f32, rate: f32) -> f64 {
     0.5 - den
 }
 
-/// Fixed delay at 1 kHz of what surrounds every amp's stages, in samples at
-/// the base rate: the two oversamplers', the phase inverter's and the
-/// transformer's (two poles each). `rate` is the oversampled rate.
-pub(super) fn fixed_latency(os: &Oversampler, power_os: &Oversampler, rate: f32) -> usize {
-    let filters = 2.0
-        * (one_pole_group_delay(PI_HZ, 1_000.0, rate)
-            + one_pole_group_delay(XFMR_HZ, 1_000.0, rate))
-        / OVERSAMPLING as f64;
-    let inner = power_os.group_delay() / OVERSAMPLING as f64;
-    (os.group_delay() + inner + filters).round() as usize
+/// Latency of an amp with this output stage inside its oversampler, and what
+/// running that stage apart, in an oversampler of its own, adds to it: the
+/// group delay at 1 kHz of the oversamplers and of the output stage's
+/// roll-offs, in samples at the base rate. `rate` is the oversampled one.
+pub(super) fn fixed_latency(os: &Oversampler, output: &Output, rate: f32) -> (usize, usize) {
+    let whole = os.group_delay() + output.group_delay(rate);
+    let apart = whole + os.group_delay();
+    let whole = whole.round() as usize;
+    (whole, apart.round() as usize - whole)
 }
 
 fn channel_index(c: u8) -> usize {
@@ -603,23 +628,26 @@ fn channel_index(c: u8) -> usize {
 impl Forge {
     pub fn new() -> Self {
         let mut f = Self {
-            pre: VOICES.map(Preamp::new),
-            fade: Fade {
-                to: 2,
-                from: 2,
-                done: 1,
-                len: 1,
-                want: 2,
+            pre: Preamps {
+                ch: VOICES.map(Preamp::new),
+                fade: Fade {
+                    to: 2,
+                    from: 2,
+                    done: 1,
+                    len: 1,
+                    want: 2,
+                },
+                balance: Balance::new(),
+                scratch: Vec::new(),
+                tone: ToneStack::new(ToneStackValues::AMERICAN),
+                geq: Geq::new(),
             },
-            scratch: Vec::new(),
             os: Oversampler::new(OVERSAMPLING),
-            tone: ToneStack::new(ToneStackValues::AMERICAN),
-            geq: Geq::new(),
-            power: PowerAmp::new(),
-            power_os: Oversampler::new(POWER_OS),
-            xfmr: [OnePole::default(); 2],
-            pi_lp: [OnePole::default(); 2],
+            outputs: std::array::from_fn(|_| {
+                Output::new(PowerVoice::FORGE, POWER_DRIVE_DB, SEND_DB)
+            }),
             latency: 0,
+            loop_latency: 0,
         };
         f.set(&ForgeSettings::default());
         f.prepare(48_000.0, 0);
@@ -629,22 +657,26 @@ impl Forge {
     /// Once per block. Knobs ramp over 20 ms; a channel change crossfades
     /// over 10 ms. Before `prepare`, everything snaps there instead.
     pub fn set(&mut self, s: &ForgeSettings) {
-        for (p, c) in self.pre.iter_mut().zip(&s.ch) {
+        let pre = &mut self.pre;
+        for (p, c) in pre.ch.iter_mut().zip(&s.ch) {
             p.set_gain(c.gain);
         }
         let want = channel_index(s.channel);
         let c = &s.ch[want];
-        self.tone.set(c.bass, c.mid, c.treble);
-        self.power.set(c.presence, s.resonance, c.master);
-        self.geq.set(s.geq_on, &s.geq_db);
-        self.fade.want = want;
-        self.fade.update(&mut self.pre);
+        pre.tone.set(c.bass, c.mid, c.treble);
+        for o in &mut self.outputs {
+            o.set(c.presence, s.resonance, c.master);
+        }
+        pre.balance.set(s.ch.map(|c| c.master), want);
+        pre.geq.set(s.geq_on, &s.geq_db);
+        pre.fade.want = want;
+        pre.fade.update(&mut pre.ch, &mut pre.balance);
     }
 
     /// Samples whose power-amp feedback solve did not converge, since
     /// construction (a diagnostic for tests; should stay 0).
     pub fn power_solver_failures(&self) -> u64 {
-        self.power.solver_failures()
+        self.outputs.iter().map(Output::solver_failures).sum()
     }
 }
 
@@ -657,85 +689,71 @@ impl Default for Forge {
 impl Mono for Forge {
     fn prepare(&mut self, sample_rate: f32, max_block: usize) {
         let rate = sample_rate * OVERSAMPLING as f32;
-        for p in &mut self.pre {
+        let pre = &mut self.pre;
+        for p in &mut pre.ch {
             p.prepare(rate);
         }
-        self.fade.len = (FADE_MS * 0.001 * rate).round() as u32;
-        self.scratch = vec![0.0; max_block * OVERSAMPLING];
+        pre.balance.prepare(rate);
+        pre.fade.len = (FADE_MS * 0.001 * rate).round() as u32;
+        pre.scratch = vec![0.0; max_block * OVERSAMPLING];
+        pre.tone.prepare(rate);
+        pre.geq.prepare(rate);
         self.os.prepare(sample_rate, max_block);
-        self.tone.prepare(rate);
-        self.geq.prepare(rate);
-        self.power.prepare(rate * POWER_OS as f32);
-        self.power_os.prepare(rate, max_block * OVERSAMPLING);
-        for lp in &mut self.xfmr {
-            lp.set(XFMR_HZ, rate);
+        for o in &mut self.outputs {
+            o.prepare(sample_rate, max_block);
         }
-        for lp in &mut self.pi_lp {
-            lp.set(PI_HZ, rate);
-        }
-        self.latency = fixed_latency(&self.os, &self.power_os, rate);
+        (self.latency, self.loop_latency) = fixed_latency(&self.os, &self.outputs[0], rate);
         self.reset();
     }
 
     fn reset(&mut self) {
-        for p in &mut self.pre {
+        let pre = &mut self.pre;
+        for p in &mut pre.ch {
             p.reset();
         }
         // No fade after a reset: straight to the wanted channel.
-        self.fade.settle();
+        pre.fade.settle();
+        pre.tone.reset();
+        pre.geq.reset();
         self.os.reset();
-        self.tone.reset();
-        self.geq.reset();
-        self.power.reset();
-        self.power_os.reset();
-        for lp in self.pi_lp.iter_mut().chain(&mut self.xfmr) {
-            lp.reset();
-        }
+        self.outputs.iter_mut().for_each(Output::reset);
     }
 
     fn process(&mut self, buf: &mut [f32]) {
-        let drive = db_to_gain(POWER_DRIVE_DB);
         let Self {
-            pre,
-            fade,
-            scratch,
-            os,
-            tone,
-            geq,
-            power,
-            power_os,
-            xfmr,
-            pi_lp,
-            ..
+            pre, os, outputs, ..
         } = self;
+        let [output, _] = outputs;
         // Does nothing before `prepare`; splits blocks longer than `max_block`.
         // Each stage runs over the whole oversampled block in turn.
         os.process(buf, |hi| {
-            fade.process(pre, hi, scratch);
-            let [pi0, pi1] = pi_lp;
-            for v in hi.iter_mut() {
-                let t = geq.tick(tone.tick(*v));
-                *v = pi1.lowpass(pi0.lowpass(t + ANTI_DENORMAL)) * drive;
-            }
-            power_os.process(hi, |hh| {
-                for v in hh.iter_mut() {
-                    *v = power.tick(*v);
-                }
-            });
-            let [lp0, lp1] = xfmr;
-            for v in hi.iter_mut() {
-                *v = lp1.lowpass(lp0.lowpass(*v + ANTI_DENORMAL));
-            }
+            pre.process(hi);
+            output.process_inside(hi);
         });
-        for x in buf.iter_mut() {
-            if x.abs() < 1e-18 {
-                *x = 0.0;
-            }
-        }
+        flush(buf);
     }
 
     fn latency(&self) -> usize {
         self.latency
+    }
+}
+
+impl Halves for Forge {
+    fn preamp(&mut self, buf: &mut [f32]) {
+        let Self {
+            pre, os, outputs, ..
+        } = self;
+        os.process(buf, |hi| pre.process(hi));
+        buf.iter_mut().for_each(|v| *v *= outputs[0].send);
+        flush(buf);
+    }
+
+    fn outputs(&mut self) -> &mut [Output; 2] {
+        &mut self.outputs
+    }
+
+    fn loop_latency(&self) -> usize {
+        self.loop_latency
     }
 }
 

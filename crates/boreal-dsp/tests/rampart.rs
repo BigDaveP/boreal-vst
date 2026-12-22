@@ -197,7 +197,19 @@ fn rampart_changes_do_not_click() {
                 ..rhythm
             },
         ];
-        let cases = [(lead, rhythm), (rhythm, lead)]
+        // The channels at different volumes.
+        let loud = |s| RampartSettings {
+            lead_post: 8.0,
+            rhythm_post: 3.0,
+            ..s
+        };
+        let pairs = [
+            (lead, rhythm),
+            (rhythm, lead),
+            (loud(lead), loud(rhythm)),
+            (loud(rhythm), loud(lead)),
+        ];
+        let cases = pairs
             .into_iter()
             .chain(knobs.map(|k| (lead, k)))
             .chain(switches.map(|k| (rhythm, k)));
