@@ -73,6 +73,9 @@ Décisions à lettre prises pendant les travaux, encore utiles à connaître :
 | R-z | Une **application autonome** (ASIO) entre dans la v1. La spec §1 disait le contraire. Elle aura sa propre spec, après cette étape. | Demande de l'auteur. | Une étape de plus. |
 | R-aa | Logiciels visés élargis : REAPER, FL Studio, Cubase, Studio One, Bitwig, Cakewalk, puis OBS, Pro Tools (AAX), Logic et GarageBand (AU). Ordre : hôtes VST3 et CLAP, application autonome, AAX, AU. | Demande de l'auteur. | Seul l'ordre change. |
 | (sans lettre) | `ChainSettings::tuner_thru` dans `boreal-dsp` sépare l'analyse de la coupure du son. | Un seul drapeau faisait les deux : en BYPASS, l'accordeur aurait cessé de lire. | Un champ à retirer. |
+| R-bb | Toutes les instances du plugin partagent `settings.toml`. Un enregistrement relit le fichier, n'y change que le réglage touché, puis le remplace ; une fenêtre qui s'ouvre relit le fichier et donne ses valeurs à l'interface et au fil audio. Un fichier abîmé, absent ou illisible à ce moment ne change rien aux valeurs en place. La taille d'une fenêtre, elle, ne change pas quand une autre instance en choisit une autre. | Deux pistes annulaient mutuellement leurs réglages, calibration comprise. | Une instance dont on n'ouvre jamais la fenêtre garde ses anciennes valeurs jusqu'à la réouverture du projet. |
+| R-cc | Tant que le fichier n'a pas de `ui_scale`, la première ouverture se fait à 100 %, ou à 75 % sous Windows si 1200 × 870 plus 80 pixels de barre de titre ne tient pas dans la zone de travail de l'écran. Rien n'est enregistré avant un choix, et le panneau montre la taille réelle. | Un portable 1080p à 125 % n'a que 816 pixels de haut. | Une constante. |
+| R-dd | Sans bloc audio pendant 200 ms (ou deux fois la durée du dernier bloc s'il est plus long, 2 s au plus), les VU et l'échelle d'entrée retombent et l'accordeur s'éteint. Une mesure en cours peut être annulée. | L'hôte n'appelle plus le plugin quand l'effet est contourné : les aiguilles restaient figées. | Trois constantes dans `live.rs`. |
 | (sans lettre) | La haute luminosité revient à la normale au chargement du plugin, pas à la réouverture de la fenêtre. | C'est l'équivalent de la mise sous tension de la vraie pédale. | Une ligne. |
 
 ## Vérification dans un vrai hôte (étape 3)
@@ -84,6 +87,13 @@ REAPER 7.86, en VST3 et en CLAP : la version Linux, et la version Windows sous W
 - la bulle de valeur d'un bouton se mettait en colonne dès que le texte s'élargissait pendant le geste : son texte est maintenant mis en page avant d'être placé.
 
 Changer d'entrée guitare abandonne une crête mesurée sur l'ancienne entrée, et relance une mesure en cours.
+
+Corrigé ensuite, après la revue de toute la branche :
+
+- masquer la fenêtre sans la détruire, comme un hôte CLAP peut le faire, vaut fermeture : la sortie n'est plus coupée, la mesure s'arrête, le geste en cours est terminé ; la fenêtre remontrée repart comme une neuve (test avec la vraie fenêtre ; REAPER, lui, la détruit) ;
+- après une taille refusée par l'hôte, revenir à 100 % donnait une fenêtre de 800 × 580 : la taille exacte est maintenant toujours demandée après un changement (test avec un hôte qui refuse) ;
+- sous Linux, une fenêtre fermée dès son ouverture bloquait l'hôte pour toujours : baseview oublie une demande d'arrêt faite avant que sa boucle démarre. L'ouverture attend maintenant que cette boucle tourne ;
+- dans REAPER pour Linux : deux instances (VST3 et CLAP) sur le même fichier gardent chacune les réglages de l'autre, et les VU, l'échelle et l'accordeur retombent quand l'effet est contourné.
 
 Un clic n'a pas d'effet s'il arrive avant la première image de la fenêtre (environ 0,1 s ici, en rendu logiciel) : egui ne connaît encore aucun bouton. Laissé tel quel.
 
@@ -147,14 +157,13 @@ Sans échéance (tests à renforcer, documentation, confort) :
   - plages plus larges que la spec ;
   - le décodage WAV et le rééchantillonnage sont dupliqués de `cab/ir.rs` ;
   - E4 en clean passe le seuil RMS de −40 dBFS par 0,03 dB ;
-- **CI** : le validateur VST3 est construit depuis le `HEAD` du SDK et les actions sont épinglées par étiquette, pas par sha ;
+- **CI** : le validateur VST3 est construit depuis le `HEAD` du SDK ; les actions de `ci.yml` (droits en lecture seule) sont épinglées par étiquette, celles de `release.yml` par sha ;
 - **README** : pas de note pour Gatekeeper sur macOS ;
 - **accordeur (analyse)** :
   - une vérification de l'accord dans `tuner_rejects_noise_and_silence` ne teste plus rien ;
   - pas de test d'une corde très grave à fondamentale faible dans le bruit de secteur ;
   - la documentation de `nearest_note` ne dit pas que le La est borné ;
 - **images et kit** :
-  - `pytest` n'est ni dans `requirements.txt` ni dans la CI ;
   - des positions sont écrites à deux endroits (jacks de `window3`, zones cliquables, zone de prise des boutons, échelle d'entrée du panneau) ;
   - paramètre mort `kit_pedals(rest=False)` ; ombres de la TN-1 et de CLAMP identiques en double ;
   - un caractère absent de la police, ou une espace dans un texte en arc, fait planter le script ;
@@ -165,20 +174,19 @@ Sans échéance (tests à renforcer, documentation, confort) :
   - anneaux de graduation de FORGE à 1,8 px l'un de l'autre (à juger à l'œil) ;
 - **interface, dessin** : pas de marge d'un demi-texel entre les images d'un filmstrip ; pas de mipmaps à 75 % ; textures décodées deux fois à l'ouverture sur un écran haute densité ;
 - **interface, gestes** : un glisser commencé pendant un geste de molette ne fait rien ; le dépassement au-delà de 0 ou 1 est perdu ; pas de test de la molette en butée, d'un glisser qui traverse un autre bouton ni du volume de sortie ;
-- **interface, tests** : le chemin « animations réduites » n'est testé qu'en partie ; pas de test que PITCH en butée n'écrit pas le fichier ; pas de capture du panneau à 75 % et 125 % ; les couleurs de l'échelle d'entrée ne sont pas vérifiées ; le code de liaison avec l'hôte (`BorealApp`) n'a pas de test ;
+- **interface, tests** : le chemin « animations réduites » n'est testé qu'en partie ; pas de test que PITCH en butée n'écrit pas le fichier ; pas de capture du panneau à 75 % et 125 % ; le code de liaison avec l'hôte (`BorealApp`) n'a pas de test ;
 - **interface, code** : `app.rs` est long ; l'accordeur et les réglages s'importent l'un l'autre ; clé de texte `Language` et champ `ScaleRequest::size` inutilisés ; `install_file()` rend un chemin vide au lieu d'un `Option` ; l'énumération privée `From` masque celle de Rust ; correspondance des prises de la TN-1 écrite deux fois ;
 - **réglages** :
-  - deux instances du plugin écrasent mutuellement leurs réglages, et partagent le même fichier temporaire ;
-  - changer d'entrée guitare pendant ou après une mesure garde la mesure de l'ancienne entrée ;
+  - deux hôtes ouverts ensemble qui enregistrent dans la même milliseconde peuvent encore perdre un des deux changements ; un enregistrement efface les commentaires écrits à la main dans le fichier ;
   - le changement d'entrée est une coupure nette, qui peut cliquer ;
-  - pas d'annulation pendant la mesure : si l'hôte ne traite pas le son, elle reste à 0 % ;
   - `ui_scale` écrit avec une décimale fait rejeter tout le fichier ;
   - sans dossier de configuration, rien n'est enregistré et rien ne le dit ;
   - une erreur d'enregistrement ne se voit pas quand la TN-1 est ouverte, et le message du système reste en anglais ;
-  - espace insécable manquante dans « Impossible d'enregistrer : » ; « calibrée » touche « Entrée en direct » près de −40 dBFS ;
-  - le dossier n'est pas synchronisé après le renommage ; un refus de Windows peut bloquer l'interface environ 200 ms ; deux tests laissent un dossier temporaire ;
+  - « calibrée » touche « Entrée en direct » près de −40 dBFS ;
+  - le dossier n'est pas synchronisé après le renommage ; un fichier tenu par un autre programme sous Windows peut bloquer l'interface environ 200 ms (un fichier en lecture seule échoue tout de suite) ; deux tests laissent un dossier temporaire ;
   - la ligne de l'hôte montre le bloc maximal annoncé, qui peut dépasser les blocs reçus ;
-  - un refus de changer de taille par l'hôte n'est pas géré (aucun hôte testé n'en a refusé) ;
+  - un hôte qui refuse une taille plus grande laisse une fenêtre à l'ancienne taille avec un contenu agrandi, donc coupé ; revenir à 100 % marche ;
+  - la taille de la première ouverture suppose que la fenêtre suit l'échelle de Windows ; dans un hôte conscient du DPI par écran (première version) qui ne donne pas l'échelle au plugin, elle est plus petite que nécessaire ;
 - **journal** : le plugin est compilé sans journal ; si la fenêtre ne peut pas s'ouvrir (OpenGL absent), elle reste vide et rien ne dit pourquoi ;
 - **« réduire les animations »** : lu sous Windows seulement ; à faire sur macOS ;
-- **installeur** : l'échec d'écriture de `install.toml` n'est que dans le journal ; la taille des images de l'assistant n'est pas comparée à leur nom ; petite image posée sur du blanc ; la page de licence française montre la GPL en anglais ; expression de version dupliquée entre `ci.yml` et `release.yml` ; Inno Setup non épinglé si la CI doit l'installer.
+- **installeur** : la fermeture proposée d'un hôte ouvert (`CloseApplicationsFilter`) n'a pas pu être essayée, Wine n'ayant pas de Restart Manager : à vérifier sur un vrai Windows ; l'échec d'écriture de `install.toml` n'est que dans le journal ; la taille des images de l'assistant n'est pas comparée à leur nom ; petite image posée sur du blanc ; la page de licence française montre la GPL en anglais ; expression de version dupliquée entre `ci.yml` et `release.yml` ; Inno Setup non épinglé si la CI doit l'installer.
