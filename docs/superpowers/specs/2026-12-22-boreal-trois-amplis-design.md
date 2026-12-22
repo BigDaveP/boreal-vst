@@ -2,7 +2,7 @@
 
 Complète `2026-12-20-boreal-design.md` (§5.3, §5.4, §5.9, §9). En cas de conflit, ce document l'emporte. Il remplace une première version perdue avant d'être poussée.
 
-**État : à approuver.** Rien n'est construit. RAMPART et REGENT sont des **noms proposés** : ils deviennent définitifs dès qu'ils entrent dans une sauvegarde.
+**État : approuvé par l'auteur le 22 décembre 2026**, avec les propositions du §11. RAMPART et REGENT sont des noms définitifs.
 
 Ce document ne nomme ni marque, ni groupe, ni chanson. Il décrit les amplis de référence par leur circuit.
 
@@ -186,7 +186,7 @@ Les paramètres d'un ampli entrent dans le plugin **avec cet ampli**, pas avant.
 ### 5.3 Niveaux
 
 - À réglages par défaut, les quatre amplis sortent à **1 dB près** au même volume moyen, sur les notes du dépôt, après le cabinet.
-- **Canal clair de FORGE** : il sort 12 à 14 dB plus bas que le canal lead sur les notes du dépôt, et 17 dB plus bas sur un riff réel. **Proposition** : MASTER du canal I à 8 par défaut au lieu de 5. L'écart tombe entre 0 et 5 dB, sans écrêter (crêtes de −5 à −9 dBFS). C'est un changement de **valeur par défaut** : les projets enregistrés gardent la leur.
+- **Canal clair de FORGE** : il sort 12 à 14 dB plus bas que le canal lead sur les notes du dépôt, et 17 dB plus bas sur un riff réel. **Décision** : MASTER du canal I à 8 par défaut au lieu de 5. L'écart tombe entre 0 et 5 dB, sans écrêter (crêtes de −5 à −9 dBFS). C'est un changement de **valeur par défaut** : les projets enregistrés gardent la leur.
 
 ### 5.4 Façades
 
@@ -202,7 +202,7 @@ Noms neutres, sans groupe ni chanson. Provenance : **publié** (réglages écrit
 
 | # | Nom | Ampli | Provenance |
 |---|---|---|---|
-| 01 | DROP D CRUSH | FORGE | Réglages de l'auteur, **s'il accepte de les publier** |
+| 01 | DROP D CRUSH | FORGE | Réglages de l'auteur, publiés avec son accord |
 | 02 | DROP C MACHINE | RAMPART | estimé |
 | 03 | DROP A WEIGHT | RAMPART | estimé |
 | 04 | THRASH GALLOP | REGENT | publié, sauf l'EQ |
@@ -228,7 +228,7 @@ Points de départ connus (boutons de 0 à 10, EQ en dB) :
 
 Dans les feuilles de studio des presets 04 et 05, les colonnes ne sont pas nommées. L'ordre des boutons est déduit de celui de l'ampli.
 
-**Ce qu'un preset règle** : les pédales et leur ordre, l'ampli, le cabinet. Jamais la calibration, l'accordeur ni le volume de sortie. **Proposition** : il règle aussi CLAMP, car un son très saturé sans gate siffle. Autre possibilité : un verrou « garder mon gate ».
+**Ce qu'un preset règle** : les pédales et leur ordre, l'ampli, le cabinet. Jamais la calibration, l'accordeur ni le volume de sortie. **Décision** : il règle aussi CLAMP, car un son très saturé sans gate siffle.
 
 Avec ces presets, le nom et les flèches ‹ › de la barre du haut deviennent actifs.
 
@@ -236,7 +236,7 @@ Avec ces presets, le nom et les flèches ‹ › de la barre du haut deviennent 
 
 ### 7.1 Avant tout : FORGE ne bouge pas
 
-Le premier commit ajoute l'empreinte de rendus de FORGE : ses trois canaux, GAIN à 2, 5, 7 et 10, EQ allumé et éteint, à 44,1, 48 et 96 kHz, sur les notes du dépôt. Tous les commits suivants doivent la retrouver, à l'octet près sur Linux et sous −120 dB d'écart ailleurs.
+Le premier commit ajoute l'empreinte de rendus de FORGE : ses trois canaux, GAIN à 2, 5, 7 et 10, EQ allumé et éteint, à 44,1, 48 et 96 kHz, sur les notes du dépôt. Tous les commits suivants doivent la retrouver, sous −120 dB d'écart sur toutes les plateformes. L'égalité à l'octet près se vérifie sur la machine de travail, avant et après chaque changement : les fonctions mathématiques du système peuvent changer le dernier bit d'une machine à l'autre.
 
 ### 7.2 Ressembler à la référence
 
@@ -309,14 +309,12 @@ Chaque étape finit par un installeur à essayer. Tout passe en local, Windows c
 | Repliement de REGENT, 1 dB de marge | Passe-bas entre les étages, ou 8x sur les deux derniers |
 | Pas de cabinet britannique libre | Cabinet actuel, annoncé comme tel |
 
-## 11. À décider par l'auteur
+## 11. Décidé par l'auteur
 
-1. **Noms** : RAMPART et REGENT ? Sinon SLEDGE ou QUARRY, et BELLOWS ou BURNISH.
-2. **Canal clair de FORGE** : MASTER à 8 par défaut ? Proposé : oui.
-3. **Un preset règle-t-il CLAMP ?** Proposé : oui.
-4. **Publier les réglages de l'auteur** comme preset 01 ? Proposé : oui, sans nom.
-
-Aucun de ces choix n'empêche de commencer le socle (étape 1).
+1. **Noms** : RAMPART et REGENT.
+2. **Canal clair de FORGE** : MASTER à 8 par défaut.
+3. **Un preset règle aussi CLAMP.**
+4. **Les réglages de l'auteur sont publiés** comme preset 01, sans nom.
 
 ## 12. Laissé au constructeur
 
