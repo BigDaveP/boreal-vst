@@ -46,7 +46,8 @@ CI :
    `main` et à la demande, et GitHub efface les vieux artefacts : si vous
    n'en trouvez pas, [compilez depuis les sources](#compiler-depuis-les-sources).
 3. Décompressez-le et lancez l'installeur. Il demande les droits
-   d'administrateur.
+   d'administrateur. Fermez d'abord votre logiciel : s'il tient encore les
+   plugins ouverts, l'installeur propose de le fermer.
 
 Ces installeurs de développement ne sont **pas signés** : Windows affiche un
 avertissement. Cliquez sur « Informations complémentaires », puis sur
@@ -86,26 +87,31 @@ principale.
 | SoundCraft | | oui |
 | Studio One | oui | |
 
-Ce tableau dit quels formats chaque logiciel sait charger. L'interface de
+Ce tableau dit quels formats chaque logiciel sait charger, d'après la
+documentation des éditeurs, décembre 2026. L'interface de
 cette étape n'a été vérifiée que dans **REAPER 7.86**, en VST3 et en CLAP : la
 version Linux, et la version Windows sous Wine. Elle n'a pas encore été
 vérifiée dans les autres, ni sur un vrai Windows.
 
-Dans Ableton, activez les dossiers système VST3 dans les préférences des
+Dans Ableton, par exemple, activez les dossiers système VST3 dans les préférences des
 plug-ins, puis relancez l'analyse.
 
 ### Pilote audio : ASIO
 
-Dans Ableton : **Préférences → Audio → Type de pilote : ASIO**, avec un
-tampon de **64 ou 128 échantillons**. Le pilote appartient au logiciel, pas au
-plugin. En bas des réglages, Boréal affiche la fréquence et la taille de bloc
-de l'hôte, et sa propre latence.
+Sous Windows, choisissez le pilote **ASIO** de votre carte son dans les
+préférences audio de votre logiciel, avec un tampon de **64 ou 128
+échantillons**. Par exemple, dans Ableton : **Préférences → Audio → Type de
+pilote : ASIO**. Le pilote appartient au logiciel, pas au plugin. En bas des
+réglages, Boréal affiche la fréquence et la taille de bloc de l'hôte, et sa
+propre latence.
 
 ### Piste
 
-Branchez la guitare dans une entrée de la carte son. Si la piste est mono, il
-n'y a rien d'autre à faire. Si elle est stéréo, dites à Boréal où est la
-guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **Somme**
+Branchez la guitare dans une entrée de la carte son, choisissez cette entrée
+sur la piste, activez l'écoute (dans Ableton : **Monitor → In** ou **Auto**
+avec la piste armée) et mettez Boréal sur la piste. Si l'entrée de la piste est
+mono, il n'y a rien d'autre à faire. Si elle est stéréo, dites à Boréal où est
+la guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **Somme**
 (les deux mélangées).
 
 ## Interface
@@ -188,8 +194,11 @@ cal_dbfs = -12.0
 
 Le séparateur décimal est un point : `-12.0` est juste, `-12,0` est une
 erreur. Le fichier est lu quand une nouvelle instance du plugin est créée
-(en l'insérant sur une piste ou en rouvrant le projet). Un fichier absent ou
-illisible donne les valeurs par défaut.
+(en l'insérant sur une piste ou en rouvrant le projet), puis chaque fois que sa
+fenêtre s'ouvre. Toutes les instances partagent ce fichier : un changement fait
+dans l'une arrive aux autres quand vous ouvrez leur fenêtre. À la création, un
+fichier absent ou illisible donne les valeurs par défaut ; ensuite, il ne change
+rien aux valeurs en place.
 
 ## Compiler depuis les sources
 
