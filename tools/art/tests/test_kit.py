@@ -9,6 +9,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import board_pedals  # noqa: E402
 import gear2  # noqa: E402
 import kit  # noqa: E402
 import tn1  # noqa: E402
@@ -18,13 +19,14 @@ PEDALS = {
     'clamp': lambda: gear2.clamp_pedal(),
     'ember': lambda: gear2.ember_pedal(),
     'warp': lambda: kit.warp(),
+    **{name: getattr(board_pedals, name) for name in ('press', 'howl', 'delve', 'anvil', 'burr', 'tide', 'orbit', 'wake')},
 }
 
 
 @pytest.mark.parametrize('name', sorted(PEDALS))
 def test_text_never_overlaps(name):
     face = PEDALS[name]()  # drawing a face already checks its labels
-    assert len(face.silk.items) >= 5
+    assert len(face.silk.items) >= (3 if name == 'howl' else 5)   # a wah has no knobs to name
     kit.check_text_gaps(face.silk.items)
 
 

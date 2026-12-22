@@ -46,8 +46,38 @@ PAL = {
                   cham=('#ffb27a', '#f98a35', '#d9640f', '#a84a08'), seat='#6b2f07', gap='#3a1a05', silk=INK),
 }
 
+
+
+def _mix(a, b, k):
+    """Colour `a` moved towards `b` by `k` (0..1)."""
+    pa, pb = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
+    return '#' + ''.join(f'{round(x + (y - x) * k):02x}' for x, y in zip(pa, pb))
+
+
+def paint_family(base, silk):
+    """The colours of a finish, all taken from its paint `base`."""
+    up, down = (lambda k: _mix(base, '#ffffff', k)), (lambda k: _mix(base, '#000000', k))
+    return dict(face=(up(.12), base, down(.14)), edge=(down(.08), down(.16), down(.3), down(.42)),
+                cham=(up(.38), up(.08), down(.16), down(.38)), seat=down(.65), gap=down(.82), silk=silk)
+
+
+CREAM_INK = '#f4efe6'
+# The finishes of the pedals in board_pedals.py.
+PAL.update({
+    'sage': paint_family('#8fb39a', INK),
+    'char': paint_family('#454a51', CREAM_INK),
+    'mustard': paint_family('#d8a62b', INK),
+    'plum': paint_family('#6a4675', CREAM_INK),
+    'coal': paint_family('#24272b', CREAM_INK),
+    'sea': paint_family('#2b938c', CREAM_INK),
+    'indigo': paint_family('#4c55a8', CREAM_INK),
+    'rose': paint_family('#c77f92', INK),
+})
+
 # Seeds of the paint and rubber grain, one pair per pedal: no two pedals share a pattern.
-SEEDS = {'tn1': (11, 5), 'clamp': (23, 9), 'ember': (52, 40), 'warp': (81, 71)}
+SEEDS = {'tn1': (11, 5), 'clamp': (23, 9), 'ember': (52, 40), 'warp': (81, 71),
+         'press': (14, 63), 'howl': (27, 35), 'delve': (38, 17), 'anvil': (44, 58), 'burr': (59, 26),
+         'tide': (66, 82), 'orbit': (73, 47), 'wake': (92, 88)}
 
 
 def finish(fid, seed, fine_freq, fine_k, surface, mottle):

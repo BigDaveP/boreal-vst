@@ -16,6 +16,8 @@ python3 tools/art/cover4.py design
 |---|---|
 | `gear.py`, `gear2.py` | Le kit de matières et de matériel (tolex, chrome, knobs, pédales, VU, câbles…) ; `gear2.clamp_pedal()` et `gear2.ember_pedal()` dessinent CLAMP et EMBER avec le kit de pédales |
 | `kit.py` | Le kit de pédales (règle R39) : peinture à grain fin et marbrure (`finish`, une graine par pédale dans `SEEDS`), boîtiers chanfreinés (`compact_shell`, `plate_box`, `stomp_shell`), caoutchouc grenu (`rubber_pad`), boutons à jupe crantée (`knob`), DEL (`led`), interrupteur (`footswitch`), jacks. Chaque pédale est une `Face` (ses unités : 440 × 778 pour un boîtier compact) ; ses textes passent par `Silk`, qui échoue si deux textes sont à moins de 4 unités (`check_text_gaps`). WARP (`warp()`) y attend l'étape 7, sans être exporté |
+| `board_pedals.py` | Les pédales à venir, dessinées avec le kit : PRESS, HOWL, DELVE, ANVIL, BURR, TIDE, ORBIT, WAKE (noms provisoires sauf ANVIL et HOWL). Pas encore exportées |
+| `board_mockup.py` | Les maquettes du pédalier en deux parties : `python3 tools/art/board_mockup.py <dossier>` écrit trois SVG (jeu, plein, tiroir) ; captures dans `docs/superpowers/mockups/` |
 | `tn1.py` | L'accordeur TN-1 (règle R34) : façade, DEL du vu-mètre (`LEDS`, de −10 à +10), modes imprimés sur l'échelle (`MODES`), 7 segments |
 | `settings_art.py` | Le panneau de réglages « Atelier » (règle R43) : façade d'acier brossé à quatre vis, puits du bargraphe et ses graduations, filet gravé, boutons à verrou et à flèche, segments allumés, repère de calibration ; ses zones. Aucun texte ; identifiants SVG préfixés `atelier-` |
 | `glyphs.py` | Texte converti en tracés avec fontTools |
