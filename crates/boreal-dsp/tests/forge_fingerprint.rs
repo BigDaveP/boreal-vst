@@ -61,8 +61,8 @@ fn forge_sounds_the_same() {
     }
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(bytes.len(), 4 * kept.len());
-    for ((name, v), b) in kept.iter().zip(bytes.chunks_exact(4)) {
-        let want = f32::from_le_bytes(b.try_into().unwrap());
+    for ((name, v), b) in kept.iter().zip(bytes.as_chunks::<4>().0) {
+        let want = f32::from_le_bytes(*b);
         assert!((v - want).abs() <= TOLERANCE, "{name}: {v}, was {want}");
     }
 }

@@ -46,17 +46,13 @@ pub const LOOP_GAIN: f64 = 4.0;
 const VSAT: f64 = 1.0;
 /// Small-signal gain at MASTER 10 with flat feedback, dB.
 const MASTER_MAX_DB: f32 = 12.0;
-const PRESENCE_HZ: f64 = 3_000.0;
 const PRESENCE_RANGE_DB: f64 = 20.0;
-const RESONANCE_HZ: f64 = 100.0;
 const RESONANCE_Q: f64 = 1.0;
 const RESONANCE_RANGE_DB: f64 = 15.0;
 const SAG_ATTACK_MS: f64 = 5.0;
 const SAG_RELEASE_MS: f64 = 150.0;
-/// Deepest sag, dB.
-const SAG_DB: f64 = 3.0;
-/// Average current (fraction of the available swing) below which the supply
-/// holds, and at which the sag is full.
+/// Average current (fraction of the available swing) below which FORGE's
+/// supply holds, and at which the sag is full.
 pub const SAG_KNEE: f64 = 0.4;
 const SAG_FULL: f64 = 0.9;
 const SMOOTH_MS: f32 = 20.0;
@@ -64,6 +60,36 @@ const NEWTON_MAX: usize = 64;
 /// Newton stops once its step is below this.
 const NEWTON_TOL: f64 = 1e-6;
 const ANTI_DENORMAL: f64 = 1e-20;
+/// Input level (output units, before the loop) under which a cold-biased
+/// pair loses gain.
+const CROSSOVER_LEVEL: f64 = 0.04;
+
+/// What makes one amp's power stage different from another's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PowerVoice {
+    /// Small-signal loop gain with flat feedback: how much PRESENCE and
+    /// RESONANCE have to give back, and how abruptly the stage clips.
+    pub loop_gain: f64,
+    pub presence_hz: f64,
+    pub resonance_hz: f64,
+    /// Deepest sag, dB, and the average current where it sets in (below 0.9).
+    pub sag_db: f64,
+    pub sag_knee: f64,
+    /// Cold bias: share of the gain lost around zero, 0 (none) to 1.
+    pub crossover: f64,
+}
+
+impl PowerVoice {
+    /// The one described at the top of this file.
+    pub const FORGE: Self = Self {
+        loop_gain: LOOP_GAIN,
+        presence_hz: 3_000.0,
+        resonance_hz: 100.0,
+        sag_db: 3.0,
+        sag_knee: SAG_KNEE,
+        crossover: 0.0,
+    };
+}
 
 /// Audio-taper master: (100^(k/10) - 1) / 99 of the maximum gain.
 fn master_gain(master: f32) -> f32 {
@@ -201,6 +227,7 @@ fn solve_loop(a: f64, b: f64, guess: f64) -> (f64, bool) {
 
 #[derive(Clone, Debug)]
 pub struct PowerAmp {
+    voice: PowerVoice,
     sr: f64,
     /// Presence, resonance (0..10) and master (linear gain).
     target: [f32; 3],
@@ -222,9 +249,14 @@ pub struct PowerAmp {
 }
 
 impl PowerAmp {
-    /// Presence 5, resonance 5, master 5.
+    /// FORGE's power stage. Presence 5, resonance 5, master 5.
     pub fn new() -> Self {
+        Self::with_voice(PowerVoice::FORGE)
+    }
+
+    pub fn with_voice(voice: PowerVoice) -> Self {
         let mut p = Self {
+            voice,
             sr: 48_000.0,
             target: [5.0, 5.0, master_gain(5.0)],
             presence: Smoother::new(SMOOTH_MS),
@@ -295,9 +327,10 @@ impl PowerAmp {
         self.current_pr = [presence, resonance];
         let p = -PRESENCE_RANGE_DB * presence as f64 / 10.0;
         let r = -RESONANCE_RANGE_DB * resonance as f64 / 10.0;
-        self.fb_presence.high_shelf(self.sr, PRESENCE_HZ, p);
+        self.fb_presence
+            .high_shelf(self.sr, self.voice.presence_hz, p);
         self.fb_resonance
-            .peak(self.sr, RESONANCE_HZ, RESONANCE_Q, r);
+            .peak(self.sr, self.voice.resonance_hz, RESONANCE_Q, r);
     }
 
     #[inline]
@@ -307,18 +340,29 @@ impl PowerAmp {
         self.update_feedback(presence, resonance);
         let master = self.master.next() as f64;
 
+        let PowerVoice {
+            loop_gain,
+            sag_db,
+            sag_knee,
+            crossover,
+            ..
+        } = self.voice;
+
         // Sag scales input gain and saturation voltage together.
-        let over = ((self.env - SAG_KNEE) / (SAG_FULL - SAG_KNEE)).clamp(0.0, 1.0);
+        let over = ((self.env - sag_knee) / (SAG_FULL - sag_knee)).clamp(0.0, 1.0);
         let depth = over * over;
         let sag = if depth > 0.0 {
-            (-SAG_DB * std::f64::consts::LN_10 / 20.0 * depth).exp()
+            (-sag_db * std::f64::consts::LN_10 / 20.0 * depth).exp()
         } else {
             1.0
         };
         let vsat = VSAT * sag;
-        let beta = LOOP_GAIN / FORWARD_GAIN;
+        let beta = loop_gain / FORWARD_GAIN;
         // Input scaled so that the flat-feedback small-signal gain is `master`.
-        let u = (x as f64 * master * (1.0 + LOOP_GAIN) / FORWARD_GAIN + ANTI_DENORMAL) * sag;
+        let mut u = (x as f64 * master * (1.0 + loop_gain) / FORWARD_GAIN + ANTI_DENORMAL) * sag;
+        if crossover > 0.0 {
+            u -= crossover * CROSSOVER_LEVEL * fast_tanh(u / CROSSOVER_LEVEL);
+        }
 
         // Feedback filters' next output, as an affine function of y.
         let (r0, rs) = self.fb_resonance.affine();

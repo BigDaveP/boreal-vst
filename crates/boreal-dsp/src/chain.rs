@@ -1,7 +1,7 @@
 //! The signal chain (spec §5.1), mono in, the same signal on both outputs:
 //!
 //! ```text
-//! input -> calibration -+-> [before] -> FORGE -> cabinet -> CLAMP post -> [after] -> trim, volume -> L, R
+//! input -> calibration -+-> [before] -> amp -> cabinet -> CLAMP post -> [after] -> trim, volume -> L, R
 //!                       +-> CLAMP listens ----------------------^
 //!                       +-> tuner (always listens; mutes the output while on)
 //! ```
@@ -32,7 +32,7 @@
 //! left output after the volume and the tuner mute.
 
 use crate::Mono;
-use crate::amp::{Forge, ForgeSettings};
+use crate::amp::{AmpModel, AmpRack, ForgeSettings, RampartSettings};
 use crate::board::{BoardOrder, Pedal};
 use crate::cab::{Cab, CabSettings};
 use crate::calibration::{REFERENCE_PEAK_DBFS, calibration_gain};
@@ -74,7 +74,13 @@ pub struct ChainSettings {
     pub clamp: ClampSettings,
     pub ember_on: bool,
     pub ember: EmberSettings,
+    /// Which amp plays. Absent from older settings files, like RAMPART's
+    /// knobs: FORGE.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub model: AmpModel,
     pub forge: ForgeSettings,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rampart: RampartSettings,
     pub cab: CabSettings,
     /// Output volume, -60..+12 dB.
     pub out_db: f32,
@@ -106,7 +112,9 @@ impl Default for ChainSettings {
             clamp: ClampSettings::default(),
             ember_on: false,
             ember: EmberSettings::default(),
+            model: AmpModel::default(),
             forge: ForgeSettings::default(),
+            rampart: RampartSettings::default(),
             cab: CabSettings::default(),
             out_db: 0.0,
             board: BoardOrder::default(),
@@ -407,7 +415,7 @@ pub struct Chain {
     phaser: Switched<Phaser>,
     flanger: Switched<Flanger>,
     order: Reorder,
-    forge: Forge,
+    amp: AmpRack,
     cab: Cab,
     volume: Smoother,
     /// 1 when the tuner is off, 0 when it mutes the output.
@@ -458,7 +466,7 @@ impl Chain {
             phaser: Switched::new(Phaser::new()),
             flanger: Switched::new(Flanger::new()),
             order: Reorder::new(),
-            forge: Forge::new(),
+            amp: AmpRack::new(),
             cab: Cab::new(),
             volume: Smoother::new(SMOOTH_MS),
             mute: Smoother::new(FADE_MS),
@@ -488,8 +496,8 @@ impl Chain {
         self.chorus.prepare(sr, s.chorus_on);
         self.phaser.prepare(sr, s.phaser_on);
         self.flanger.prepare(sr, s.flanger_on);
-        self.forge.set(&s.forge);
-        self.forge.prepare(sr, max_block);
+        self.amp.set(s.model, &s.forge, &s.rampart);
+        self.amp.prepare(sr, max_block);
         self.cab.set(&s.cab);
         self.cab.prepare(sr, max_block);
         // The path from the guitar to `post`. The cabinet reports no latency:
@@ -553,7 +561,7 @@ impl Chain {
         self.settings = *s;
         self.cal.set_target(cal_gain(s.cal_dbfs));
         self.set_pedals(s);
-        self.forge.set(&s.forge);
+        self.amp.set(s.model, &s.forge, &s.rampart);
         self.cab.set(&s.cab);
         self.volume.set_target(volume_gain(s.out_db));
         self.mute.set_target(mute_target(s));
@@ -572,7 +580,7 @@ impl Chain {
         self.set_pedals(&s);
         self.clamp.reset();
         self.reset_pedals();
-        self.forge.reset();
+        self.amp.reset();
         self.cab.reset();
         self.cal.snap(cal_gain(s.cal_dbfs));
         self.volume.snap(volume_gain(s.out_db));
@@ -623,7 +631,7 @@ impl Chain {
             // Off: only its latency, so that the plugin's never changes.
             self.ember.process(0, buf, dry);
         }
-        self.forge.process(buf);
+        self.amp.process(buf);
         self.cab.process(buf);
         self.clamp.post(buf);
         out_l.copy_from_slice(buf);
@@ -663,7 +671,7 @@ impl Chain {
     /// Added latency in samples at the `prepare` rate: EMBER's and FORGE's
     /// oversamplers. Constant for a given rate, whatever the switches.
     pub fn latency(&self) -> usize {
-        self.ember.latency() + self.forge.latency() + self.cab.latency()
+        self.ember.latency() + self.amp.latency() + self.cab.latency()
     }
 
     /// The tuner's latest reading, on or off; `None` while it hears no clear

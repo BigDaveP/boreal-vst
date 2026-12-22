@@ -1,5 +1,6 @@
 //! Runs the `boreal-render` binary as a user would.
 
+use boreal_dsp::amp::AmpModel;
 use boreal_dsp::chain::ChainSettings;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -283,7 +284,7 @@ fn settings_files_parse() {
         }
     }
     names.sort();
-    assert_eq!(names, ["clean", "crunch", "metal"]);
+    assert_eq!(names, ["clean", "crunch", "metal", "rampart"]);
 
     let load = |name: &str| -> ChainSettings {
         toml::from_str(&std::fs::read_to_string(settings_dir().join(name)).unwrap()).unwrap()
@@ -304,6 +305,13 @@ fn settings_files_parse() {
     assert!(metal.forge.geq_on);
     let g = metal.forge.geq_db;
     assert!(g[0] > 0.0 && g[4] > 0.0 && g[2] < 0.0, "not a V: {g:?}");
+    // Files from before the second amp have no `model`: they stay on FORGE.
+    for s in [&clean, &crunch, &metal] {
+        assert_eq!(s.model, AmpModel::Forge);
+    }
+    let rampart = load("rampart.toml");
+    assert_eq!(rampart.model, AmpModel::Rampart);
+    assert!(rampart.rampart.lead);
 }
 
 #[test]

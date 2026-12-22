@@ -68,11 +68,11 @@ pub const FORGE_GEQ_HZ: [f32; 5] = [80.0, 240.0, 750.0, 2200.0, 6600.0];
 /// Graphic EQ band range, dB (each way).
 pub const FORGE_GEQ_RANGE_DB: f32 = 12.0;
 const GEQ_Q: f32 = 1.4;
-const OVERSAMPLING: usize = 4;
+pub(super) const OVERSAMPLING: usize = 4;
 /// Extra oversampling around the power amp alone (8x in all).
-const POWER_OS: usize = 2;
-const FADE_MS: f32 = 10.0;
-const SMOOTH_MS: f32 = 20.0;
+pub(super) const POWER_OS: usize = 2;
+pub(super) const FADE_MS: f32 = 10.0;
+pub(super) const SMOOTH_MS: f32 = 20.0;
 /// Gain from the EQ into the power amp (phase inverter / driver).
 const POWER_DRIVE_DB: f32 = -6.0;
 /// Once flat, the EQ keeps running this long (its states ring out) before
@@ -82,14 +82,14 @@ const GEQ_TAIL_MS: f32 = 100.0;
 /// at 12.9 kHz, no overshoot). It also keeps a saturated power stage's
 /// edges from ringing in the decimation filter (a hot input stays within
 /// about +3.5 dBFS).
-const XFMR_HZ: f32 = 20_000.0;
+pub(super) const XFMR_HZ: f32 = 20_000.0;
 /// Phase inverter / driver bandwidth, before the power amp: two real poles
 /// at this frequency. Keeps the preamp's ultrasonic content (harmonics and
 /// their folds, up to the oversampled Nyquist) out of the power stage, whose
 /// clipping would otherwise mix it down into the audio band (measured with
 /// the power amp at 4x: a 3 kHz probe on channel 2 at full gain and master
 /// 10 went from -61 dB of aliasing to -77 dB).
-const PI_HZ: f32 = 16_000.0;
+pub(super) const PI_HZ: f32 = 16_000.0;
 /// Fed to the one-pole filters so their states settle at a normal float
 /// instead of decaying into denormals on silence.
 const ANTI_DENORMAL: f32 = 1e-20;
@@ -584,6 +584,18 @@ fn one_pole_group_delay(fc: f32, hz: f32, rate: f32) -> f64 {
     0.5 - den
 }
 
+/// Fixed delay at 1 kHz of what surrounds every amp's stages, in samples at
+/// the base rate: the two oversamplers', the phase inverter's and the
+/// transformer's (two poles each). `rate` is the oversampled rate.
+pub(super) fn fixed_latency(os: &Oversampler, power_os: &Oversampler, rate: f32) -> usize {
+    let filters = 2.0
+        * (one_pole_group_delay(PI_HZ, 1_000.0, rate)
+            + one_pole_group_delay(XFMR_HZ, 1_000.0, rate))
+        / OVERSAMPLING as f64;
+    let inner = power_os.group_delay() / OVERSAMPLING as f64;
+    (os.group_delay() + inner + filters).round() as usize
+}
+
 fn channel_index(c: u8) -> usize {
     c.clamp(1, 3) as usize - 1
 }
@@ -661,14 +673,7 @@ impl Mono for Forge {
         for lp in &mut self.pi_lp {
             lp.set(PI_HZ, rate);
         }
-        // Fixed delay at 1 kHz: the two oversamplers', the phase inverter's
-        // and the transformer's (two poles each).
-        let filters = 2.0
-            * (one_pole_group_delay(PI_HZ, 1_000.0, rate)
-                + one_pole_group_delay(XFMR_HZ, 1_000.0, rate))
-            / OVERSAMPLING as f64;
-        let inner = self.power_os.group_delay() / OVERSAMPLING as f64;
-        self.latency = (self.os.group_delay() + inner + filters).round() as usize;
+        self.latency = fixed_latency(&self.os, &self.power_os, rate);
         self.reset();
     }
 
