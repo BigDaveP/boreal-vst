@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Aucun nom, logo ou façade de marque dans le code, les images, les noms de paramètres ou les commentaires (spec §2). Le commentaire « SM57-style » de `tools/art/gear.py` est reformulé (tâche 1).
+- Aucun nom, logo ou façade de marque dans le code, les images, les noms de paramètres ou les commentaires (spec §2). Le commentaire de `tools/art/gear.py` qui nomme un modèle de micro est reformulé (tâche 1).
 - Identifiants de paramètres **définitifs** : ne jamais renommer un `#[id]` existant. Seule exception décidée ici : `tuner_on` sort des paramètres (tâche 4, règle R30).
 - Fil audio : pas d'allocation, de verrou bloquant ni d'entrée/sortie ; l'interface ne communique avec lui que par des atomiques (spec §6.2).
 - Fenêtre **1200 × 870** à 100 %, paliers **75 / 100 / 125 / 150 %** (spec §6.4 ; la spec l'emporte sur le README `PluginWindow` qui dit 800).
@@ -136,7 +136,7 @@ pub struct Shared {
   - `resolve(svg: str) -> str` remplace chaque `var(--nom)` par la valeur `value.stage` du token (en suivant les renvois `{autre-token}`) ; un token inconnu lève une erreur.
   - `text_path(text, x, y, size, weight, width, italic=False, anchor='middle', spacing=0.0) -> str` rend un `<path>` : instance d'Archivo à (`wght`, `wdth`) par `fontTools.varLib.instancer`, mise en cache par couple.
   - `gear.silk()`, le badge FORGE et toute autre balise `<text>` passent par `text_path` quand `gear.OUTLINE = True` (positionné par `export.py`) ; les aperçus du design system restent inchangés quand `OUTLINE` vaut `False`.
-  - Reformuler le commentaire « SM57-style » de `gear.py` (point reporté).
+  - Reformuler le commentaire de `gear.py` qui nomme un modèle de micro (point reporté).
 
 - [ ] **Step 4 : Écrire `export.py`** : `python3 tools/art/export.py <dossier>` écrit les SVG à rastériser et `manifest.json`. Mécanisme de capture : pendant l'export d'un objet, `knob()`, `led()`, `jewel()`, `chan_buttons()` et `eq_sliders()` sont remplacés par des versions qui dessinent seulement la partie fixe (graduations, étiquette, rail du curseur) et **enregistrent** la partie mobile (centre, rayon, style, étiquette) dans le manifest. Chaque partie mobile est exportée à part (filmstrip ou image on/off). À cette tâche, un seul objet suffit pour prouver la chaîne : la pédale EMBER (corps, trois knobs crème, LED on/off, zone du footswitch).
 

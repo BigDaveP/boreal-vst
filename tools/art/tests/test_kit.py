@@ -19,7 +19,7 @@ PEDALS = {
     'clamp': lambda: gear2.clamp_pedal(),
     'ember': lambda: gear2.ember_pedal(),
     'warp': lambda: kit.warp(),
-    **{name: getattr(board_pedals, name) for name in ('press', 'howl', 'delve', 'anvil', 'burr', 'tide', 'orbit', 'wake')},
+    **{name: getattr(board_pedals, name) for name in ('tamp', 'howl', 'delve', 'anvil', 'burr', 'rime', 'whorl', 'wake')},
 }
 
 

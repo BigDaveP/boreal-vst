@@ -1316,7 +1316,8 @@ fn editor_size_follows_the_scale() {
             ..UserSettings::default()
         };
         let shared = Arc::new(Shared::default());
-        let editor = create_editor(Arc::new(NoParams), shared, settings, None).unwrap();
+        let editor =
+            create_editor(Arc::new(NoParams), Arc::default(), shared, settings, None).unwrap();
         assert_eq!(editor.size(), NativeSize::new(want.0, want.1), "{scale:?}");
     }
 }
@@ -1328,7 +1329,14 @@ fn first_opening_takes_the_scale_saved_since() {
     let dir = temp_dir("scale-since");
     let path = dir.join("settings.toml");
     let shared = Arc::new(Shared::default());
-    let editor = create_editor(Arc::new(NoParams), shared, fr(), Some(path.clone())).unwrap();
+    let editor = create_editor(
+        Arc::new(NoParams),
+        Arc::default(),
+        shared,
+        fr(),
+        Some(path.clone()),
+    )
+    .unwrap();
     for (scale, want) in [(UiScale::P125, (1500, 1088)), (UiScale::P150, (1500, 1088))] {
         fr().save_changes(&mut vec![Change::Scale(scale).into()], &path)
             .unwrap();

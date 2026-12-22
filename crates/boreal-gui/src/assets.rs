@@ -92,6 +92,24 @@ pub struct Object {
     /// segments of its ladder).
     #[serde(default)]
     pub sprites: Vec<String>,
+    /// A pedal's side jacks, from its top.
+    #[serde(default)]
+    pub jacks: Option<Jacks>,
+    /// The amp's input jack (`forge_a`).
+    #[serde(default)]
+    pub input: Option<[f32; 2]>,
+}
+
+/// Heights of a pedal's side jacks: its input on the left, its output on
+/// the right, and the TN-1's second one.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Jacks {
+    #[serde(rename = "in")]
+    pub input: f32,
+    #[serde(rename = "out")]
+    pub output: f32,
+    #[serde(default)]
+    pub bypass: Option<f32>,
 }
 
 impl Object {
@@ -287,18 +305,20 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "ember_led_on",
     "ember_shadow",
     "floor",
-    "floor_cables",
-    "floor_cables_bypass",
     "forge_a",
     "forge_glow",
+    "jack_nut",
     "jewel_r7_8_off",
     "jewel_r7_8_on",
     "knob_chrome_r10_8",
     "knob_chrome_r14",
     "knob_chrome_r15",
+    "knob_skirt_black_r11_59",
     "knob_skirt_black_r17_05",
     "knob_skirt_cream_r12_27",
+    "knob_skirt_cream_r12_95",
     "knob_skirt_cream_r17_05",
+    "knob_skirt_cream_r24_55",
     "ladder_amber",
     "ladder_green",
     "ladder_red",
@@ -306,6 +326,13 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "latch_up",
     "live_tuner",
     "live_tuner_glare",
+    "plug_front",
+    "plug_l",
+    "plug_r",
+    "rime_body",
+    "rime_led_off",
+    "rime_led_on",
+    "rime_shadow",
     "settings_panel",
     "settings_shadow",
     "settings_vfd_124",
@@ -393,6 +420,14 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "vu_in",
     "vu_lip",
     "vu_out",
+    "wake_body",
+    "wake_led_off",
+    "wake_led_on",
+    "wake_shadow",
+    "whorl_body",
+    "whorl_led_off",
+    "whorl_led_on",
+    "whorl_shadow",
 ];
 
 fn embedded_png(name: &str, scale: u8) -> Option<&'static [u8]> {
@@ -673,8 +708,9 @@ impl Assets {
         painter.add(Shape::mesh(mesh));
     }
 
-    /// Draws the image of filmstrip `name` for value `v` centred on `center`.
-    pub fn paint_frame(&self, painter: &Painter, name: &str, center: Pos2, v: f32) {
+    /// Draws the image of filmstrip `name` for value `v` centred on
+    /// `center`, `zoom` times its size.
+    pub fn paint_frame(&self, painter: &Painter, name: &str, center: Pos2, v: f32, zoom: f32) {
         let Some(strip) = self.filmstrips.get(name) else {
             debug_assert!(false, "filmstrip {name:?} not loaded");
             return;
@@ -685,7 +721,7 @@ impl Assets {
         let uv_cell = Vec2::new(1.0 / cols as f32, 1.0 / rows as f32);
         let uv_min = pos2((k % cols) as f32 * uv_cell.x, (k / cols) as f32 * uv_cell.y);
         let uv = Rect::from_min_size(uv_min, uv_cell);
-        let rect = Rect::from_center_size(center, strip.cell);
+        let rect = Rect::from_center_size(center, strip.cell * zoom);
         painter.image(strip.texture.id(), rect, uv, Color32::WHITE);
     }
 }

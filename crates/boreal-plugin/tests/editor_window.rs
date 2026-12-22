@@ -117,8 +117,14 @@ impl Rig {
         let shared = Arc::new(Shared::default());
         let params = Arc::new(BorealParams::default());
         Self {
-            editor: create_editor(params, shared.clone(), UserSettings::default(), settings)
-                .unwrap(),
+            editor: create_editor(
+                params.clone(),
+                params.board.clone(),
+                shared.clone(),
+                UserSettings::default(),
+                settings,
+            )
+            .unwrap(),
             shared,
             host: Arc::new(Host::default()),
         }

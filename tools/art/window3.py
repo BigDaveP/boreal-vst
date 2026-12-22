@@ -70,8 +70,8 @@ def pedal_rects(y0):
             'anvil': (498, t+12, 160, 176), 'warp': (704, t, 128, 214), 'howl': (878, t, 116, 214),
             'split': (1040, t+12, 112, 176)}
 
-# Where the side jacks of the kit's faces are (centre height, in face units): compact boxes 303, EMBER 199.
-KIT_JACKS = {'tn1': 303, 'clamp': 303, 'ember': 199}
+# Where the side jacks of the kit's faces are (centre height, in face units): compact boxes 303, the others 199.
+KIT_JACKS = {'tn1': 303, 'clamp': 303, 'ember': 199, 'rime': 199, 'whorl': 199, 'wake': 303}
 
 def jack_y(P, k):
     """Height of a pedal's side jacks."""
@@ -165,7 +165,9 @@ def amp_input(x, y, w, h):
 FLOOR, STAGE = (56, 430), (430, 870)     # y0, y1
 PEDAL_SCALE, AMP_SCALE = 1.5, 1.2
 BOARD_AT = (-4, 112)                     # where the board's (0, 0) is in the window
-BOARD = {'tn1': (60, 0, 100, 177), 'clamp': (206, 0, 100, 177), 'ember': (352, 0, 100, 177)}   # board units
+BOARD = {'tn1': (60, 0, 100, 177), 'clamp': (206, 0, 100, 177), 'ember': (352, 0, 100, 177),   # board units
+         # off a new project's board: the plugin places every pedal itself
+         'rime': (498, 0, 100, 177), 'whorl': (498, 0, 100, 177), 'wake': (498, 0, 100, 177)}
 HEAD, CAB = (548, 180), (548, 170)       # amp units
 HEAD_AT = (round((1200 - HEAD[0]*AMP_SCALE)/2, 3), 474)   # centred
 CAB_AT = (HEAD_AT[0], 700)               # it leaves by the bottom of the window
@@ -183,49 +185,12 @@ def board_rects():
     return {k: (*(round(v) for v in in_window(x, y, BOARD_AT, PEDAL_SCALE)), int(w*PEDAL_SCALE), int(h*PEDAL_SCALE))
             for k, (x, y, w, h) in BOARD.items()}
 
-def tn1_outputs(P):
-    """Heights of the TN-1's two output jacks on the board (rule R42): OUTPUT, then BYPASS below it."""
-    x, y, w, h = P['tn1']
-    return {name: y + round(jy * w / kit.W) for name, jy in tn1.JACK_Y.items()}
-
 def with_room(svg, blur, deviation):
     """`svg` with gear2's filter `blur` (a Gaussian of that standard deviation) given all the room it needs.
     gear2's stays within the shape's own box and a little around it, which cuts the blur of a thin shape
     (a cable that hangs straight down, a tube): at the window's scales, the cut shows."""
     return (f'<defs><filter id="{blur}Room" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1400" height="1100">'
             f'<feGaussianBlur stdDeviation="{deviation}"/></filter></defs>' + svg.replace(f'#{blur})', f'#{blur}Room)'))
-
-def cables_step3(bypass=False):
-    """The cables of the plugin's step 3: guitar into the TN-1, then CLAMP, EMBER and FORGE A. The TN-1's
-    cable to CLAMP leaves from its OUTPUT jack, or from its BYPASS jack with `bypass`; the other jack shows its
-    bare nut. Returns (behind, front), in the window: the cables run behind the pedals, the plugs sit in front
-    of them."""
-    P = BOARD
-    behind, front, ends = [], [], {}
-    chain = ('tn1', 'clamp', 'ember')
-    outs = tn1_outputs(P)
-    assert outs['output'] == jack_y(P, 'tn1')
-    for k in chain:
-        x, y, w, h = P[k]
-        behind.append(dc_jack(x + w*0.5, y))
-        for side, jx in (('l', x), ('r', x + w)):
-            jy = jack_y(P, k)
-            if (k, side) == ('tn1', 'r'):
-                front.extend(jack_nut(jx + 3, oy) for oy in outs.values())
-                jy = outs['bypass' if bypass else 'output']
-            s, e = plug(jx, jy, side); front.append(s); ends[(k, side)] = e
-    ex, ey = ends[('tn1', 'l')]
-    behind.append(cable(f'M{ex} {ey} C {ex} {ey+80}, {ex-60} {ey+60}, -20 {ey+40}'))
-    for a, b in zip(chain, chain[1:]):
-        behind.append(loop(ends[(a, 'r')], ends[(b, 'l')], depth=58))
-    # EMBER's output crosses the board to the right, runs down beside the head and comes into FORGE A's input
-    # from the right, clear of its controls.
-    sx, sy = in_window(*ends[('ember', 'r')], BOARD_AT, PEDAL_SCALE)
-    jx, jy = in_window(*amp_input(0, 0, *HEAD), HEAD_AT, AMP_SCALE)
-    amp = cable(f'M{f(sx)} {f(sy)} C {f(sx)} {f(sy+190)}, {f(sx+250)} {f(sy+120)}, {f(jx+70)} {STAGE[0]+60} '
-                f'S {f(jx+60)} {f(jy)}, {f(jx)} {f(jy)}', w=9)
-    return (with_room(placed(''.join(behind), BOARD_AT, PEDAL_SCALE) + amp, 'cableShadow', 3),
-            placed(''.join(front), BOARD_AT, PEDAL_SCALE) + placed(plug_front(0, 0), (jx, jy), AMP_SCALE))
 
 FADE_DOWN = '<linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b10" stop-opacity="0"/><stop offset="1" stop-color="#080b10"/></linearGradient>'
 

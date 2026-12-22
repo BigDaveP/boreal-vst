@@ -171,6 +171,7 @@ impl Plugin for Boreal {
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
         boreal_gui::create_editor(
             self.params.clone(),
+            self.params.board.clone(),
             self.shared.clone(),
             self.user,
             UserSettings::default_path(),

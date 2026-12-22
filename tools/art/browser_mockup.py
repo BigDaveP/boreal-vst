@@ -60,7 +60,7 @@ GLYPHS = {
     'Wah': [curve(lambda t: 1.9 * math.exp(-((t - .52) / .13) ** 2) - .9)],
     'Filtre': [curve(lambda t: .75 - 1.7 / (1 + math.exp(-(t - .66) * 18)))],
     'Octaver': [curve(lambda t: .9 * sin(t, 1)), curve(lambda t: .45 * sin(t, 2))],
-    'Whammy': [curve(lambda t: .9 * math.sin(2 * math.pi * (1 * t + 2.2 * t * t)), 90)],
+    'Transposeur': [curve(lambda t: .9 * math.sin(2 * math.pi * (1 * t + 2.2 * t * t)), 90)],
     'Harmoniseur': [curve(lambda t: .55 + .4 * sin(t, 2)), curve(lambda t: -.55 + .4 * sin(t, 2))],
     'Chorus': [curve(lambda t: .8 * sin(t, 1.5)), curve(lambda t: .8 * sin(t - .09, 1.5))],
     'Phaser': [curve(lambda t: .8 - 1.7 * math.exp(-((t - .3) / .07) ** 2) - 1.7 * math.exp(-((t - .7) / .07) ** 2), 90)],
@@ -71,7 +71,7 @@ GLYPHS = {
     'Reverb': [bars([1 + 2.8 * i for i in range(11)], [1, .55, .8, .62, .5, .52, .36, .3, .24, .16, .1])],
 }
 GROUPS = [['Accordeur', 'Noise gate', 'Compresseur', 'Égaliseur'], ['Boost', 'Overdrive', 'Distorsion', 'Fuzz'],
-          ['Wah', 'Filtre', 'Octaver', 'Whammy', 'Harmoniseur'], ['Chorus', 'Phaser', 'Flanger', 'Trémolo', 'Vibrato'], ['Delay', 'Reverb']]
+          ['Wah', 'Filtre', 'Octaver', 'Transposeur', 'Harmoniseur'], ['Chorus', 'Phaser', 'Flanger', 'Trémolo', 'Vibrato'], ['Delay', 'Reverb']]
 COUNTS = dict(zip([n for g in GROUPS for n in g], [2, 4, 5, 4, 5, 9, 8, 13, 4, 5, 4, 2, 3, 7, 5, 4, 3, 2, 6, 5]))
 
 DEFS = '''<linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1016"/><stop offset=".62" stop-color="#171d26"/><stop offset="1" stop-color="#1c232d"/></linearGradient>
@@ -180,7 +180,7 @@ def window(rig, tried, *panel):
 
 
 BAR = f'<rect x="{GRID_X + GRID_W - 9}" y="{TOP + HEAD + 8}" width="4" height="380" rx="2" style="fill:var(--ink-300)"/>'
-RIG = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'orbit']
+RIG = ['tn1', 'clamp', 'burr', 'ember', 'amp', 'whorl']
 BURR = ('burr', 'BURR', 'Fuzz', ['Épais et rugueux, au bord', 'de la panne.'], 'Garder sur le pédalier')
 
 
@@ -195,11 +195,11 @@ def fuzz():
 
 
 def tout():
-    ours = [('tn1', 'TN-1'), ('clamp', 'CLAMP'), ('press', 'PRESS'), ('ember', 'EMBER'), ('anvil', 'ANVIL'), ('burr', 'BURR'), ('howl', 'HOWL'), ('delve', 'DELVE'),
-            ('warp', 'WARP'), ('tide', 'TIDE'), ('orbit', 'ORBIT'), ('wake', 'WAKE')]
-    have = {'Accordeur', 'Noise gate', 'Compresseur', 'Overdrive', 'Distorsion', 'Fuzz', 'Wah', 'Octaver', 'Whammy', 'Chorus', 'Phaser', 'Flanger'}
+    ours = [('tn1', 'TN-1'), ('clamp', 'CLAMP'), ('tamp', 'TAMP'), ('ember', 'EMBER'), ('anvil', 'ANVIL'), ('burr', 'BURR'), ('howl', 'HOWL'), ('delve', 'DELVE'),
+            ('warp', 'WARP'), ('rime', 'RIME'), ('whorl', 'WHORL'), ('wake', 'WAKE')]
+    have = {'Accordeur', 'Noise gate', 'Compresseur', 'Overdrive', 'Distorsion', 'Fuzz', 'Wah', 'Octaver', 'Transposeur', 'Chorus', 'Phaser', 'Flanger'}
     groups = [x for x in ([n for n in g if n in have] for g in GROUPS) if x]
-    grid = shelves([(p, n, p in ('ember', 'tide')) for p, n in ours], 'BURR', 98, in_use=('tn1', 'clamp', 'ember', 'orbit'))
+    grid = shelves([(p, n, p in ('ember', 'rime')) for p, n in ours], 'BURR', 98, in_use=('tn1', 'clamp', 'ember', 'whorl'))
     return window(RIG, 'burr', grid, BAR, header('Toutes', 'Par catégorie'), nav(groups, 'Toutes', dict.fromkeys(have, 1)), detail(*BURR))
 
 

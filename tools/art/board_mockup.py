@@ -27,15 +27,15 @@ SCALE_MAX = 1.12
 STATE_LIT = dict(lit={-3}, digit='E', flat_arrow=True, check=True)
 
 FACES = {
-    'tn1': lambda: tn1.face(STATE_LIT), 'clamp': clamp_pedal, 'press': board_pedals.press, 'howl': board_pedals.howl,
+    'tn1': lambda: tn1.face(STATE_LIT), 'clamp': clamp_pedal, 'tamp': board_pedals.tamp, 'howl': board_pedals.howl,
     'warp': kit.warp, 'delve': board_pedals.delve, 'ember': ember_pedal, 'anvil': board_pedals.anvil,
-    'burr': board_pedals.burr, 'tide': board_pedals.tide, 'orbit': board_pedals.orbit, 'wake': board_pedals.wake,
+    'burr': board_pedals.burr, 'rime': board_pedals.rime, 'whorl': board_pedals.whorl, 'wake': board_pedals.wake,
 }
-ROLES = {'press': 'Compresseur', 'howl': 'Wah', 'warp': 'Whammy', 'delve': 'Octaver', 'ember': 'Overdrive',
-         'anvil': 'Distorsion métal', 'burr': 'Fuzz', 'tide': 'Chorus', 'orbit': 'Phaser', 'wake': 'Flanger',
+ROLES = {'tamp': 'Compresseur', 'howl': 'Wah', 'warp': 'Transposeur', 'delve': 'Octaver', 'ember': 'Overdrive',
+         'anvil': 'Distorsion métal', 'burr': 'Fuzz', 'rime': 'Chorus', 'whorl': 'Phaser', 'wake': 'Flanger',
          'clamp': 'Noise gate', 'tn1': 'Accordeur'}
 JACK = {'warp': 163}                        # centre height of the side jacks, in face units
-COMPACT = ('tn1', 'clamp', 'press', 'delve', 'wake')
+COMPACT = ('tn1', 'clamp', 'tamp', 'delve', 'wake')
 
 
 def jack_height(name):
@@ -126,8 +126,8 @@ def drawer(held):
          f'<line x1="0" y1="{y0 + .5}" x2="{WIN_W}" y2="{y0 + .5}" style="stroke:var(--ember-500)"/>',
          silk(24, y0 + 27, 'PÉDALES', 13, 'var(--ink-100)', weight=800, anchor='start'),
          label(1176, y0 + 27, 'Glisse une pédale où tu veux. Double-clic : elle va à sa place habituelle.', 11.5, 'var(--ink-300)', 500, 'end')]
-    groups = [('AVANT L’AMPLI', ['tn1', 'clamp', 'press', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr']),
-              ('APRÈS L’AMPLI', ['tide', 'orbit', 'wake'])]
+    groups = [('AVANT L’AMPLI', ['tn1', 'clamp', 'tamp', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr']),
+              ('APRÈS L’AMPLI', ['rime', 'whorl', 'wake'])]
     pw, step, x = 70, 91, 30
     for title, names in groups:
         x0 = x
@@ -189,12 +189,12 @@ def window(front, after, front_slot=None, after_slot=None, held=None):
 
 
 STATES = {
-    'jeu': dict(front=['tn1', 'clamp', 'howl', 'ember', 'anvil'], after=['tide', 'orbit'],
+    'jeu': dict(front=['tn1', 'clamp', 'howl', 'ember', 'anvil'], after=['rime', 'whorl'],
                 front_slot=('Ajouter', False), after_slot=('Ajouter', False)),
-    'plein': dict(front=['tn1', 'clamp', 'press', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr'],
-                  after=['tide', 'orbit', 'wake']),
-    'tiroir': dict(front=['tn1', 'clamp', 'ember'], after=['orbit'], front_slot=('Avant l’ampli', False),
-                   after_slot=('Déposer ici', True), held='tide'),
+    'plein': dict(front=['tn1', 'clamp', 'tamp', 'howl', 'warp', 'delve', 'ember', 'anvil', 'burr'],
+                  after=['rime', 'whorl', 'wake']),
+    'tiroir': dict(front=['tn1', 'clamp', 'ember'], after=['whorl'], front_slot=('Avant l’ampli', False),
+                   after_slot=('Déposer ici', True), held='rime'),
 }
 
 if __name__ == '__main__':

@@ -24,7 +24,7 @@ from picker_mockup import CASE_DEFS, H, INK, SOFT, W, box, frame, pedal, pointer
 BLUE, BRICK, PURPLE, GREEN, INDIGO = '#2b526f', '#87391f', '#5d3a77', '#22695d', '#3a4690'
 CATEGORIES = [('Accordeur', BLUE), ('Noise gate', BLUE), ('Compresseur', BLUE), ('Égaliseur', BLUE),
               ('Boost', BRICK), ('Overdrive', BRICK), ('Distorsion', BRICK), ('Fuzz', BRICK),
-              ('Wah', PURPLE), ('Filtre', PURPLE), ('Octaver', PURPLE), ('Whammy', PURPLE), ('Harmoniseur', PURPLE),
+              ('Wah', PURPLE), ('Filtre', PURPLE), ('Octaver', PURPLE), ('Transposeur', PURPLE), ('Harmoniseur', PURPLE),
               ('Chorus', GREEN), ('Phaser', GREEN), ('Flanger', GREEN), ('Trémolo', GREEN), ('Vibrato', GREEN),
               ('Delay', INDIGO), ('Reverb', INDIGO)]
 COLOR = dict(CATEGORIES)
@@ -125,7 +125,7 @@ def flight_case(shown, state, lining, typed=''):
     """The rig, and the road case open under it. `shown`: the categories in the lid; `state(name)`: their
     labels' states; `lining`: the colour of the carpet. Returns what is under the pedals, what is over, and
     the empty place on the board."""
-    line, hole = run(['tn1', 'clamp', None, 'ember', 'amp', 'orbit'], 140, 78, amp_w=300, gap=34)
+    line, hole = run(['tn1', 'clamp', None, 'ember', 'amp', 'whorl'], 140, 78, amp_w=300, gap=34)
     hx, hy, hw, hh = hole
     ix, iy, iw, ih = IN
     lid = f'M46 {LID + 6} H{W - 46} L{W - 16} {BODY} H16 Z'
@@ -202,9 +202,9 @@ def categorie():
 
 def debut():
     """The same case with the first twelve pedals: they all fit, and the lid only names what is there."""
-    ours = [('tn1', 'Accordeur'), ('clamp', 'Noise gate'), ('press', 'Compresseur'), ('ember', 'Overdrive'), ('anvil', 'Distorsion'), ('burr', 'Fuzz'),
-            ('howl', 'Wah'), ('delve', 'Octaver'), ('warp', 'Whammy'), ('tide', 'Chorus'), ('orbit', 'Phaser'), ('wake', 'Flanger')]
-    held, rig = 'burr', ('tn1', 'clamp', 'ember', 'orbit')
+    ours = [('tn1', 'Accordeur'), ('clamp', 'Noise gate'), ('tamp', 'Compresseur'), ('ember', 'Overdrive'), ('anvil', 'Distorsion'), ('burr', 'Fuzz'),
+            ('howl', 'Wah'), ('delve', 'Octaver'), ('warp', 'Transposeur'), ('rime', 'Chorus'), ('whorl', 'Phaser'), ('wake', 'Flanger')]
+    held, rig = 'burr', ('tn1', 'clamp', 'ember', 'whorl')
     g, over, hole = flight_case([r for _, r in ours], lambda n: 'open' if n == 'Tout' else 'on', '#2a2d31')
     ix, iy, iw, ih = IN
     for k, (n, role) in enumerate(ours):
@@ -216,7 +216,7 @@ def debut():
 
 
 def recherche():
-    found = [('delve', 'Octaver'), ('warp', 'Whammy'), (31, 'Octaver'), (34, 'Harmoniseur'), (22, 'Fuzz'), (27, 'Fuzz'), (91, 'Reverb')]
+    found = [('delve', 'Octaver'), ('warp', 'Transposeur'), (31, 'Octaver'), (34, 'Harmoniseur'), (22, 'Fuzz'), (27, 'Fuzz'), (91, 'Reverb')]
     hit = {role for _, role in found} | {'Tout'}
     g, over, _ = flight_case(NAMES, lambda n: 'on' if n in hit else 'off', '#2a2d31', 'octave')
     ix, iy, iw, ih = IN

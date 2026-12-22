@@ -8,16 +8,16 @@ Boréal est un plugin guitare tout-en-un pour enregistrer dans un logiciel de mu
 
 C'est d'abord l'outil de son auteur, un guitariste qui joue surtout du métal, aussi du rock et de l'acoustique. Il enregistre dans **Ableton Live** (VST3) et dans **SoundCraft** (logiciel libre écrit en Rust, qui charge les plugins **CLAP**). C'est ensuite un projet public sur GitHub (`BigDaveP/boreal-vst`), à montrer et non à vendre.
 
-Les groupes de référence fixent les priorités de son :
+Les styles de référence fixent les priorités de son :
 
-| Groupe | Ce qu'il demande au plugin |
+| Style | Ce qu'il demande au plugin |
 |---|---|
-| Metallica | Ampli high-gain américain à canaux (esprit Mesa Mark/Rectifier), boost devant, EQ graphique en « V » |
-| Gojira | High-gain moderne serré, noise gate solide, whammy très présente, accordages bas |
-| Lamb of God | High-gain style 5150, boost devant, gate très serré, cab 4x12 V30 |
-| Tool | Ampli moderne mélangé à un britannique, phaser, flanger, delays synchronisés au tempo, octaver |
-| Opeth | Clairs et acoustiques soignés (chorus, reverb), autant que le death metal |
-| Green Day | Crunch britannique poussé (esprit Plexi modifié), médiums en avant |
+| Thrash | Ampli high-gain américain à canaux, boost devant, EQ graphique en « V » |
+| Métal moderne accordé bas | High-gain moderne serré, noise gate solide, transposeur très présent, accordages bas |
+| Groove metal | High-gain américain épais et saturé dans les médiums, boost devant, gate très serré, cab 4x12 |
+| Métal progressif | Ampli moderne mélangé à un britannique, phaser, flanger, delays synchronisés au tempo, octaver |
+| Passages clairs et acoustiques | Clairs et acoustiques soignés (chorus, reverb), autant que la saturation |
+| Punk rock | Crunch britannique poussé, médiums en avant |
 
 **Réussir, c'est** : l'auteur ouvre Boréal dans Ableton, choisit un preset, et enregistre une prise qui sonne comme un disque sans aller chercher un autre plugin.
 
@@ -30,7 +30,7 @@ Les groupes de référence fixent les priorités de son :
 - Un routage stéréo à **deux amplis** (Mono, Dual, Wet/Dry).
 - Un **accordeur** précis au cent près, avec les accordages bas.
 - Un chemin **électro-acoustique** qui ne passe pas par un ampli.
-- Tout paramètre **automatisable** dans le logiciel et assignable en **MIDI learn** (wah et whammy à la pédale d'expression).
+- Tout paramètre **automatisable** dans le logiciel et assignable en **MIDI learn** (wah et transposeur à la pédale d'expression).
 - Une interface fidèle au design system Boréal (section 6.4).
 - Des **tests de son** automatiques, et des fichiers WAV rendus à partir de guitares directes (DI) pour que l'auteur écoute.
 
@@ -41,7 +41,7 @@ Les groupes de référence fixent les priorités de son :
 - Pas de bibliothèque de presets partagée en ligne.
 
 **Anti-objectifs** (échecs même si tout « marche »)
-- **Utiliser une marque** : aucun nom, logo ou façade copiés de Marshall, Mesa Boogie, Blackstar, Boss, etc. Les modèles portent des noms inventés (FORGE, Sovereign, EMBER…). Le repo est public.
+- **Utiliser une marque** : aucun nom, logo ou façade copiés d'un fabricant. Les modèles portent des noms inventés (FORGE, Sovereign, EMBER…). Le repo est public.
 - **Un son « numérique »** : aliasing audible, craquements quand on tourne un bouton, clics quand on réordonne le pédalier.
 - **Un plugin qui fait planter le logiciel hôte** ou qui alloue de la mémoire dans le fil audio.
 - **Une interface de logiciel générique** (cartes à bordures, texte partout) au lieu du matériel dessiné du design system.
@@ -64,7 +64,7 @@ Les groupes de référence fixent les priorités de son :
 - **B. Captures NAM seulement** : le plus réaliste, des milliers de captures gratuites, mais chaque capture fige un réglage : les boutons ne réagissent pas comme sur l'ampli.
 - **C. Les deux** : les modèles programmés comme base, plus un emplacement « Capture » qui charge un fichier `.nam` à la place du préampli.
 
-**Choix : C** (décision de Claude, non contestée par l'auteur). Avec Gojira et Lamb of God comme références, les captures valent la peine ; les modèles programmés donnent des boutons vivants et un plugin utilisable sans télécharger quoi que ce soit.
+**Choix : C** (décision de Claude, non contestée par l'auteur). Avec le métal moderne et le groove metal comme références, les captures valent la peine ; les modèles programmés donnent des boutons vivants et un plugin utilisable sans télécharger quoi que ce soit.
 
 ### 4.2 Framework
 - **nice-plug (Rust)** : VST3 et CLAP depuis le même code, Rust comme le souhaitait l'auteur, GPLv3.
@@ -112,17 +112,17 @@ Le pédalier est **mono**, comme un vrai pédalier devant un ampli ; la largeur 
 
 | Nom | Rôle | Esprit | Boutons principaux |
 |---|---|---|---|
-| CLAMP | Noise gate | Gate rapide et serré pour le métal (style ISP Decimator, sans le nom) | THRESH, DECAY |
-| (à nommer) | Compresseur | Compresseur de pédale (clairs, Opeth, Green Day) | SUSTAIN, ATTACK, LEVEL |
-| EMBER | Overdrive / boost | Esprit Tube Screamer : coupe les graves, pousse les médiums | DRIVE, TONE, LEVEL |
+| CLAMP | Noise gate | Gate rapide et serré pour le métal (détection et coupure séparées) | THRESH, DECAY |
+| (à nommer) | Compresseur | Compresseur de pédale (clairs, punk rock) | SUSTAIN, ATTACK, LEVEL |
+| EMBER | Overdrive / boost | Overdrive à médiums : coupe les graves, pousse les médiums | DRIVE, TONE, LEVEL |
 | ANVIL | Distorsion métal | Distorsion épaisse à EQ actif | GAIN, LEVEL, LOW, HIGH, TIGHT, MID+ |
 | (à nommer) | Fuzz | Fuzz à silicium | FUZZ, TONE, LEVEL |
 | HOWL | Wah | Wah à inductance, course réglable | pédale, Q, plage |
-| WARP | Whammy | Transposition ±2 octaves, harmonies, glissements à la pédale | intervalle, pédale, mix |
-| (à nommer) | Octaver | Octave basse et haute, monophonique (Tool) | SUB, UP, DRY |
-| (à nommer) | Chorus | Chorus analogique (clairs Opeth) | RATE, DEPTH, MIX |
-| (à nommer) | Phaser | Phaser 4/8 étages (Tool) | RATE, DEPTH, FEEDBACK |
-| (à nommer) | Flanger | Flanger à bande (Tool) | RATE, DEPTH, FEEDBACK |
+| WARP | Transposeur | Transposition ±2 octaves, harmonies, glissements à la pédale | intervalle, pédale, mix |
+| (à nommer) | Octaver | Octave basse et haute, monophonique | SUB, UP, DRY |
+| (à nommer) | Chorus | Chorus analogique (clairs) | RATE, DEPTH, MIX |
+| (à nommer) | Phaser | Phaser 4/8 étages | RATE, DEPTH, FEEDBACK |
+| (à nommer) | Flanger | Flanger à bande | RATE, DEPTH, FEEDBACK |
 
 Les modulations, delays et reverbs ont une **synchro au tempo** de l'hôte.
 
@@ -134,11 +134,11 @@ Deux amplis à l'écran (A et B). Chacun charge **un modèle** ou **une capture 
 
 | Modèle | Esprit | Pour | Façade (design system) |
 |---|---|---|---|
-| **FORGE** | High-gain américain à 3 canaux (Mesa Mark / Rectifier) | Metallica, Gojira, Lamb of God | Plaque diamantée, logo chromé, EQ graphique 5 bandes |
-| **Sovereign** | Britannique, du Plexi au JCM poussé | Green Day, rock, crunch | Panneau or, grille sel et poivre, logo script |
-| (v1.1) | High-gain moderne style 5150 | Lamb of God | à dessiner |
-| (v1.1) | Clair américain | Opeth, clairs | à dessiner |
-| (v1.1) | Moderne allemand | Tool | à dessiner |
+| **FORGE** | High-gain américain à 3 canaux | Thrash, métal moderne, groove metal | Plaque diamantée, logo chromé, EQ graphique 5 bandes |
+| **Sovereign** | Britannique, du crunch ancien au high-gain des années 80 | Punk rock, rock, crunch | Panneau or, grille sel et poivre, logo script |
+| (v1.1) | High-gain américain épais | Groove metal | à dessiner |
+| (v1.1) | Clair américain | Clairs | à dessiner |
+| (v1.1) | Moderne allemand | Métal progressif | à dessiner |
 
 Chaque modèle programmé a : étages de préampli à lampes (saturation asymétrique, couplage, filtres entre étages), égaliseur passif (Bass/Mid/Treble interdépendants comme un tone stack), étage de puissance avec **Presence/Resonance** et **sag** d'alimentation. Les étages non linéaires sont **suréchantillonnés** (au moins 4x) pour éviter l'aliasing.
 
@@ -150,7 +150,7 @@ Chaque modèle programmé a : étages de préampli à lampes (saturation asymét
 
 ### 5.4 Cabinets et micros
 
-- Chaque ampli a son cabinet : **4x12 V30**, **4x12 Greenback**, **2x12**, **1x12** dans la v1, plus **charger sa propre IR** (`.wav`).
+- Chaque ampli a son cabinet : **4x12 moderne**, **4x12 ancien**, **2x12**, **1x12** dans la v1, plus **charger sa propre IR** (`.wav`).
 - Le **micro se déplace** sur le haut-parleur (comme sur la maquette). La position mélange des IR prises à plusieurs endroits (centre, mi-chemin, bord) et à deux distances ; pas de knob de position.
 - Deux types de micros dans la v1 : dynamique et ruban.
 - **Si les IR libres ne couvrent pas cette grille** *(décision de Claude)* : on réduit la grille à ce qui existe (au minimum trois positions, une distance, un micro dynamique), et le déplacement du micro mélange ce qu'on a. Pas d'IR synthétiques pour les cabinets : elles sonnent faux. On préfère moins de cabinets bien faits que quatre approximatifs.
@@ -165,17 +165,17 @@ Chaque modèle programmé a : étages de préampli à lampes (saturation asymét
 
 ### 5.6 Le chemin électro-acoustique
 
-La guitare de l'auteur est une **Taylor 294ce**, à capteur **piezo** Taylor (Expression System, derrière ou sous le sillet selon l'année) avec préampli actif. Un piezo branché dans un ampli guitare sonne « plastique ». En mode Acoustique, le signal ne passe ni par le pédalier électrique ni par les amplis :
+La guitare de l'auteur est une électro-acoustique à capteur **piezo**, avec préampli actif. Un piezo branché dans un ampli guitare sonne « plastique ». En mode Acoustique, le signal ne passe ni par le pédalier électrique ni par les amplis :
 
 1. **Préampli acoustique** : impédance simulée, gain, filtre passe-haut.
-2. **Simulation de caisse** : une IR qui transforme le son piezo en son de guitare micro (corps, table), pensée pour une Grand Symphony en épicéa. Plus tard, l'auteur pourra enregistrer sa Taylor en même temps par le piezo et par un micro, et un outil de `boreal-render` en tirera une IR sur mesure de **sa** guitare.
+2. **Simulation de caisse** : une IR qui transforme le son piezo en son de guitare micro (corps, table), pensée pour une grande caisse à table d'épicéa. Plus tard, l'auteur pourra enregistrer sa guitare en même temps par le piezo et par un micro, et un outil de `boreal-render` en tirera une IR sur mesure de **sa** guitare.
 3. **Anti-larsen** : un filtre coupe-bande qu'on accorde sur la fréquence qui siffle, et un bouton phase.
 4. **EQ 3 bandes** et **compresseur** doux.
 5. Puis le **rack** habituel (chorus, delay, reverb).
 
 ### 5.7 Le rack
 
-Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metallica), **DRIFT** (delay stéréo, synchro au tempo, filtre dans la répétition), **VAULT** (reverb stéréo, avec un mode SHIMMER), **looper**.
+Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » du thrash), **DRIFT** (delay stéréo, synchro au tempo, filtre dans la répétition), **VAULT** (reverb stéréo, avec un mode SHIMMER), **looper**.
 
 - **Looper** : enregistrement, superposition, lecture, annulation de la dernière couche, synchro optionnelle au tempo. Il vit dans le plugin (pas sauvegardé dans le preset).
 
@@ -190,7 +190,7 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 
 ### 5.9 Presets et comparaison
 
-- Presets de départ couvrant les six groupes (noms descriptifs, jamais de nom de groupe ni de marque, par exemple « 07 DROP C CHUG »).
+- Presets de départ couvrant les six styles (noms descriptifs, jamais de nom de groupe ni de marque, par exemple « 07 DROP C CHUG »).
 - **A/B** : deux réglages complets en mémoire, on bascule pour comparer.
 - Sauvegarde dans l'état du plugin (le projet Ableton garde tout) et en fichiers presets importables.
 
@@ -211,7 +211,7 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 - Les changements lourds (charger une capture NAM, une IR, changer de modèle) se préparent hors du fil audio puis s'échangent par un message sans verrou, avec un fondu enchaîné.
 - Les paramètres sont lissés pour éviter les craquements.
 - Les dénormaux sont désactivés dans le fil audio.
-- **Latence** *(décision de Claude)* : l'auteur joue à travers le plugin en enregistrant, donc la latence s'entend. Sans WARP, le plugin ajoute **au plus 1 ms** : le suréchantillonnage utilise des filtres à phase minimale (pas de phase linéaire). Cette latence fixe est déclarée à l'hôte et ne change jamais. WARP ajoute au plus 10 ms quand elle est engagée, comme une vraie whammy ; cette latence-là n'est pas déclarée, pour ne pas faire recalculer la compensation de l'hôte à chaque engagement.
+- **Latence** *(décision de Claude)* : l'auteur joue à travers le plugin en enregistrant, donc la latence s'entend. Sans WARP, le plugin ajoute **au plus 1 ms** : le suréchantillonnage utilise des filtres à phase minimale (pas de phase linéaire). Cette latence fixe est déclarée à l'hôte et ne change jamais. WARP ajoute au plus 10 ms quand elle est engagée, comme une vraie pédale de ce genre ; cette latence-là n'est pas déclarée, pour ne pas faire recalculer la compensation de l'hôte à chaque engagement.
 
 ### 6.3 Paramètres
 - Chaque pédale, chaque ampli et chaque unité du rack a ses paramètres fixes, tous automatisables. A et B ont chacun leur jeu complet de paramètres d'ampli et de cabinet.
@@ -255,12 +255,12 @@ Dans l'ordre : **BLEND** (5.5), **EQ graphique 7 bandes** (le « V » de Metalli
 Chaque étape finit par quelque chose que l'auteur peut charger dans Ableton et entendre.
 
 1. **Squelette** : espace de travail, plugin vide qui passe le son en VST3 et CLAP, CI sur trois systèmes, validateurs.
-2. **Premier son** : calibration d'entrée, accordeur, FORGE, un cabinet 4x12 V30, CLAMP et EMBER. Premiers rendus WAV.
+2. **Premier son** : calibration d'entrée, accordeur, FORGE, un cabinet 4x12, CLAMP et EMBER. Premiers rendus WAV.
 3. **Interface de base** : pipeline des images, fenêtre, barre du haut, pédalier, un ampli, VU.
 4. **Le reste du pédalier** et le réordonnancement.
 5. **Sovereign**, les autres cabinets, les micros déplaçables, SPLIT et BLEND.
 6. **Le rack** : EQ 7 bandes, modulation, DRIFT, VAULT, looper.
-7. **WARP** (whammy) et **HOWL** (wah), MIDI learn.
+7. **WARP** (transposeur) et **HOWL** (wah), MIDI learn.
 8. **Le chemin acoustique**.
 9. **Captures NAM**.
 10. **Presets de départ**, A/B, README public, première version publiée.
@@ -269,7 +269,7 @@ Les amplis de la v1.1 viennent après.
 
 ## 10. Ce qui est laissé au constructeur
 
-- Les algorithmes précis (modèle de lampe, tone stack, pitch shifter de la whammy, reverb, détection de hauteur), tant qu'ils passent les tests de la section 7.
+- Les algorithmes précis (modèle de lampe, tone stack, algorithme de WARP, reverb, détection de hauteur), tant qu'ils passent les tests de la section 7.
 - Le facteur de suréchantillonnage par étage.
 - Les noms des pédales encore « à nommer », dans l'esprit des autres (un mot anglais court, en majuscules sérigraphiées).
 - La source des IR et des DI, si la licence permet la redistribution.

@@ -3,16 +3,22 @@
 
 use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
+use crate::board::{Board, Place, SharedBoard};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
+use crate::catalog::{self, CATALOG, Entry};
+use crate::favorites::Favorites;
 use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
+use crate::layout::{self, Floor, Line};
 use crate::live::{Levels, Live};
 use crate::motion::{drive_vu, reduce_motion, work_area};
 use crate::settings::{Change, UiScale, Unsaved, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
+use crate::views::browser::{self, Browser};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
+use crate::widgets::{is_on, set_once};
 use crate::{WINDOW_SIZE, WindowThread};
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
 use nice_plug_core::context::gui::GuiContext;
@@ -164,6 +170,21 @@ pub struct BorealUi {
     /// A window scale for the editor to apply ([`apply_pending_scale`]).
     pending_scale: Option<ScaleRequest>,
     size_check: SizeCheck,
+    /// The project's board.
+    board: Arc<SharedBoard>,
+    catalog: &'static [Entry],
+    favorites: Favorites,
+    /// The pedal browser, when it is open.
+    browser: Option<Browser>,
+    drag: Option<Drag>,
+}
+
+/// A pedal in the player's hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drag {
+    pedal: &'static str,
+    /// Where it would land; `None` away from the board.
+    target: Option<Place>,
 }
 
 /// How often the system's reduced-motion setting is read.
@@ -195,6 +216,11 @@ impl BorealUi {
             save_error: None,
             pending_scale: None,
             size_check: SizeCheck::Compare,
+            board: Arc::default(),
+            catalog: CATALOG,
+            favorites: Favorites::default(),
+            browser: None,
+            drag: None,
         };
         boreal.tell_audio();
         boreal
@@ -238,6 +264,42 @@ impl BorealUi {
     pub fn with_settings_path(mut self, path: PathBuf) -> Self {
         self.settings_path = Some(path);
         self
+    }
+
+    /// Shows and changes the project's `board`.
+    pub fn with_board(mut self, board: Arc<SharedBoard>) -> Self {
+        self.board = board;
+        self
+    }
+
+    /// Chooses from `catalog` instead (tests).
+    #[doc(hidden)]
+    pub fn with_catalog(mut self, catalog: &'static [Entry]) -> Self {
+        self.catalog = catalog;
+        self
+    }
+
+    pub fn board(&self) -> &SharedBoard {
+        &self.board
+    }
+
+    /// The pedal browser, when it is open.
+    pub fn browser(&self) -> Option<&Browser> {
+        self.browser.as_ref()
+    }
+
+    pub fn open_browser(&mut self) {
+        self.browser = Some(Browser::default());
+    }
+
+    /// Closes the pedal browser; what was only tried is not heard any more.
+    fn close_browser(&mut self) {
+        self.browser = None;
+        self.board.try_out(None);
+    }
+
+    pub fn favorites(&self) -> &Favorites {
+        &self.favorites
     }
 
     /// The window opened at `scale`.
@@ -350,11 +412,13 @@ impl BorealUi {
     }
 
     /// `T` opens or closes the tuner, unless a text field has the focus;
-    /// Escape closes the tuner, or else the settings panel. A key is taken
+    /// Escape puts back the pedal in hand, or else closes the tuner, the
+    /// settings panel, then the pedal browser, once its search is empty. A key is taken
     /// from the input only when it acts.
     fn keys(&mut self, ctx: &egui::Context) {
         let open = &self.shared.tuner_open;
-        let closes = open.load(Ordering::Relaxed) || self.panel_open;
+        let over = open.load(Ordering::Relaxed) || self.panel_open;
+        let closes = over || self.browser.is_some() || self.drag.is_some();
         let typing = ctx.text_edit_focused();
         let (toggle, close) = ctx.input_mut(|i| {
             (
@@ -366,10 +430,18 @@ impl BorealUi {
             open.fetch_xor(true, Ordering::Relaxed);
         }
         if close {
-            if open.load(Ordering::Relaxed) {
+            if self.drag.take().is_some() {
+                // The pedal goes back where it was.
+            } else if open.load(Ordering::Relaxed) {
                 open.store(false, Ordering::Relaxed);
-            } else {
+            } else if self.panel_open {
                 self.panel_open = false;
+            } else if let Some(browser) = &mut self.browser {
+                if browser.query.is_empty() {
+                    self.close_browser();
+                } else {
+                    browser.query.clear();
+                }
             }
         }
     }
@@ -514,6 +586,191 @@ impl BorealUi {
         }
     }
 
+    /// Changes the project's board. The host hears of it by the switch of
+    /// `pedal`, a parameter: it has no other way to know that there is
+    /// something to save. A pedal that joins the board is `on`.
+    fn edit_board(&self, pedal: &str, on: bool, change: impl FnOnce(&mut Board)) {
+        self.board.edit(change);
+        if let Some(switch) = views::param(self.object_of(pedal), "led", 1) {
+            let now = self.bridge.normalized(switch);
+            set_once(&self.bridge, switch, if on { 1.0 } else { now });
+        }
+    }
+
+    fn object_of(&self, pedal: &str) -> &'static str {
+        catalog::entry(self.catalog, pedal).map_or("", |e| e.object)
+    }
+
+    /// What a click or a drag in the browser does.
+    fn browser_action(&mut self, action: browser::Action) {
+        use browser::Action;
+        match action {
+            Action::Close => self.close_browser(),
+            Action::Choose(pedal) => self.choose(pedal),
+            Action::Keep(pedal) => {
+                self.edit_board(pedal, true, |board| {
+                    board.put(pedal, board.usual_place(pedal));
+                });
+                self.choose(pedal);
+            }
+            Action::Remove(pedal) => {
+                self.edit_board(pedal, false, |board| {
+                    board.take(pedal);
+                });
+                self.unchoose();
+            }
+            Action::Star(pedal, on) => {
+                let path = self.settings_path.as_deref().map(Favorites::beside);
+                let saved = path.is_some_and(|path| {
+                    let dir = path.parent().unwrap_or(Path::new(""));
+                    let made = std::fs::create_dir_all(dir);
+                    made.and_then(|()| self.favorites.save(pedal, on, &path))
+                        .is_ok()
+                });
+                if !saved {
+                    self.favorites.set(pedal, on);
+                }
+            }
+            Action::Grab(pedal) => self.grab(pedal),
+        }
+    }
+
+    /// The pedal `pedal` close up in the browser. One that is not on the
+    /// board is tried switched on: its switch acts on nothing else.
+    fn choose(&mut self, pedal: &'static str) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        browser.chosen = Some(pedal);
+        browser.without = false;
+        if !self.board.read().holds(pedal)
+            && let Some(switch) = views::param(self.object_of(pedal), "led", 1)
+            && !is_on(self.bridge.normalized(switch))
+        {
+            set_once(&self.bridge, switch, 1.0);
+        }
+    }
+
+    fn unchoose(&mut self) {
+        if let Some(browser) = &mut self.browser {
+            browser.chosen = None;
+            browser.without = false;
+        }
+    }
+
+    fn grab(&mut self, pedal: &'static str) {
+        let target = self.board.read().place_of(pedal);
+        self.drag = Some(Drag { pedal, target });
+        if self
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.chosen != Some(pedal))
+        {
+            self.unchoose();
+        }
+    }
+
+    /// The board this frame shows: the saved one, with the pedal tried in
+    /// the browser, or the one in hand where it would land.
+    fn shown_board(&self) -> Board {
+        let saved = self.board.read();
+        let Some(Drag { pedal, target }) = self.drag else {
+            let browser = self.browser.as_ref();
+            return browser.map_or_else(|| saved.clone(), |b| b.shown(&saved));
+        };
+        let mut board = saved.clone();
+        board.take(pedal);
+        if let Some(place) = target {
+            board.put(pedal, place);
+        }
+        board
+    }
+
+    /// The pedal in hand follows the pointer, and drops when it is let go:
+    /// on the board, or off it over the browser's shelves.
+    fn step_drag(&mut self, ctx: &egui::Context, shown: &Board) {
+        let Some(Drag { pedal, .. }) = self.drag else {
+            return;
+        };
+        let (at, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+        let origin = ctx.content_rect().min.to_vec2();
+        let target = at.map(|p| p - origin).and_then(|p| {
+            if self.browser.is_some() {
+                Line::new(shown).target(p, pedal)
+            } else {
+                Floor::new(shown).target(p, pedal)
+            }
+        });
+        if down {
+            self.drag = Some(Drag { pedal, target });
+            return;
+        }
+        self.drag = None;
+        let from = self.board.read().place_of(pedal);
+        match target {
+            Some(place) => {
+                if from != Some(place) {
+                    self.edit_board(pedal, from.is_none(), |board| board.put(pedal, place));
+                }
+                if self.browser.is_some() {
+                    self.choose(pedal);
+                }
+            }
+            None if from.is_some() && self.browser.is_some() => {
+                self.browser_action(browser::Action::Remove(pedal));
+            }
+            None => {}
+        }
+    }
+
+    /// Lets the browser's trial be heard, or the board again.
+    fn hear(&self) {
+        let trial = match &self.browser {
+            Some(browser) if self.drag.is_none() => browser.trial(&self.board.read()),
+            _ => None,
+        };
+        let changed = match &trial {
+            Some(board) => board.order() != self.board.order() || !self.board.trying(),
+            None => self.board.trying(),
+        };
+        if changed {
+            self.board.try_out(trial.as_ref());
+        }
+    }
+
+    /// The pedal in hand, over everything, under the pointer.
+    fn paint_held(&self, ctx: &egui::Context, zoom: f32) {
+        let Some(Drag { pedal, .. }) = self.drag else {
+            return;
+        };
+        let Some(at) = ctx.input(|i| i.pointer.latest_pos()) else {
+            return;
+        };
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        let Some(assets) = &self.assets else { return };
+        let layer = egui::LayerId::new(Order::Tooltip, Id::unique("held"));
+        let painter = ctx.layer_painter(layer);
+        let object = assets.object(self.object_of(pedal));
+        let size = layout::PEDAL * zoom;
+        let at = at - size / 2.0;
+        let tint = Color32::WHITE;
+        if let Some(shadow) = &object.shadow {
+            // As on the floor, a little lower: the pedal is off it.
+            let full = assets
+                .image(&shadow.image)
+                .map_or(egui::Vec2::ZERO, |i| i.size);
+            let middle = at + (vec2(shadow.dx, shadow.dy + 5.0) + full / 2.0) * zoom;
+            assets.paint_centred_with(&painter, &shadow.image, middle, zoom, tint);
+        }
+        assets.paint_centred_with(&painter, &object.image, at + size / 2.0, zoom, tint);
+        for knob in &object.knobs {
+            let v = views::param(self.object_of(pedal), &knob.label, 1)
+                .map_or(0.0, |id| self.bridge.normalized(id));
+            let at = at + vec2(knob.cx, knob.cy) * zoom;
+            assets.paint_frame(&painter, &knob.filmstrip, at, v, zoom);
+        }
+    }
+
     /// Runs `show` on a layer of its own that covers the window, over the
     /// scene; `None` without textures.
     fn over_scene<R>(
@@ -539,6 +796,7 @@ impl BorealUi {
                     bridge: &self.bridge,
                     shared: &self.shared,
                     origin: window.min,
+                    catalog: self.catalog,
                 })
             });
         Some(shown.inner)
@@ -571,6 +829,8 @@ impl BorealUi {
     pub fn editor_closed(&mut self) {
         self.shared.tuner_open.store(false, Ordering::Relaxed);
         self.panel_open = false;
+        self.drag = None;
+        self.close_browser();
         self.pending_scale = None;
         self.shared.cancel_measure();
         self.end_gestures();
@@ -591,6 +851,9 @@ impl BorealUi {
     pub fn editor_opened(&mut self) {
         self.editor_closed();
         self.reload_settings();
+        if let Some(path) = &self.settings_path {
+            self.favorites = Favorites::load(&Favorites::beside(path));
+        }
     }
 
     /// Loads the scene's textures into `ctx`, at the scale of its display
@@ -656,6 +919,12 @@ impl BorealUi {
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
+        self.step_drag(&ctx, &self.shown_board());
+        self.hear();
+        let shown = self.shown_board();
+        let saved = self.board.read().clone();
+        let (floor, line) = (Floor::new(&shown), Line::new(&shown));
+        let mut browser = self.browser.take();
         let mut painted = views::Painted::default();
         if let Some(assets) = &self.assets {
             let scene = Scene {
@@ -665,19 +934,49 @@ impl BorealUi {
                 bridge: &self.bridge,
                 shared: &self.shared,
                 origin: window.min,
+                catalog: self.catalog,
+            };
+            let (lights, lang) = (self.tuner_lights(), self.lang());
+            let held = self.drag.map(|d| d.pedal);
+            let look = views::floor::Look {
+                floor: &floor,
+                held,
+                lights,
+                lang,
+            };
+            let browsing = browser::Look {
+                line: &line,
+                saved: &saved,
+                held,
+                favorites: &self.favorites,
+                lights,
+                lang,
             };
             let meters = Meters {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            painted = views::paint(&scene, meters, &self.vfd, self.tuner_lights());
+            let browsing = browser.as_mut().map(|b| (b, &browsing));
+            painted = views::paint(&scene, meters, &self.vfd, &look, browsing);
+        }
+        self.browser = browser;
+        let zoom = self.browser.as_ref().map_or(floor.zoom, |_| line.zoom);
+        self.paint_held(&ctx, zoom);
+        if let Some(action) = painted.browser {
+            self.browser_action(action);
+        }
+        if let Some(pedal) = painted.floor.grab {
+            self.grab(pedal);
+        }
+        if painted.floor.browse {
+            self.open_browser();
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.
         if painted.cog {
             self.open_settings();
         }
-        if let Some(output) = painted.jack {
+        if let Some(output) = painted.floor.jack {
             self.set_tuner_output(output);
         }
 
@@ -880,6 +1179,7 @@ pub struct BorealApp {
     /// On Linux, the thread of the window that opened last, for the editor
     /// to take as soon as it is open.
     pub(crate) window_thread: Arc<Mutex<Option<WindowThread>>>,
+    board: Arc<SharedBoard>,
 }
 
 impl BorealApp {
@@ -899,7 +1199,14 @@ impl BorealApp {
             scale: settings.ui_scale.unwrap_or_default(),
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
             window_thread: Arc::default(),
+            board: Arc::default(),
         }
+    }
+
+    /// See [`BorealUi::with_board`].
+    pub fn with_board(mut self, board: Arc<SharedBoard>) -> Self {
+        self.board = board;
+        self
     }
 
     /// Settles the window scale, as the window opens for the first time:
@@ -933,6 +1240,7 @@ impl NiceEguiApp for BorealApp {
             }
             None => {
                 let mut ui = BorealUi::new(bridge, self.shared.clone(), self.settings)
+                    .with_board(self.board.clone())
                     .with_scale(self.scale);
                 ui.settings_path = self.settings_path.clone();
                 slot.insert(ui)

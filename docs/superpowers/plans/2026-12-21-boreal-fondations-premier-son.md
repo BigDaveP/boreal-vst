@@ -294,7 +294,7 @@ Convention de test : un test `<module>_clean` passe du bruit, du silence, une im
   - `struct EmberSettings { pub drive: f32, pub tone: f32, pub level: f32 }`, boutons 0–10, défauts 5 / 5 / 5 ;
   - `struct Ember` implémente `Mono` et `set`.
 
-  Esprit « Tube Screamer » sans le nom : filtre passe-haut d'environ 720 Hz sur le chemin écrêté, mélangé au signal propre, écrêtage doux symétrique suréchantillonné 4x, filtre de tonalité passe-bas de 1 à 6 kHz. LEVEL à 5 = gain unité au niveau de référence quand DRIVE vaut 0.
+  Overdrive à médiums : filtre passe-haut d'environ 720 Hz sur le chemin écrêté, mélangé au signal propre, écrêtage doux symétrique suréchantillonné 4x, filtre de tonalité passe-bas de 1 à 6 kHz. LEVEL à 5 = gain unité au niveau de référence quand DRIVE vaut 0.
 
 - [ ] **Step 1 : Tests qui échouent :**
   - `ember_mid_hump` : DRIVE 0, TONE 5 → réponse à 720 Hz ≥ réponse à 100 Hz + 6 dB.
@@ -348,7 +348,7 @@ Convention de test : un test `<module>_clean` passe du bruit, du silence, une im
   Voix des canaux :
   - **1** : clair, 2 étages de lampe, voix brillante ;
   - **2** : crunch, 3 étages ;
-  - **3** : lead high-gain, 4 étages, passe-haut serré à environ 120 Hz avant le 2ᵉ étage (style « Rectifier/Mark », sans le nom).
+  - **3** : lead high-gain, 4 étages, passe-haut serré à environ 120 Hz avant le 2ᵉ étage.
 
   Ordre : préampli (étages + filtres entre étages, suréchantillonné au moins 4x), puis tone stack, puis EQ 5 bandes (crêtes Q 1,4, après le tone stack comme sur le vrai matériel), puis puissance. Changer de canal fait un **fondu enchaîné de 10 ms** entre deux préamplis qui tournent tous les deux pendant le fondu.
 
@@ -423,7 +423,7 @@ Convention de test : un test `<module>_clean` passe du bruit, du silence, une im
     - notes isolées nommées par leur hauteur, pour le test de l'accordeur.
 
     Candidats :
-    - les échantillons de guitare électrique de Freepats (annoncés CC0, Fender en direct ; utiliser la version non traitée) ;
+    - les échantillons de guitare électrique de Freepats (annoncés CC0, enregistrés en direct ; utiliser la version non traitée) ;
     - des riffs CC0 de Freesound, en vérifiant sur la page de chacun qu'il s'agit bien d'une DI sèche.
   - Garder au plus 10 Mo dans `assets/`.
   - **Si aucune IR V30 ne passe cette vérification, arrêter la tâche et le dire à l'auteur** : la spec interdit les IR synthétiques. C'est à lui de décider (fournir ses IR, accepter une autre 4x12…).

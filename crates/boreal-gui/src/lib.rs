@@ -6,7 +6,10 @@ pub mod assets;
 pub mod ballistics;
 pub mod board;
 pub mod bridge;
+pub mod catalog;
+pub mod favorites;
 pub mod i18n;
+pub mod layout;
 pub mod live;
 pub mod motion;
 pub mod settings;
@@ -356,14 +359,16 @@ fn window_size(zoom: f32, display: f32) -> NativeSize<u32> {
 
 /// The plugin's editor: a 1200 × 870 window zoomed by the settings' window
 /// scale, or by the one for the screen if they have none. `settings` is what the plugin started from; the editor keeps them
-/// in the file `settings_path`, and reads it again each time it opens.
+/// in the file `settings_path`, and reads it again each time it opens. `board` is
+/// the one `params` saves.
 pub fn create_editor(
     params: Arc<dyn Params>,
+    board: Arc<SharedBoard>,
     shared: Arc<Shared>,
     settings: UserSettings,
     settings_path: Option<PathBuf>,
 ) -> Option<BorealEditor> {
-    let app = BorealApp::new(params, shared, settings, settings_path);
+    let app = BorealApp::new(params, shared, settings, settings_path).with_board(board);
     Some(BorealEditor {
         display_scale: app.display_scale.clone(),
         window_thread: app.window_thread.clone(),

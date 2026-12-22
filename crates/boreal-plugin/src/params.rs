@@ -10,9 +10,10 @@ use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
+use boreal_dsp::modulation::{ChorusSettings, FlangerSettings, PhaserSettings};
 use boreal_gui::SharedBoard;
 use nice_plug::prelude::*;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use crate::state::Kept;
 
@@ -46,7 +47,7 @@ pub struct BorealParams {
     /// The pedals and their order, before and after the amp (rule R50).
     /// The audio thread only reads its order, from an atomic.
     #[persist = "board"]
-    pub board: SharedBoard,
+    pub board: Arc<SharedBoard>,
     /// What a later version saved (see [`crate::state`]).
     #[persist = "kept"]
     pub(crate) kept: RwLock<Kept>,
@@ -58,6 +59,12 @@ pub struct BorealParams {
     pub clamp: ClampParams,
     #[nested(group = "EMBER")]
     pub ember: EmberParams,
+    #[nested(group = "RIME")]
+    pub rime: RimeParams,
+    #[nested(group = "WHORL")]
+    pub whorl: WhorlParams,
+    #[nested(group = "WAKE")]
+    pub wake: WakeParams,
     #[nested(group = "FORGE A")]
     pub forge_a: ForgeParams,
     #[nested(group = "CAB A")]
@@ -84,6 +91,44 @@ pub struct EmberParams {
     pub tone: FloatParam,
     #[id = "ember_level"]
     pub level: FloatParam,
+}
+
+#[derive(Params)]
+pub struct RimeParams {
+    #[id = "rime_on"]
+    pub on: BoolParam,
+    #[id = "rime_rate"]
+    pub rate: FloatParam,
+    #[id = "rime_depth"]
+    pub depth: FloatParam,
+    #[id = "rime_mix"]
+    pub mix: FloatParam,
+}
+
+#[derive(Params)]
+pub struct WhorlParams {
+    #[id = "whorl_on"]
+    pub on: BoolParam,
+    #[id = "whorl_rate"]
+    pub rate: FloatParam,
+    #[id = "whorl_depth"]
+    pub depth: FloatParam,
+    #[id = "whorl_feedback"]
+    pub feedback: FloatParam,
+}
+
+#[derive(Params)]
+pub struct WakeParams {
+    #[id = "wake_on"]
+    pub on: BoolParam,
+    #[id = "wake_rate"]
+    pub rate: FloatParam,
+    #[id = "wake_depth"]
+    pub depth: FloatParam,
+    #[id = "wake_regen"]
+    pub regen: FloatParam,
+    #[id = "wake_mix"]
+    pub mix: FloatParam,
 }
 
 #[derive(Params)]
@@ -158,11 +203,14 @@ impl Default for BorealParams {
     fn default() -> Self {
         let d = ChainSettings::default();
         Self {
-            board: SharedBoard::default(),
+            board: Arc::default(),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
+            rime: RimeParams::new(d.chorus_on, &d.chorus),
+            whorl: WhorlParams::new(d.phaser_on, &d.phaser),
+            wake: WakeParams::new(d.flanger_on, &d.flanger),
             forge_a: ForgeParams::new(&d.forge),
             cab_a: CabParams::new(&d.cab),
         }
@@ -197,6 +245,40 @@ impl EmberParams {
             drive: knob("EMBER Drive", d.drive),
             tone: knob("EMBER Tone", d.tone),
             level: knob("EMBER Level", d.level),
+        }
+    }
+}
+
+impl RimeParams {
+    fn new(on: bool, d: &ChorusSettings) -> Self {
+        Self {
+            on: BoolParam::new("RIME On", on),
+            rate: knob("RIME Rate", d.rate),
+            depth: knob("RIME Depth", d.depth),
+            mix: knob("RIME Mix", d.mix),
+        }
+    }
+}
+
+impl WhorlParams {
+    fn new(on: bool, d: &PhaserSettings) -> Self {
+        Self {
+            on: BoolParam::new("WHORL On", on),
+            rate: knob("WHORL Rate", d.rate),
+            depth: knob("WHORL Depth", d.depth),
+            feedback: knob("WHORL Feedback", d.feedback),
+        }
+    }
+}
+
+impl WakeParams {
+    fn new(on: bool, d: &FlangerSettings) -> Self {
+        Self {
+            on: BoolParam::new("WAKE On", on),
+            rate: knob("WAKE Rate", d.rate),
+            depth: knob("WAKE Depth", d.depth),
+            regen: knob("WAKE Regen", d.regen),
+            mix: knob("WAKE Mix", d.mix),
         }
     }
 }
@@ -338,8 +420,25 @@ impl BorealParams {
             },
             out_db: self.out_volume.value(),
             board: self.board.order(),
-            // Not in this version yet: never on the board.
-            ..ChainSettings::default()
+            chorus_on: self.rime.on.value(),
+            chorus: ChorusSettings {
+                rate: self.rime.rate.value(),
+                depth: self.rime.depth.value(),
+                mix: self.rime.mix.value(),
+            },
+            phaser_on: self.whorl.on.value(),
+            phaser: PhaserSettings {
+                rate: self.whorl.rate.value(),
+                depth: self.whorl.depth.value(),
+                feedback: self.whorl.feedback.value(),
+            },
+            flanger_on: self.wake.on.value(),
+            flanger: FlangerSettings {
+                rate: self.wake.rate.value(),
+                depth: self.wake.depth.value(),
+                regen: self.wake.regen.value(),
+                mix: self.wake.mix.value(),
+            },
         }
     }
 }
@@ -382,6 +481,19 @@ mod tests {
             "ember_tone",
             "ember_level",
             "a_forge_channel",
+            "rime_on",
+            "rime_rate",
+            "rime_depth",
+            "rime_mix",
+            "whorl_on",
+            "whorl_rate",
+            "whorl_depth",
+            "whorl_feedback",
+            "wake_on",
+            "wake_rate",
+            "wake_depth",
+            "wake_regen",
+            "wake_mix",
             "a_forge_geq_on",
             "a_forge_geq_80",
             "a_forge_geq_240",

@@ -228,10 +228,9 @@ fn controls_do_not_overlap() {
 }
 
 /// No cable passes over a knob, a slider or a button, wherever the TN-1's
-/// cable is: nothing of the cables layer is painted there.
+/// cable is, and the last one gets to the amp.
 #[test]
 fn cable_clears_the_controls() {
-    const SCALE: f32 = 2.0;
     let mut zones = Vec::new();
     for name in ["tn1", "clamp", "ember", "forge_a"] {
         for (label, r) in controls(name) {
@@ -245,41 +244,46 @@ fn cable_clears_the_controls() {
         }
     }
     assert!(zones.len() > 20, "{zones:?}");
-    for layer in ["floor_cables", "floor_cables_bypass"] {
-        let at = placed(layer);
-        let file = std::fs::File::open(gen_dir().join(format!("{layer}@2x.png"))).unwrap();
-        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-            .read_info()
-            .unwrap();
-        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut rgba).unwrap();
-        assert_eq!(info.color_type, png::ColorType::Rgba);
-        // The most opaque pixel of the layer in `r` (window coordinates).
-        let alpha = |r: Rect| {
-            let r = r.intersect(at).translate(-at.min.to_vec2()) * SCALE;
-            let mut most = 0;
-            for y in
-                r.top().floor() as usize..(r.bottom().ceil() as usize).min(info.height as usize)
-            {
-                for x in
-                    r.left().floor() as usize..(r.right().ceil() as usize).min(info.width as usize)
-                {
-                    most = most.max(rgba[(y * info.width as usize + x) * 4 + 3]);
+    let input = Manifest::embedded().objects["forge_a"].input.unwrap();
+    let jack = placed("forge_a").min + vec2(input[0], input[1]);
+    let mut starts = Vec::new();
+    for bypass in [false, true] {
+        let mut h = harness(boreal(), 1.0);
+        h.state()
+            .shared()
+            .tuner_bypass
+            .store(bypass, std::sync::atomic::Ordering::Relaxed);
+        h.run_steps(2);
+        let cables: Vec<_> = h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::CubicBezier(c) if c.stroke.width > 6.0 => Some(c),
+                _ => None,
+            })
+            .collect();
+        for c in &cables {
+            for k in 0..=100 {
+                let at = c.sample(k as f32 / 100.0);
+                for (label, r) in &zones {
+                    let r = r.expand(c.stroke.width / 2.0 - 1.0);
+                    assert!(!r.contains(at), "a cable over {label} at {at:?}");
                 }
             }
-            most
-        };
-        for (label, r) in &zones {
-            assert!(alpha(*r) < 8, "{layer} over {label}: {}", alpha(*r));
         }
-        // The cable does get there: into FORGE's input, right of the sliders.
-        let last = controls("forge_a").last().unwrap().1;
-        let input = Rect::from_min_max(
-            pos2(last.right(), last.top()),
-            placed("forge_a").right_bottom(),
+        assert!(
+            cables.iter().any(|c| c.points[3] == jack),
+            "no cable to the amp"
         );
-        assert_eq!(alpha(input), 255, "{layer} stops short of the amp");
+        // The TN-1's leaves from the side of its box.
+        let out = cables
+            .iter()
+            .map(|c| c.points[0])
+            .filter(|p| (240.0..270.0).contains(&p.x));
+        starts.push(out.map(|p| p.y as i32).max().unwrap());
     }
+    assert!(starts[1] > starts[0] + 30, "{starts:?}");
 }
 
 /// The TN-1's two outputs (rule R42), on the floor and in its big view:
@@ -314,35 +318,6 @@ fn tn1_jack_zones() {
         }
         assert!(z.right() < clamp.x, "{jack}: {z:?}");
     }
-}
-
-/// The cables layer in two versions, the TN-1's cable in OUTPUT or in
-/// BYPASS: the same size and place, 1x and 2x.
-#[test]
-fn cable_variants() {
-    let manifest = Manifest::embedded();
-    let (a, b) = (
-        &manifest.objects["floor_cables"],
-        &manifest.objects["floor_cables_bypass"],
-    );
-    assert_eq!(
-        (a.image.as_str(), b.image.as_str()),
-        ("floor_cables", "floor_cables_bypass")
-    );
-    assert_eq!((a.x, a.y), (b.x, b.y));
-    // From the floor's top left corner down to FORGE's input.
-    assert_eq!((a.x, a.y), (0.0, 56.0));
-    assert!(placed("floor_cables").bottom() > placed("forge_a").center().y);
-    let (ia, ib) = (manifest.images[&a.image], manifest.images[&b.image]);
-    assert_eq!((ia.w, ia.h), (ib.w, ib.h));
-    for scale in [1, 2] {
-        for image in ["floor_cables", "floor_cables_bypass"] {
-            let path = gen_dir().join(format!("{image}@{scale}x.png"));
-            assert_eq!(png_size(&path), (ia.w * scale, ia.h * scale), "{image}");
-        }
-    }
-    let bytes = |image: &str| std::fs::read(gen_dir().join(format!("{image}@1x.png"))).unwrap();
-    assert_ne!(bytes("floor_cables"), bytes("floor_cables_bypass"));
 }
 
 /// On the floor, left to right: TN-1, CLAMP, EMBER, apart.
