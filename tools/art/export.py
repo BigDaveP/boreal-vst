@@ -406,10 +406,10 @@ def floor(ex):
     rects = window3.board_rects()
     # The board shows its lamps unlit: the plugin lights them.
     faces = {'tn1': tn1.face(parts='fixed'), 'clamp': gear2.clamp_pedal(parts='fixed'),
-             'ember': gear2.ember_pedal(parts='fixed'), 'tide': board_pedals.tide(parts='fixed'),
-             'orbit': board_pedals.orbit(parts='fixed'), 'wake': board_pedals.wake(parts='fixed')}
+             'ember': gear2.ember_pedal(parts='fixed'), 'rime': board_pedals.rime(parts='fixed'),
+             'whorl': board_pedals.whorl(parts='fixed'), 'wake': board_pedals.wake(parts='fixed')}
     radii = {name: num(units * rects[name][2] / kit.W) for name, units in
-             (('tn1', 16), ('clamp', 16), ('ember', 24), ('tide', 24), ('orbit', 24), ('wake', 16))}  # the faces' corners
+             (('tn1', 16), ('clamp', 16), ('ember', 24), ('rime', 24), ('whorl', 24), ('wake', 16))}  # the faces' corners
     # the small TN-1's plugs are the cables layer's, and its buttons are too small to press
     without = {'tn1': {'plug_output', 'plug_bypass', *tn1.BUTTONS, *tn1.PITCH}}
     for name, face in faces.items():

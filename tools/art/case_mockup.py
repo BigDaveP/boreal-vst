@@ -125,7 +125,7 @@ def flight_case(shown, state, lining, typed=''):
     """The rig, and the road case open under it. `shown`: the categories in the lid; `state(name)`: their
     labels' states; `lining`: the colour of the carpet. Returns what is under the pedals, what is over, and
     the empty place on the board."""
-    line, hole = run(['tn1', 'clamp', None, 'ember', 'amp', 'orbit'], 140, 78, amp_w=300, gap=34)
+    line, hole = run(['tn1', 'clamp', None, 'ember', 'amp', 'whorl'], 140, 78, amp_w=300, gap=34)
     hx, hy, hw, hh = hole
     ix, iy, iw, ih = IN
     lid = f'M46 {LID + 6} H{W - 46} L{W - 16} {BODY} H16 Z'
@@ -202,9 +202,9 @@ def categorie():
 
 def debut():
     """The same case with the first twelve pedals: they all fit, and the lid only names what is there."""
-    ours = [('tn1', 'Accordeur'), ('clamp', 'Noise gate'), ('press', 'Compresseur'), ('ember', 'Overdrive'), ('anvil', 'Distorsion'), ('burr', 'Fuzz'),
-            ('howl', 'Wah'), ('delve', 'Octaver'), ('warp', 'Whammy'), ('tide', 'Chorus'), ('orbit', 'Phaser'), ('wake', 'Flanger')]
-    held, rig = 'burr', ('tn1', 'clamp', 'ember', 'orbit')
+    ours = [('tn1', 'Accordeur'), ('clamp', 'Noise gate'), ('tamp', 'Compresseur'), ('ember', 'Overdrive'), ('anvil', 'Distorsion'), ('burr', 'Fuzz'),
+            ('howl', 'Wah'), ('delve', 'Octaver'), ('warp', 'Whammy'), ('rime', 'Chorus'), ('whorl', 'Phaser'), ('wake', 'Flanger')]
+    held, rig = 'burr', ('tn1', 'clamp', 'ember', 'whorl')
     g, over, hole = flight_case([r for _, r in ours], lambda n: 'open' if n == 'Tout' else 'on', '#2a2d31')
     ix, iy, iw, ih = IN
     for k, (n, role) in enumerate(ours):

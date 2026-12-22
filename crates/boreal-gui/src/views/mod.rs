@@ -53,7 +53,7 @@ pub const VIEWS: &[&str] = &[
 ];
 
 /// The pedals that a new project's board does not have.
-pub const PEDALS_OFF: &[&str] = &["tide", "orbit", "wake"];
+pub const PEDALS_OFF: &[&str] = &["rime", "whorl", "wake"];
 
 /// Every object the window draws: [`OBJECTS`], [`VIEWS`], then
 /// [`PEDALS_OFF`].
@@ -127,18 +127,18 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("ember", "LEVEL") => "ember_level",
         ("ember", "led") => "ember_on",
         ("ember", "footswitch") => "ember_on",
-        ("tide", "RATE") => "tide_rate",
-        ("tide", "DEPTH") => "tide_depth",
-        ("tide", "MIX") => "tide_mix",
-        ("orbit", "RATE") => "orbit_rate",
-        ("orbit", "DEPTH") => "orbit_depth",
-        ("orbit", "FEEDBACK") => "orbit_feedback",
+        ("rime", "RATE") => "rime_rate",
+        ("rime", "DEPTH") => "rime_depth",
+        ("rime", "MIX") => "rime_mix",
+        ("whorl", "RATE") => "whorl_rate",
+        ("whorl", "DEPTH") => "whorl_depth",
+        ("whorl", "FEEDBACK") => "whorl_feedback",
         ("wake", "RATE") => "wake_rate",
         ("wake", "DEPTH") => "wake_depth",
         ("wake", "REGEN") => "wake_regen",
         ("wake", "MIX") => "wake_mix",
-        ("tide", "led" | "footswitch") => "tide_on",
-        ("orbit", "led" | "footswitch") => "orbit_on",
+        ("rime", "led" | "footswitch") => "rime_on",
+        ("whorl", "led" | "footswitch") => "whorl_on",
         ("wake", "led" | "treadle") => "wake_on",
         ("forge_a", "GAIN") => ["a_forge_c1_gain", "a_forge_c2_gain", "a_forge_c3_gain"][ch],
         ("forge_a", "BASS") => ["a_forge_c1_bass", "a_forge_c2_bass", "a_forge_c3_bass"][ch],
@@ -511,8 +511,8 @@ mod tests {
         for (name, hit) in [
             ("clamp", "treadle"),
             ("ember", "footswitch"),
-            ("tide", "footswitch"),
-            ("orbit", "footswitch"),
+            ("rime", "footswitch"),
+            ("whorl", "footswitch"),
             ("wake", "treadle"),
             ("forge_a", "eq"),
             ("forge_a", "chan_1"),

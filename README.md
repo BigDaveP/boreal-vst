@@ -12,8 +12,8 @@ entrée → calibration → CLAMP (noise gate) → EMBER (overdrive) → FORGE (
                      └→ accordeur
 ```
 
-CLAMP agit à deux endroits : avant EMBER et après le baffle. TIDE (chorus),
-ORBIT (phaser) et WAKE (flanger) s'ajoutent au pédalier, normalement après le
+CLAMP agit à deux endroits : avant EMBER et après le baffle. RIME (chorus),
+WHORL (phaser) et WAKE (flanger) s'ajoutent au pédalier, normalement après le
 baffle ; la sortie est alors en vraie stéréo. C'est le pédalier de départ :
 l'ordre des pédales se change.
 
@@ -26,7 +26,7 @@ Les étapes 1 à 3 du projet sont faites : le squelette, le premier son et
 l'interface de base.
 
 - Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
-  marche), CLAMP, EMBER, TIDE, ORBIT, WAKE, le pédalier qu'on réorganise,
+  marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
   FORGE, le baffle 4x12 (une vraie réponse
   impulsionnelle, libre de droits) et la fenêtre qui les montre.
 - Ce qui n'y est pas encore : les autres pédales, le deuxième ampli, le rack

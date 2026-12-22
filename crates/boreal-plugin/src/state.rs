@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn a_saved_board_opens_with_both_parts() {
-        let board = r#"{"version":1,"before":[{"pedal":"tn1"},{"pedal":"ember"}],"after":[{"pedal":"x.tide"},{"pedal":"clamp"}]}"#;
+        let board = r#"{"version":1,"before":[{"pedal":"tn1"},{"pedal":"ember"}],"after":[{"pedal":"x.later"},{"pedal":"clamp"}]}"#;
         let p = BorealParams::default();
         let saved = open(&p, project(&[], &[(BOARD, board)]));
         assert_eq!(saved[BOARD], board);

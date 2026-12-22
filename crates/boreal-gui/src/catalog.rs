@@ -1,7 +1,7 @@
 //! The pedals the player can choose from, by kind, and how the browser
 //! sorts and searches them. A pedal is here once it has its sound.
 
-use crate::board::{CLAMP, EMBER, ORBIT, TIDE, TN1, WAKE};
+use crate::board::{CLAMP, EMBER, RIME, TN1, WAKE, WHORL};
 use crate::favorites::Favorites;
 use crate::i18n::Lang;
 
@@ -130,9 +130,9 @@ pub static CATALOG: &[Entry] = &[
         ],
     },
     Entry {
-        id: TIDE,
-        object: "tide",
-        name: "TIDE",
+        id: RIME,
+        object: "rime",
+        name: "RIME",
         category: Chorus,
         bite: 3,
         about: [
@@ -141,9 +141,9 @@ pub static CATALOG: &[Entry] = &[
         ],
     },
     Entry {
-        id: ORBIT,
-        object: "orbit",
-        name: "ORBIT",
+        id: WHORL,
+        object: "whorl",
+        name: "WHORL",
         category: Phaser,
         bite: 4,
         about: [

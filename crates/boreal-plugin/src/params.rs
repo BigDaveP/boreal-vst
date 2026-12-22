@@ -59,10 +59,10 @@ pub struct BorealParams {
     pub clamp: ClampParams,
     #[nested(group = "EMBER")]
     pub ember: EmberParams,
-    #[nested(group = "TIDE")]
-    pub tide: TideParams,
-    #[nested(group = "ORBIT")]
-    pub orbit: OrbitParams,
+    #[nested(group = "RIME")]
+    pub rime: RimeParams,
+    #[nested(group = "WHORL")]
+    pub whorl: WhorlParams,
     #[nested(group = "WAKE")]
     pub wake: WakeParams,
     #[nested(group = "FORGE A")]
@@ -94,26 +94,26 @@ pub struct EmberParams {
 }
 
 #[derive(Params)]
-pub struct TideParams {
-    #[id = "tide_on"]
+pub struct RimeParams {
+    #[id = "rime_on"]
     pub on: BoolParam,
-    #[id = "tide_rate"]
+    #[id = "rime_rate"]
     pub rate: FloatParam,
-    #[id = "tide_depth"]
+    #[id = "rime_depth"]
     pub depth: FloatParam,
-    #[id = "tide_mix"]
+    #[id = "rime_mix"]
     pub mix: FloatParam,
 }
 
 #[derive(Params)]
-pub struct OrbitParams {
-    #[id = "orbit_on"]
+pub struct WhorlParams {
+    #[id = "whorl_on"]
     pub on: BoolParam,
-    #[id = "orbit_rate"]
+    #[id = "whorl_rate"]
     pub rate: FloatParam,
-    #[id = "orbit_depth"]
+    #[id = "whorl_depth"]
     pub depth: FloatParam,
-    #[id = "orbit_feedback"]
+    #[id = "whorl_feedback"]
     pub feedback: FloatParam,
 }
 
@@ -208,8 +208,8 @@ impl Default for BorealParams {
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),
-            tide: TideParams::new(d.chorus_on, &d.chorus),
-            orbit: OrbitParams::new(d.phaser_on, &d.phaser),
+            rime: RimeParams::new(d.chorus_on, &d.chorus),
+            whorl: WhorlParams::new(d.phaser_on, &d.phaser),
             wake: WakeParams::new(d.flanger_on, &d.flanger),
             forge_a: ForgeParams::new(&d.forge),
             cab_a: CabParams::new(&d.cab),
@@ -249,24 +249,24 @@ impl EmberParams {
     }
 }
 
-impl TideParams {
+impl RimeParams {
     fn new(on: bool, d: &ChorusSettings) -> Self {
         Self {
-            on: BoolParam::new("TIDE On", on),
-            rate: knob("TIDE Rate", d.rate),
-            depth: knob("TIDE Depth", d.depth),
-            mix: knob("TIDE Mix", d.mix),
+            on: BoolParam::new("RIME On", on),
+            rate: knob("RIME Rate", d.rate),
+            depth: knob("RIME Depth", d.depth),
+            mix: knob("RIME Mix", d.mix),
         }
     }
 }
 
-impl OrbitParams {
+impl WhorlParams {
     fn new(on: bool, d: &PhaserSettings) -> Self {
         Self {
-            on: BoolParam::new("ORBIT On", on),
-            rate: knob("ORBIT Rate", d.rate),
-            depth: knob("ORBIT Depth", d.depth),
-            feedback: knob("ORBIT Feedback", d.feedback),
+            on: BoolParam::new("WHORL On", on),
+            rate: knob("WHORL Rate", d.rate),
+            depth: knob("WHORL Depth", d.depth),
+            feedback: knob("WHORL Feedback", d.feedback),
         }
     }
 }
@@ -420,17 +420,17 @@ impl BorealParams {
             },
             out_db: self.out_volume.value(),
             board: self.board.order(),
-            chorus_on: self.tide.on.value(),
+            chorus_on: self.rime.on.value(),
             chorus: ChorusSettings {
-                rate: self.tide.rate.value(),
-                depth: self.tide.depth.value(),
-                mix: self.tide.mix.value(),
+                rate: self.rime.rate.value(),
+                depth: self.rime.depth.value(),
+                mix: self.rime.mix.value(),
             },
-            phaser_on: self.orbit.on.value(),
+            phaser_on: self.whorl.on.value(),
             phaser: PhaserSettings {
-                rate: self.orbit.rate.value(),
-                depth: self.orbit.depth.value(),
-                feedback: self.orbit.feedback.value(),
+                rate: self.whorl.rate.value(),
+                depth: self.whorl.depth.value(),
+                feedback: self.whorl.feedback.value(),
             },
             flanger_on: self.wake.on.value(),
             flanger: FlangerSettings {
@@ -481,14 +481,14 @@ mod tests {
             "ember_tone",
             "ember_level",
             "a_forge_channel",
-            "tide_on",
-            "tide_rate",
-            "tide_depth",
-            "tide_mix",
-            "orbit_on",
-            "orbit_rate",
-            "orbit_depth",
-            "orbit_feedback",
+            "rime_on",
+            "rime_rate",
+            "rime_depth",
+            "rime_mix",
+            "whorl_on",
+            "whorl_rate",
+            "whorl_depth",
+            "whorl_feedback",
             "wake_on",
             "wake_rate",
             "wake_depth",

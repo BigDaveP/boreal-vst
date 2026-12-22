@@ -1,8 +1,8 @@
 """The pedals that join TN-1, CLAMP and EMBER on the board, drawn with the pedal kit (rule R39).
 
-Before the amp: PRESS (compressor), HOWL (wah), WARP (`kit.warp`), DELVE (octaver), ANVIL (metal
-distortion), BURR (fuzz). After it: TIDE (chorus), ORBIT (phaser), WAKE (flanger). Every face is
-440 x 778 units, WARP's 620 x 700. `export.py` exports those the engine plays: TIDE, ORBIT, WAKE.
+Before the amp: TAMP (compressor), HOWL (wah), WARP (`kit.warp`), DELVE (octaver), ANVIL (metal
+distortion), BURR (fuzz). After it: RIME (chorus), WHORL (phaser), WAKE (flanger). Every face is
+440 x 778 units, WARP's 620 x 700. `export.py` exports those the engine plays: RIME, WHORL, WAKE.
 """
 import math
 
@@ -44,9 +44,9 @@ def _compact(name, pal, title, role, code, knobs, on, parts, outside, size=58):
     return f.done()
 
 
-def press(vals=(.55, .35, .6), on=True, parts='all', outside=False):
-    """PRESS, the compressor."""
-    return _compact('press', 'sage', 'PRESS', 'COMPRESSOR', 'PR-1',
+def tamp(vals=(.55, .35, .6), on=True, parts='all', outside=False):
+    """TAMP, the compressor."""
+    return _compact('tamp', 'sage', 'TAMP', 'COMPRESSOR', 'TP-1',
                     list(zip(('SUSTAIN', 'ATTACK', 'LEVEL'), vals)), on, parts, outside)
 
 
@@ -111,43 +111,70 @@ def burr(vals=(.8, .55, .5), on=True, parts='all', outside=False):
     return f.done()
 
 
-def _wave(x0, x1, y, amp, periods, phase=0.0):
-    n = 96
-    return 'M' + ' L'.join(f'{x0 + (x1 - x0) * i / n:.1f} {y - amp * math.sin(2 * math.pi * (periods * i / n + phase)):.1f}'
-                           for i in range(n + 1))
+def _frost(x0, x1, y):
+    """A bare twig, and the rime the wind built on it: needles that lean one way, longest at the middle."""
+    def twig(x):
+        return y + 7 * math.sin(math.pi * (x - x0) / (x1 - x0) * 1.6)
+    n = 31
+    needles, barbs = [], []
+    for i in range(n):
+        x = x0 + 12 + (x1 - x0 - 24) * i / (n - 1)
+        up = i % 2 == 0
+        long = (13 + 25 * math.sin(math.pi * i / (n - 1))) * (1, .62, .84, .7)[i % 4]
+        a = math.radians(-62 if up else 62)
+        tip = x + long * math.cos(a), twig(x) + long * math.sin(a)
+        needles.append(f'M{x:.1f} {twig(x):.1f} L{tip[0]:.1f} {tip[1]:.1f}')
+        if long > 21:
+            for side in (-1, 1):
+                mx, my = x + .55 * long * math.cos(a), twig(x) + .55 * long * math.sin(a)
+                b = a + side * math.radians(48)
+                barbs.append(f'M{mx:.1f} {my:.1f} l{.3 * long * math.cos(b):.1f} {.3 * long * math.sin(b):.1f}')
+    line = 'M' + ' L'.join(f'{x0 + (x1 - x0) * i / 48:.1f} {twig(x0 + (x1 - x0) * i / 48):.1f}' for i in range(49))
+    return [f'<path d="{d}" fill="none" stroke="{CREAM_INK}" stroke-opacity="{o}" stroke-width="{sw}" stroke-linecap="round"/>'
+            for d, o, sw in ((' '.join(barbs), .7, 2.2), (' '.join(needles), .85, 3), (line, .95, 4.5))]
 
 
-def tide(vals=(.35, .55, .5), on=True, parts='all', outside=False):
-    """TIDE, the chorus: RATE, DEPTH, MIX."""
-    f = _stomp('tide', 'sea', on, parts, outside)
+def _whorl(cx, cy, r0, r1, turns, start):
+    """A spiral that opens from the knob, thinner and fainter as it goes."""
+    n = 6 * round(12 * turns)
+    def at(i):
+        a = start + 2 * math.pi * turns * i / n
+        r = r0 + (r1 - r0) * i / n
+        return f'{cx + r * math.cos(a):.1f} {cy + r * math.sin(a):.1f}'
+    out = []
+    for k in range(0, n, 6):
+        t = k / n
+        out.append('<path d="M' + ' L'.join(at(i) for i in range(k, min(k + 6, n) + 1)) + f'" fill="none" stroke="{CREAM_INK}" '
+                   f'stroke-opacity="{.95 - .6 * t:.2f}" stroke-width="{5.2 - 3 * t:.1f}"/>')
+    return out
+
+
+def rime(vals=(.35, .55, .5), on=True, parts='all', outside=False):
+    """RIME, the chorus: RATE, DEPTH, MIX."""
+    f = _stomp('rime', 'sea', on, parts, outside)
     w = f.w
     rate, depth, mix = vals
     _label_knob(f, 'RATE', 112, 140, 50, rate, 'cream', CREAM_INK)
     _label_knob(f, 'DEPTH', w - 112, 140, 50, depth, 'cream', CREAM_INK)
     _label_knob(f, 'MIX', w / 2, 236, 38, mix, 'cream', CREAM_INK, 15)
-    for k in range(4):
-        f.add(f'<path d="{_wave(42, w - 42, 318 + 15 * k, 9, 2, .09 * k)}" fill="none" stroke="{CREAM_INK}" '
-              f'stroke-opacity="{.95 - .2 * k:.2f}" stroke-width="4" stroke-linecap="round"/>')
-    f.text('TIDE', w / 2, 466, 84, 800, 125, fill=CREAM_INK, spacing=.04)
+    f.add(*_frost(42, w - 42, 338))
+    f.text('RIME', w / 2, 466, 84, 800, 125, fill=CREAM_INK, spacing=.04)
     f.text('CHORUS', w / 2, 508, 15, 700, 112, fill=CREAM_INK, spacing=.24)
     return f.done()
 
 
-def orbit(vals=(.4, .6, .35), on=True, parts='all', outside=False):
-    """ORBIT, the phaser: a large RATE, DEPTH and FEEDBACK."""
-    f = _stomp('orbit', 'indigo', on, parts, outside)
+def whorl(vals=(.4, .6, .35), on=True, parts='all', outside=False):
+    """WHORL, the phaser: a large RATE, DEPTH and FEEDBACK."""
+    f = _stomp('whorl', 'indigo', on, parts, outside)
     w = f.w
     rate, depth, feedback = vals
     cx, cy = w / 2, 172
-    for i, r in enumerate((92, 108, 124)):
-        a = math.radians(-60 + 95 * i)
-        f.add(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{CREAM_INK}" stroke-opacity="{.75 - .2 * i:.2f}" stroke-width="2.4"/>',
-              f'<circle cx="{cx + r * math.cos(a):.1f}" cy="{cy + r * math.sin(a):.1f}" r="{8 - i}" fill="{CREAM_INK}"/>')
+    f.add(*_whorl(cx, cy, 84, 126, 2.25, math.radians(-150)))
     f.knob('RATE', cx, cy, 72, rate, 'cream')
     f.text('RATE', 54, 58, 17, 800, 112, fill=CREAM_INK, spacing=.04)
     _label_knob(f, 'DEPTH', 84, 372, 38, depth, 'cream', CREAM_INK, 15)
     _label_knob(f, 'FEEDBACK', w - 84, 372, 38, feedback, 'cream', CREAM_INK, 15)
-    f.text('ORBIT', w / 2, 486, 70, 800, 125, fill=CREAM_INK, spacing=.03)
+    f.text('WHORL', w / 2, 484, 65, 800, 125, fill=CREAM_INK, spacing=.03)
     f.text('PHASER', w / 2, 518, 15, 700, 112, fill=CREAM_INK, spacing=.24)
     return f.done()
 

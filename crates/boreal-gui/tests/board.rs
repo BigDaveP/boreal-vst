@@ -2,7 +2,7 @@
 //! from one to the other.
 
 use boreal_dsp::board::{BoardOrder, Pedal};
-use boreal_gui::board::{CLAMP, EMBER, ORBIT, TIDE, TN1, WAKE};
+use boreal_gui::board::{CLAMP, EMBER, RIME, TN1, WAKE, WHORL};
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::catalog::{Shelf, hundred};
 use boreal_gui::layout::{Floor, Line};
@@ -36,14 +36,14 @@ const PARAMS: &[(&str, f32, f32)] = &[
     ("ember_drive", 0.3, 0.5),
     ("ember_tone", 0.6, 0.5),
     ("ember_level", 0.5, 0.5),
-    ("tide_on", 1.0, 1.0),
-    ("tide_rate", 0.4, 0.4),
-    ("tide_depth", 0.5, 0.5),
-    ("tide_mix", 0.5, 0.5),
-    ("orbit_on", 0.0, 1.0),
-    ("orbit_rate", 0.3, 0.3),
-    ("orbit_depth", 0.6, 0.6),
-    ("orbit_feedback", 0.3, 0.3),
+    ("rime_on", 1.0, 1.0),
+    ("rime_rate", 0.4, 0.4),
+    ("rime_depth", 0.5, 0.5),
+    ("rime_mix", 0.5, 0.5),
+    ("whorl_on", 0.0, 1.0),
+    ("whorl_rate", 0.3, 0.3),
+    ("whorl_depth", 0.6, 0.6),
+    ("whorl_feedback", 0.3, 0.3),
     ("wake_on", 1.0, 1.0),
     ("wake_rate", 0.3, 0.3),
     ("wake_depth", 0.6, 0.6),
@@ -209,11 +209,11 @@ fn a_pedal_is_tried_then_kept() {
         BoardOrder::default(),
         "opening changes nothing"
     );
-    r.press("ORBIT");
+    r.press("WHORL");
     let with = BoardOrder::new(&[Pedal::Clamp, Pedal::Ember], &[Pedal::Phaser]);
     assert_eq!(r.board.order(), with);
     assert_eq!(r.after(), [""; 0], "not saved yet");
-    assert_eq!(r.bridge.normalized("orbit_on"), 1.0, "tried switched on");
+    assert_eq!(r.bridge.normalized("whorl_on"), 1.0, "tried switched on");
 
     r.press("Sans");
     assert_eq!(r.board.order(), BoardOrder::default());
@@ -221,13 +221,13 @@ fn a_pedal_is_tried_then_kept() {
     assert_eq!(r.board.order(), with);
 
     r.press("Garder sur le pédalier");
-    assert_eq!(r.after(), [ORBIT]);
+    assert_eq!(r.after(), [WHORL]);
     assert_eq!(r.board.order(), with);
     assert!(!r.board.trying());
     // Kept, it can be compared too, and taken off.
     r.press("Sans");
     assert_eq!(r.board.order(), BoardOrder::default());
-    assert_eq!(r.after(), [ORBIT]);
+    assert_eq!(r.after(), [WHORL]);
     r.press("Retirer du pédalier");
     assert_eq!(r.after(), [""; 0]);
     assert_eq!(r.board.order(), BoardOrder::default());
@@ -238,13 +238,13 @@ fn a_pedal_is_tried_then_kept() {
 fn a_trial_ends_with_the_browser() {
     let mut r = rig("ends");
     r.open();
-    r.press("TIDE");
+    r.press("RIME");
     assert!(r.board.trying());
     r.key(Key::Escape);
     assert!(r.h.state().browser().is_none());
     assert_eq!(r.board.order(), BoardOrder::default());
     r.open();
-    r.press("TIDE");
+    r.press("RIME");
     r.h.state_mut().editor_closed();
     assert!(!r.board.trying());
     assert_eq!(r.board.order(), BoardOrder::default());
@@ -256,7 +256,7 @@ fn a_trial_ends_with_the_browser() {
 fn a_project_loads_during_a_trial() {
     let mut r = rig("load");
     r.open();
-    r.press("TIDE");
+    r.press("RIME");
     r.board.edit(|b| {
         b.take(CLAMP);
     });
@@ -265,7 +265,7 @@ fn a_project_loads_during_a_trial() {
     assert_eq!(r.board.order(), want);
     assert_eq!(r.before(), [TN1, EMBER]);
     r.press("Garder sur le pédalier");
-    assert_eq!(r.after(), [TIDE]);
+    assert_eq!(r.after(), [RIME]);
     assert_eq!(r.before(), [TN1, EMBER]);
 }
 
@@ -329,7 +329,7 @@ fn closing_drops_the_pedal_in_hand() {
 fn controls_follow_their_pedal() {
     let mut r = rig("knobs");
     r.board.edit(|b| {
-        for id in [TIDE, ORBIT, WAKE] {
+        for id in [RIME, WHORL, WAKE] {
             b.put(id, b.usual_place(id));
         }
     });
@@ -360,13 +360,13 @@ fn pedals_come_and_go_by_hand() {
     assert_eq!(r.after(), [WAKE]);
     // The line opens where the pedal comes in, so go past CLAMP.
     let to = r.on_line(CLAMP) - vec2(60.0, 0.0);
-    r.drag(r.at("TIDE"), to);
-    assert_eq!(r.before(), [TN1, TIDE, CLAMP, EMBER]);
+    r.drag(r.at("RIME"), to);
+    assert_eq!(r.before(), [TN1, RIME, CLAMP, EMBER]);
     r.drag(r.on_line(EMBER), pos2(600.0, 600.0));
-    assert_eq!(r.before(), [TN1, TIDE, CLAMP]);
+    assert_eq!(r.before(), [TN1, RIME, CLAMP]);
     // Let go over the shelves, one from its shelf goes back to it.
     r.press("Toutes");
-    r.drag(r.at("ORBIT"), pos2(600.0, 600.0));
+    r.drag(r.at("WHORL"), pos2(600.0, 600.0));
     assert_eq!(r.after(), [WAKE]);
 }
 
@@ -383,7 +383,7 @@ fn typing_in_the_search() {
     assert_eq!(r.h.state().browser().unwrap().query, "ti");
     r.h.event(Event::Text("zz".into()));
     r.h.run_steps(2);
-    assert!(!r.shows("ORBIT"));
+    assert!(!r.shows("WHORL"));
     r.key(Key::Escape);
     let query = r.h.state().browser().map(|b| b.query.clone());
     assert_eq!(query.as_deref(), Some(""));
@@ -396,14 +396,14 @@ fn typing_in_the_search() {
 fn favorites_are_kept() {
     let mut r = rig("stars");
     r.open();
-    r.press("ORBIT");
+    r.press("WHORL");
     let star = pos2(1162.0, 559.0);
     r.click(star);
-    assert!(r.h.state().favorites().holds(ORBIT));
+    assert!(r.h.state().favorites().holds(WHORL));
     let text = std::fs::read_to_string(r.dir.join("pedals.toml")).unwrap();
-    assert!(text.contains(ORBIT), "{text}");
+    assert!(text.contains(WHORL), "{text}");
     r.click(star);
-    assert!(!r.h.state().favorites().holds(ORBIT));
+    assert!(!r.h.state().favorites().holds(WHORL));
 }
 
 /// A hundred pedals: one category at a time, the rest by scrolling.
@@ -445,7 +445,7 @@ mod snapshots {
     use super::*;
 
     fn full(b: &mut Board) {
-        for id in [TIDE, ORBIT, WAKE] {
+        for id in [RIME, WHORL, WAKE] {
             b.put(id, b.usual_place(id));
         }
     }
@@ -477,7 +477,7 @@ mod snapshots {
     fn snapshot_browser() {
         let mut r = rig("s-browser");
         r.open();
-        r.press("TIDE");
+        r.press("RIME");
         r.h.snapshot("snapshot_browser");
     }
 

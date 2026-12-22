@@ -71,7 +71,7 @@ def pedal_rects(y0):
             'split': (1040, t+12, 112, 176)}
 
 # Where the side jacks of the kit's faces are (centre height, in face units): compact boxes 303, the others 199.
-KIT_JACKS = {'tn1': 303, 'clamp': 303, 'ember': 199, 'tide': 199, 'orbit': 199, 'wake': 303}
+KIT_JACKS = {'tn1': 303, 'clamp': 303, 'ember': 199, 'rime': 199, 'whorl': 199, 'wake': 303}
 
 def jack_y(P, k):
     """Height of a pedal's side jacks."""
@@ -167,7 +167,7 @@ PEDAL_SCALE, AMP_SCALE = 1.5, 1.2
 BOARD_AT = (-4, 112)                     # where the board's (0, 0) is in the window
 BOARD = {'tn1': (60, 0, 100, 177), 'clamp': (206, 0, 100, 177), 'ember': (352, 0, 100, 177),   # board units
          # off a new project's board: the plugin places every pedal itself
-         'tide': (498, 0, 100, 177), 'orbit': (498, 0, 100, 177), 'wake': (498, 0, 100, 177)}
+         'rime': (498, 0, 100, 177), 'whorl': (498, 0, 100, 177), 'wake': (498, 0, 100, 177)}
 HEAD, CAB = (548, 180), (548, 170)       # amp units
 HEAD_AT = (round((1200 - HEAD[0]*AMP_SCALE)/2, 3), 474)   # centred
 CAB_AT = (HEAD_AT[0], 700)               # it leaves by the bottom of the window

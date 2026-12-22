@@ -27,11 +27,11 @@ Limites : ce sont des effets d'essai, sur un seul ampli. Un ampli poussé très 
 
 | Avant | Après |
 |---|---|
-| TN-1 (toujours première), CLAMP, PRESS, HOWL, WARP, DELVE, EMBER, ANVIL, BURR | TIDE, ORBIT, WAKE ; plus tard DRIFT et VAULT |
+| TN-1 (toujours première), CLAMP, TAMP, HOWL, WARP, DELVE, EMBER, ANVIL, BURR | RIME, WHORL, WAKE ; plus tard DRIFT et VAULT |
 
 C'est la place proposée quand on choisit une pédale dans le sélecteur. On peut glisser une pédale dans l'autre partie, sauf la TN-1.
 
-PRESS, DELVE, BURR, TIDE, ORBIT et WAKE : des pédales du commerce s'appellent déjà TIDE, ORBIT et PRESS. Ces trois noms, et les identifiants de TIDE et d'ORBIT, peuvent changer tant qu'aucune version n'est publiée.
+TAMP, DELVE, BURR, RIME, WHORL et WAKE sont approuvés par l'auteur : les identifiants sont définitifs. TAMP, RIME et WHORL remplacent PRESS, TIDE et ORBIT, déjà pris par des pédales du commerce.
 
 ## 3. Fenêtre
 

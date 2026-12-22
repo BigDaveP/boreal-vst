@@ -27,10 +27,10 @@ pub const BOARD_VERSION: u32 = 1;
 pub const TN1: &str = "tn1";
 pub const CLAMP: &str = "clamp";
 pub const EMBER: &str = "ember";
-pub const TIDE: &str = "tide";
-pub const ORBIT: &str = "orbit";
+pub const RIME: &str = "rime";
+pub const WHORL: &str = "whorl";
 pub const WAKE: &str = "wake";
-pub const PEDALS: [&str; 6] = [TN1, CLAMP, EMBER, TIDE, ORBIT, WAKE];
+pub const PEDALS: [&str; 6] = [TN1, CLAMP, EMBER, RIME, WHORL, WAKE];
 
 /// The board of the projects saved before it could be changed.
 const FIRST_BOARD: [&str; 3] = [TN1, CLAMP, EMBER];
@@ -62,8 +62,8 @@ const USUAL: [(&str, Part); 6] = [
     (TN1, Part::Before),
     (CLAMP, Part::Before),
     (EMBER, Part::Before),
-    (TIDE, Part::After),
-    (ORBIT, Part::After),
+    (RIME, Part::After),
+    (WHORL, Part::After),
     (WAKE, Part::After),
 ];
 
@@ -229,8 +229,8 @@ impl Board {
             let pedal = |slot: &Slot| match slot.pedal.as_str() {
                 CLAMP => Some(Pedal::Clamp),
                 EMBER => Some(Pedal::Ember),
-                TIDE => Some(Pedal::Chorus),
-                ORBIT => Some(Pedal::Phaser),
+                RIME => Some(Pedal::Chorus),
+                WHORL => Some(Pedal::Phaser),
                 WAKE => Some(Pedal::Flanger),
                 _ => None,
             };
@@ -330,6 +330,13 @@ mod tests {
         part.iter().map(|s| s.pedal.as_str()).collect()
     }
 
+    /// Projects are saved with them: a pedal never changes its name here.
+    #[test]
+    fn pedal_ids_are_final() {
+        let ids = ["tn1", "clamp", "ember", "rime", "whorl", "wake"];
+        assert_eq!(PEDALS, ids);
+    }
+
     /// The format, to the byte: projects hold it for good.
     #[test]
     fn default_board_is_written_as_documented() {
@@ -415,10 +422,10 @@ mod tests {
     #[test]
     fn effects_go_after_the_amp() {
         let mut board = Board::default();
-        for pedal in [WAKE, TIDE, ORBIT] {
+        for pedal in [WAKE, RIME, WHORL] {
             board.put(pedal, board.usual_place(pedal));
         }
-        assert_eq!(names(&board.after), [TIDE, ORBIT, WAKE]);
+        assert_eq!(names(&board.after), [RIME, WHORL, WAKE]);
         let effects = [Pedal::Chorus, Pedal::Phaser, Pedal::Flanger];
         assert_eq!(
             board.order(),
