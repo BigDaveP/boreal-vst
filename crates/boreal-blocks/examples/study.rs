@@ -9,7 +9,7 @@ use std::time::Instant;
 
 const SR: f32 = 48_000.0;
 const NAMES: [&str; 9] = [
-    "press", "howl", "delve", "ember", "anvil", "burr", "tide", "orbit", "wake",
+    "tamp", "howl", "delve", "ember", "anvil", "burr", "rime", "whorl", "wake",
 ];
 
 fn root() -> std::path::PathBuf {

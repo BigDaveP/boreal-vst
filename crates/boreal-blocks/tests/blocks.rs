@@ -11,14 +11,14 @@ use serde_json::{Value as Json, json};
 
 const SR: f32 = 48_000.0;
 const FILES: [(&str, &str); 9] = [
-    ("press", include_str!("../../../pedals/press/pedal.json")),
+    ("tamp", include_str!("../../../pedals/tamp/pedal.json")),
     ("howl", include_str!("../../../pedals/howl/pedal.json")),
     ("delve", include_str!("../../../pedals/delve/pedal.json")),
     ("ember", include_str!("../../../pedals/ember/pedal.json")),
     ("anvil", include_str!("../../../pedals/anvil/pedal.json")),
     ("burr", include_str!("../../../pedals/burr/pedal.json")),
-    ("tide", include_str!("../../../pedals/tide/pedal.json")),
-    ("orbit", include_str!("../../../pedals/orbit/pedal.json")),
+    ("rime", include_str!("../../../pedals/rime/pedal.json")),
+    ("whorl", include_str!("../../../pedals/whorl/pedal.json")),
     ("wake", include_str!("../../../pedals/wake/pedal.json")),
 ];
 

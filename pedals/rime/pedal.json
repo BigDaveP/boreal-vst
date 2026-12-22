@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "id": "tide",
+  "id": "rime",
   "version": "1.0.0",
-  "name": "TIDE",
+  "name": "RIME",
   "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "chorus",

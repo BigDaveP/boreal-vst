@@ -36,7 +36,7 @@
       {"id": "mids", "block": "filter", "shape": "peak", "freq": 700, "q": 0.8, "db": {"knob": "mids", "from": -15, "to": 15}},
       {"id": "high", "block": "filter", "shape": "peak", "freq": 3200, "q": 0.7, "db": {"knob": "high", "from": -15, "to": 15}},
       {"id": "fizz", "block": "filter", "shape": "lowpass", "freq": 7000},
-      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -35, "to": -5}}
+      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -29, "to": -11}}
     ]
   }
 }

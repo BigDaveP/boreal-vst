@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "id": "orbit",
+  "id": "whorl",
   "version": "1.0.0",
-  "name": "ORBIT",
+  "name": "WHORL",
   "author": {"name": "Boréal"},
   "licence": "GPL-3.0-or-later",
   "category": "phaser",

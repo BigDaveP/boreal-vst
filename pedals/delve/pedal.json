@@ -22,10 +22,11 @@
       {"id": "dark", "label": {"fr": "Rondeur", "en": "Roundness"}, "default": 5}
     ],
     "circuit": [
-      {"id": "one", "block": "octave", "in": "input", "track": {"knob": "track", "from": 150, "to": 600, "taper": "exp"}},
-      {"id": "two", "block": "octave", "track": {"knob": "track", "from": 100, "to": 400, "taper": "exp"}},
+      {"id": "one", "block": "octave", "in": "input", "track": {"knob": "track", "from": 150, "to": 420, "taper": "exp"}},
+      {"id": "two", "block": "octave", "track": {"knob": "track", "from": 100, "to": 280, "taper": "exp"}},
       {"id": "subs", "block": "mix", "in": ["one", "two"], "levels": [{"knob": "down1", "from": 0, "to": 2}, {"knob": "down2", "from": 0, "to": 2}]},
-      {"id": "dark", "block": "filter", "shape": "lowpass", "freq": {"knob": "dark", "from": 1600, "to": 250, "taper": "exp"}},
+      {"id": "couple", "block": "filter", "shape": "highpass", "slope": 6, "freq": 30},
+      {"id": "dark", "block": "filter", "shape": "lowpass", "freq": {"knob": "dark", "from": 1000, "to": 250, "taper": "exp"}},
       {"id": "sum", "block": "mix", "in": ["input", "dark"], "levels": [{"knob": "dry", "from": 0, "to": 1.1}, 0.85]}
     ]
   }
