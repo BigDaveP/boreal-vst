@@ -1,0 +1,123 @@
+# Boréal : accordeur en direct, fenêtre réorganisée, gate qui agit en jouant
+
+Complète `2026-12-20-boreal-design.md` (§5.2, §5.8, §6.4). En cas de conflit, ce document l'emporte.
+
+## 1. L'intention
+
+L'auteur a installé Boréal sur Windows et a joué avec. Trois choses l'ont gêné :
+
+- **Accordeur** : il voyait des chiffres (numéros de corde) au lieu de E, A, D. En concert, il laisse l'accordeur allumé et y jette un œil ; ici il faut l'ouvrir.
+- **Fenêtre** : elle fait brouillon, et le bas (rack vide) prend de la place pour rien. Il veut un pédalier plus gros.
+- **Gate** : avec beaucoup de distorsion, le bruit s'entend *pendant* qu'il joue. CLAMP n'est qu'une porte : elle est grande ouverte dès qu'il joue.
+
+## 2. Objectifs, non-objectifs, anti-objectifs
+
+**Objectifs**
+- Lire la note jouée en un coup d'œil, sans clic, sans couper le son.
+- Pédales 50 % plus grosses, ampli centré, plus de zone vide.
+- Baisser le bruit pendant le jeu sans abîmer les notes tenues ni les harmoniques.
+
+**Non-objectifs** : nouveaux amplis, nouvelles pédales, rack, réordonnancement des pédales, application autonome.
+
+**Anti-objectifs**
+- Changer le son que l'auteur aime. À la même position des boutons, une corde qui sonne fort sort comme avant (§5.3).
+- Ajouter de la latence.
+- Rendre illisibles les projets déjà enregistrés : aucun identifiant de paramètre ne change.
+
+## 3. L'accordeur
+
+**Toujours en marche.** L'analyse tourne en permanence, que la TN-1 soit ouverte ou non. Elle écoute le signal calibré, avant CLAMP. Ouvrir la TN-1 garde son rôle : la grande vue, et le son coupé (prise OUTPUT) ou non (prise BYPASS).
+
+**Deux affichages permanents**
+- **Barre du haut**, à droite du nom de preset : un afficheur VFD avec la note et son octave en grosses lettres (`D2`, `F#3`), et 15 segments pour l'écart : vert au centre, ambre près, rouge loin. Un clic ouvre la TN-1.
+- **La TN-1 sur le pédalier** s'allume en direct : lettre, aiguille, flèches, CHECK. Mêmes lumières que la grande vue.
+
+Sans note claire, la dernière lecture reste 1 s, puis l'afficheur montre `--` et la petite pédale s'éteint.
+
+**Toujours la vraie note, jamais un chiffre**
+- Un D joué affiche D, dans tous les modes. `#` pour les altérations.
+- GUITAR et BASS gardent leur utilité : ils visent la corde la plus proche de l'accordage choisi. Ils affichent la **lettre** de cette corde au lieu de son numéro. Une corde visée altérée (E♭) s'affiche en dièse (D#).
+- Les positions CHROMATIC ♭1 et ♭2 transposaient l'affichage : un D s'y lisait E. MODE les saute, et un réglage enregistré sur l'une d'elles revient à CHROMATIC. Le dessin de la pédale ne change pas.
+
+**Au premier lancement après la mise à jour**, le mode revient une fois à CHROMATIC, pour que l'auteur ne retombe pas sur le mode GUITAR qu'il a enregistré sans le vouloir.
+
+## 4. La fenêtre
+
+Reste 1200 × 870. De haut en bas :
+
+| Zone | Aujourd'hui | Nouveau |
+|---|---|---|
+| Barre du haut | 0 à 56 | 0 à 56, avec l'accordeur en direct |
+| Pédalier | 56 à 338 | 56 à 430 |
+| Ampli et baffle | 338 à 672 | 430 à 870, centrés, à 120 % |
+| Rack | 672 à 870 (vide) | retiré tant qu'aucun effet n'existe |
+
+- Pédales à **150 %** (150 px de large pour une compacte). Boutons, zones de clic, câbles et étiquettes suivent la même échelle.
+- Le câble va de la dernière pédale à l'entrée de l'ampli par la droite, sans passer sur les boutons.
+- Les images sont regénérées à la nouvelle taille (pas d'agrandissement flou), nettes jusqu'au zoom de 150 %.
+- **Pour plus tard** : huit pédales tiennent sur une rangée à 100 %, donc le pédalier passera de 150 à 100 % selon leur nombre. Deux amplis tiendront côte à côte à 100 %. Le rack reviendra en tiroir repliable. Rien de cela n'est construit ici.
+
+Référence visuelle : la maquette montrée à l'auteur le 22 décembre 2026 ; elle devient l'image attendue du test de rendu.
+
+## 5. Le gate
+
+### 5.1 Ce que CLAMP fait maintenant
+
+CLAMP écoute toujours la **guitare propre**, à son entrée, et agit à deux endroits : à l'entrée (avant EMBER et l'ampli) et **après le baffle**, là où le bruit amplifié se trouve. C'est le branchement « 4 câbles » d'un vrai gate, fait sans câble.
+
+1. **À l'entrée, un expandeur doux** remplace la porte : plus la corde descend vers le seuil, plus le signal baisse. Pas de coupure sèche.
+2. **À la sortie, un deuxième expandeur** suit la même corde.
+3. **À la sortie, un filtre qui se referme** : quand la corde n'a plus d'aigus, les aigus de la sortie ne sont que du souffle. Le filtre descend de 16 kHz (corde brillante) jusqu'à 1,8 kHz (corde éteinte), et se rouvre à l'attaque.
+
+### 5.2 Les boutons
+
+Les mêmes, avec les mêmes identifiants et les mêmes plages :
+- **THRESH** : le niveau du bruit de la guitare. Tout ce qui est nettement au-dessus passe intact ; plus on s'en approche, plus ça baisse.
+- **DECAY** : la vitesse à laquelle le gate se referme.
+- La lampe CHECK garde son comportement actuel.
+
+CLAMP éteinte : aucun des trois effets, le signal passe tel quel.
+
+### 5.3 Ce qui doit être vrai
+
+Valeurs de départ, tirées de l'essai sur le riff de l'auteur : expandeur d'entrée sous THRESH + 12 dB, pente 0,5 dB par dB ; expandeur de sortie sous THRESH + 14 dB, pente 0,5. Le constructeur peut les ajuster pour satisfaire ces critères, mesurés sur 1,8 à 8 kHz avec un bruit de −62 dBFS ajouté à une prise propre et THRESH réglé sur ce bruit :
+
+- Corde au-dessus de −34 dBFS : au plus 1 dB d'écart avec la même prise **sans bruit**.
+- Corde de −34 à −50 dBFS : au plus 2 dB d'écart (aujourd'hui : 5 à 10 dB de bruit en trop).
+- Corde sous −60 dBFS : au moins 25 dB de moins qu'aujourd'hui sans gate.
+- Note tenue : la descente est continue, sans saut de plus de 6 dB en 20 ms.
+- Aucune latence ajoutée. L'écoute de la corde est retardée de la latence d'EMBER et de l'ampli, pour que la sortie se referme au bon moment.
+
+L'essai utilise un bruit **simulé**. La validation finale se fait à l'oreille par l'auteur, avec sa guitare et son vrai bruit.
+
+## 6. Approches considérées
+
+**Gate**
+- *Porte à l'entrée seulement* (aujourd'hui) : simple, mais n'agit jamais pendant le jeu.
+- *Porte à la sortie pilotée par la guitare* : coupe mieux les silences, ne fait rien sous une note tenue.
+- **Deux expandeurs et un filtre** (retenu) : agit pendant la descente de la note. Plus de réglage interne à faire, caché à l'utilisateur.
+- *Réduction de bruit spectrale* : plus efficace sur le papier, mais ajoute de la latence et des artéfacts.
+
+**Accordeur**
+- **Afficheur en haut et pédale allumée** (retenu) : lisible de loin, et fidèle à une vraie pédale.
+- *Pédale seulement* : trop petite pour un coup d'œil en jouant.
+
+**Fenêtre**
+- **Retirer le rack et agrandir** (retenu).
+- *Rétrécir la fenêtre* : ne répond pas à la demande d'un pédalier plus gros.
+
+## 7. Tests
+
+- Accordeur : chaque corde en accordage D standard affiche sa lettre, dans les trois familles de modes ; la note est lue TN-1 fermée ; le son n'est jamais coupé TN-1 fermée ; coût processeur de l'analyse permanente mesuré et noté.
+- Fenêtre : images de référence au repos, en accord, TN-1 ouverte, à 75, 100 et 150 % ; chaque bouton répond à sa nouvelle place.
+- Gate : les critères de 5.3, à 44,1, 48 et 96 kHz et en blocs de 64 ; aucune allocation dans le fil audio ; latence inchangée.
+- Projet enregistré avec la version actuelle : s'ouvre avec les mêmes valeurs.
+- Tout passe en local, Windows compris, avant toute poussée (règle R44).
+
+## 8. À corriger en premier
+
+Trois défauts mineurs laissés par la revue précédente, dans `crates/boreal-gui/src/app.rs` : la lecture de `hidden` avant le verrou (le son peut rester coupé, Linux) ; un enregistrement raté qui peut écraser la valeur plus récente d'une autre instance ; resélectionner l'option affichée n'écrit rien même si une autre instance a changé le fichier.
+
+## 9. Laissé au constructeur
+
+Le découpage des fichiers, les constantes de temps du gate, la façon d'exporter les images, la forme exacte des segments de l'afficheur (selon la maquette).
