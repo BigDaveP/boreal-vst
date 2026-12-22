@@ -3,13 +3,14 @@
 //! OUTPUT or its BYPASS jack (rule R42): a click on a jack moves it there.
 //! A pedal is moved by its box.
 
-use super::browser::{INK_200, LINE_CONTROL, text};
+use super::browser::{INK_200, LINE_CONTROL, either, text};
 use super::{Placed, Scene, cables, tuner};
 use crate::app::{MEDIUM, SEMI_BOLD};
-use crate::board::TN1;
+use crate::board::{Part, TN1};
 use crate::i18n::{Lang, Text, tr};
 use crate::layout::{Floor, Spot};
 use crate::tuner_logic::{Lights, TunerOutput};
+use crate::widgets::{is_on, set_once};
 use egui::{
     Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, WidgetInfo, accesskit::Role,
     pos2,
@@ -26,6 +27,12 @@ const JACKS: [(&str, TunerOutput); 2] = [
 pub const ADD: Rect = Rect {
     min: pos2(1026.0, 66.0),
     max: pos2(1182.0, 96.0),
+};
+
+/// Where the pedals after the amp are plugged in, beside it.
+pub const ROUTING: Rect = Rect {
+    min: pos2(734.0, 66.0),
+    max: pos2(1014.0, 96.0),
 };
 
 /// The board as this frame shows it.
@@ -75,6 +82,7 @@ pub fn paint_pedals(scene: &Scene, look: &Look) -> Done {
         paint(&pedal, entry.id, look.lights, true);
     }
     cables::plugs(scene, spots, zoom, bypass);
+    routing(scene, look);
     done.browse = add_button(scene, look.lang);
     done
 }
@@ -158,6 +166,23 @@ pub fn unknown(scene: &Scene, spot: &Spot, zoom: f32) {
         MEDIUM,
         INK_200,
     );
+}
+
+/// The amp's effects loop, or the microphone's cable: a choice there is once
+/// a pedal is after the amp.
+fn routing(scene: &Scene, look: &Look) {
+    if !look.floor.spots.iter().any(|s| s.place.part == Part::After) {
+        return;
+    }
+    let rect = ROUTING.translate(scene.origin.to_vec2());
+    let labels = [Text::InLoop, Text::AfterMic].map(|t| tr(t, look.lang));
+    let looped = is_on(scene.bridge.normalized(cables::LOOP));
+    let now = usize::from(!looped);
+    if let Some(i) = either(scene, "routing", rect, labels, now, 14.0)
+        && i != now
+    {
+        set_once(scene.bridge, cables::LOOP, if i == 0 { 1.0 } else { 0.0 });
+    }
 }
 
 fn add_button(scene: &Scene, lang: Lang) -> bool {

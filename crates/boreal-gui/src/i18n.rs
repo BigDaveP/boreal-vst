@@ -75,6 +75,8 @@ pub enum Text {
     CouldNotSave,
     /// The board and its browser.
     AddPedal,
+    InLoop,
+    AfterMic,
     AllPedals,
     Favorites,
     SearchPedal,
@@ -116,6 +118,8 @@ impl Text {
         Text::NoClearSignal,
         Text::CouldNotSave,
         Text::AddPedal,
+        Text::InLoop,
+        Text::AfterMic,
         Text::AllPedals,
         Text::Favorites,
         Text::SearchPedal,
@@ -246,6 +250,10 @@ pub fn tr(t: Text, lang: Lang) -> &'static str {
     match (t, lang) {
         (Text::AddPedal, Fr) => "Ajouter une pédale",
         (Text::AddPedal, En) => "Add a pedal",
+        (Text::InLoop, Fr) => "Boucle de l’ampli",
+        (Text::InLoop, En) => "Amp’s loop",
+        (Text::AfterMic, Fr) => "Après le micro",
+        (Text::AfterMic, En) => "After the mic",
         (Text::AllPedals, Fr) => "Toutes",
         (Text::AllPedals, En) => "All",
         (Text::Favorites, Fr) => "Favorites",

@@ -458,6 +458,23 @@ fn mic_tip(r: &Rig) -> Pos2 {
     CAB.min + vec2(r.value("a_mic_x"), r.value("a_mic_y")) * CAB.size()
 }
 
+/// The choice shows once a pedal is after the amp, and one click is one
+/// gesture.
+#[test]
+fn the_pedals_after_the_amp_change_jacks() {
+    let mut r = rig("loop");
+    assert!(!r.shows("Après le micro"), "nothing to plug in yet");
+    r.board.edit(|b| b.put(WAKE, b.usual_place(WAKE)));
+    r.h.run_steps(2);
+    r.press("Boucle de l’ampli");
+    assert!(r.bridge.calls().is_empty(), "already there");
+    r.press("Après le micro");
+    assert_eq!(r.value("a_fx_loop"), 0.0);
+    assert_eq!(r.bridge.calls().len(), 3);
+    r.press("Boucle de l’ampli");
+    assert_eq!(r.value("a_fx_loop"), 1.0);
+}
+
 /// Dragged by its body, the microphone keeps its distance to the pointer,
 /// in one gesture on each axis, and stays over the cloth.
 #[test]
