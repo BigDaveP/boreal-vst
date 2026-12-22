@@ -8,6 +8,7 @@
 //! ([`UserSettings::save_changes`]); an editor that opens reads the file
 //! again ([`UserSettings::reload_from`]).
 
+use crate::WINDOW_SIZE;
 use crate::i18n::Lang;
 use crate::tuner_logic::{Meter, TunerMode, TunerOutput};
 use boreal_dsp::calibration::{CAL_RANGE_DBFS, REFERENCE_PEAK_DBFS};
@@ -47,6 +48,10 @@ pub enum UiScale {
     P150,
 }
 
+/// Room for the host's title bar, and what it puts above the plugin,
+/// logical pixels.
+const HOST_TITLE_BAR: f32 = 80.0;
+
 impl UiScale {
     pub const ALL: [UiScale; 4] = [UiScale::P75, UiScale::P100, UiScale::P125, UiScale::P150];
 
@@ -67,6 +72,18 @@ impl UiScale {
             UiScale::P100 => 100,
             UiScale::P125 => 125,
             UiScale::P150 => 150,
+        }
+    }
+
+    /// The scale of a window that opens before its player has chosen one, on
+    /// a screen whose `work_area` (without the taskbar) is this wide and
+    /// high, logical pixels: 100 %, or 75 % if that would not fit under the
+    /// host's title bar. 100 % if the screen is not known.
+    pub fn for_screen(work_area: Option<(f32, f32)>) -> UiScale {
+        let (needs_w, needs_h) = (WINDOW_SIZE.0 as f32, WINDOW_SIZE.1 as f32 + HOST_TITLE_BAR);
+        match work_area {
+            Some((w, h)) if w > 0.0 && h > 0.0 && (w < needs_w || h < needs_h) => UiScale::P75,
+            _ => UiScale::P100,
         }
     }
 
@@ -115,7 +132,9 @@ pub struct UserSettings {
     pub a4_hz: f32,
     /// Level read as 0 VU, dBFS (-24..-6).
     pub vu_ref_dbfs: f32,
-    pub ui_scale: UiScale,
+    /// The window scale chosen in the plugin; `None` leaves it to the screen
+    /// ([`UiScale::for_screen`]).
+    pub ui_scale: Option<UiScale>,
     /// The language chosen in the plugin; `None` defers to the installer's
     /// choice, then to the system (see [`crate::i18n::resolve_lang`]).
     pub language: Option<Lang>,
@@ -135,7 +154,7 @@ impl Default for UserSettings {
             cal_dbfs: REFERENCE_PEAK_DBFS,
             a4_hz: A4_DEFAULT_HZ,
             vu_ref_dbfs: VU_REF_DEFAULT_DBFS,
-            ui_scale: UiScale::P100,
+            ui_scale: None,
             language: None,
             tuner_mode: TunerMode::DEFAULT_INDEX,
             tuner_meter: Meter::Cent,
@@ -165,7 +184,7 @@ impl Change {
             Change::Calibration(v) => s.cal_dbfs = v,
             Change::A4(v) => s.a4_hz = v,
             Change::VuRef(v) => s.vu_ref_dbfs = v,
-            Change::Scale(v) => s.ui_scale = v,
+            Change::Scale(v) => s.ui_scale = Some(v),
             Change::Language(v) => s.language = Some(v),
             Change::TunerMode(v) => s.tuner_mode = v,
             Change::TunerMeter(v) => s.tuner_meter = v,
@@ -184,6 +203,7 @@ struct File {
     cal_dbfs: Option<f32>,
     a4_hz: Option<f32>,
     vu_ref_dbfs: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     ui_scale: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
@@ -199,7 +219,7 @@ impl From<&UserSettings> for File {
             cal_dbfs: Some(s.cal_dbfs),
             a4_hz: Some(s.a4_hz),
             vu_ref_dbfs: Some(s.vu_ref_dbfs),
-            ui_scale: Some(i64::from(s.ui_scale.percent())),
+            ui_scale: s.ui_scale.map(|scale| i64::from(scale.percent())),
             language: s.language.map(|l| l.code().to_owned()),
             tuner_mode: Some(i64::from(s.tuner_mode)),
             tuner_meter: Some(s.tuner_meter.code().to_owned()),
@@ -225,7 +245,7 @@ impl File {
             ui_scale: self
                 .ui_scale
                 .and_then(UiScale::from_percent)
-                .unwrap_or(base.ui_scale),
+                .or(base.ui_scale),
             language: self
                 .language
                 .as_deref()

@@ -1,4 +1,5 @@
-//! The VU meters' target and the system's "reduce motion" setting.
+//! The VU meters' target, and what is asked of the system: its "reduce
+//! motion" setting and the room on the screen.
 
 use crate::ballistics::{Needle, VU_STOPS, vu_position};
 
@@ -45,5 +46,48 @@ pub fn reduce_motion() -> bool {
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+/// The room on the screen where the host is, without the taskbar: width and
+/// height, logical pixels.
+///
+/// Windows: the work area of the monitor of the window in front, the host's
+/// when it opens an editor, as this process sees it (a host that is not
+/// DPI-aware sees a screen at 100 %, and its windows are stretched). `None`
+/// elsewhere, or if the system does not answer.
+pub fn work_area() -> Option<(f32, f32)> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow,
+        };
+        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let (mut dpi, mut dpi_y) = (0, 0);
+        // SAFETY: a monitor handle is only read, no window (null) gives the
+        // primary monitor, and the calls write to the locals above.
+        let ok = unsafe {
+            let monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+            GetMonitorInfoW(monitor, &mut info) != 0
+                && GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) == 0
+        };
+        let work = info.rcWork;
+        let logical = |side: i32| side as f32 * 96.0 / dpi as f32;
+        (ok && dpi > 0).then(|| {
+            (
+                logical(work.right - work.left),
+                logical(work.bottom - work.top),
+            )
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }

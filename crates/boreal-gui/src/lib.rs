@@ -35,7 +35,7 @@ use nice_plug_egui::{
 };
 use std::error::Error;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Window size at 100 %, logical pixels (spec §6.4).
 pub const WINDOW_SIZE: (f64, f64) = (1200.0, 870.0);
@@ -50,13 +50,40 @@ pub const WINDOW_SIZE: (f64, f64) = (1200.0, 870.0);
 /// 1200 × 870 window at 125 %. This editor reports 1200 × 870 zoomed, at
 /// the display's scale as the last window saw it (1 before the first).
 pub struct BorealEditor {
-    inner: EguiEditor<BorealApp>,
-    state: Arc<EguiEditorState>,
+    /// The app, until the host first opens the window or asks its size:
+    /// only then is its scale settled, and with it `inner`.
+    app: Mutex<Option<BorealApp>>,
+    inner: OnceLock<Option<Inner>>,
     display_scale: Arc<AtomicF32>,
     interface: Interface,
 }
 
+struct Inner {
+    editor: EguiEditor<BorealApp>,
+    state: Arc<EguiEditorState>,
+}
+
 impl BorealEditor {
+    fn inner(&self) -> Option<&Inner> {
+        let inner = self.inner.get_or_init(|| {
+            let mut app = self.app.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+            let state = EguiEditorState::from_size(
+                LogicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1),
+                app.choose_scale().factor(),
+            );
+            let editor = nice_plug_egui::create_egui_editor(
+                state.clone(),
+                RepaintNotifier::new(),
+                EguiNiceSettings::new()
+                    .with_tile("Boréal")
+                    .with_resize_hint(window_resize_hint()),
+                app,
+            )?;
+            Some(Inner { editor, state })
+        });
+        inner.as_ref()
+    }
+
     /// The interface, for tests; `None` before the window first opens.
     #[doc(hidden)]
     pub fn with_ui<R>(&self, f: impl FnOnce(&mut BorealUi) -> R) -> Option<R> {
@@ -166,7 +193,8 @@ impl Editor for BorealEditor {
         // Before the window: if it fails to open, what it had begun is
         // cleaned up too.
         let closing = CloseOnDrop(self.interface.clone());
-        let SpawnedEditor { handle, window } = self.inner.spawn(
+        let inner = self.inner().ok_or("no editor")?;
+        let SpawnedEditor { handle, window } = inner.editor.spawn(
             parent,
             wait_for_parent,
             fallback_scale_factor,
@@ -187,7 +215,8 @@ impl Editor for BorealEditor {
     }
 
     fn size(&self) -> NativeSize<u32> {
-        window_size(self.state.user_scale_factor(), self.display_scale.load())
+        let zoom = self.inner().map_or(1.0, |i| i.state.user_scale_factor());
+        window_size(zoom, self.display_scale.load())
     }
 
     /// To the host: the window's scale is chosen in the settings panel, not
@@ -197,12 +226,17 @@ impl Editor for BorealEditor {
     }
 
     fn track_info_updated(&self, info: TrackInfo) {
-        self.inner.track_info_updated(info);
+        // Not worth settling the window's scale for.
+        if let Some(Some(inner)) = self.inner.get() {
+            inner.editor.track_info_updated(info);
+        }
     }
 
     unsafe fn assume_standalone_in_process(&self) {
         // SAFETY: the caller upholds the same invariants.
-        unsafe { self.inner.assume_standalone_in_process() }
+        if let Some(inner) = self.inner() {
+            unsafe { inner.editor.assume_standalone_in_process() }
+        }
     }
 }
 
@@ -244,7 +278,7 @@ fn window_size(zoom: f32, display: f32) -> NativeSize<u32> {
 }
 
 /// The plugin's editor: a 1200 × 870 window zoomed by the settings' window
-/// scale. `settings` is what the plugin started from; the editor keeps them
+/// scale, or by the one for the screen if they have none. `settings` is what the plugin started from; the editor keeps them
 /// in the file `settings_path`, and reads it again each time it opens.
 pub fn create_editor(
     params: Arc<dyn Params>,
@@ -252,26 +286,12 @@ pub fn create_editor(
     settings: UserSettings,
     settings_path: Option<PathBuf>,
 ) -> Option<BorealEditor> {
-    let state = EguiEditorState::from_size(
-        LogicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1),
-        settings.ui_scale.factor(),
-    );
     let app = BorealApp::new(params, shared, settings, settings_path);
-    let display_scale = app.display_scale.clone();
-    let interface = app.interface.clone();
-    let inner = nice_plug_egui::create_egui_editor(
-        state.clone(),
-        RepaintNotifier::new(),
-        EguiNiceSettings::new()
-            .with_tile("Boréal")
-            .with_resize_hint(window_resize_hint()),
-        app,
-    )?;
     Some(BorealEditor {
-        inner,
-        state,
-        display_scale,
-        interface,
+        display_scale: app.display_scale.clone(),
+        interface: app.interface.clone(),
+        app: Mutex::new(Some(app)),
+        inner: OnceLock::new(),
     })
 }
 

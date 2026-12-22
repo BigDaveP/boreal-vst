@@ -40,7 +40,7 @@ fn settings_defaults() {
     assert_eq!(s.cal_dbfs, -12.0);
     assert_eq!(s.a4_hz, 440.0);
     assert_eq!(s.vu_ref_dbfs, -18.0);
-    assert_eq!(s.ui_scale, UiScale::P100);
+    assert_eq!(s.ui_scale, None);
     assert_eq!(s.language, None);
     assert_eq!(s, UserSettings::default());
 
@@ -50,14 +50,14 @@ fn settings_defaults() {
     assert_eq!(load_text(&dir, "vu_ref_dbfs = -9.5\n").vu_ref_dbfs, -9.5);
     assert_eq!(load_text(&dir, "vu_ref_dbfs = nan\n").vu_ref_dbfs, -18.0);
 
-    // Window scale: the four steps, anything else gives 100 %.
+    // Window scale: the four steps, anything else means "not chosen".
     for (text, want) in [
-        ("ui_scale = 75\n", UiScale::P75),
-        ("ui_scale = 100\n", UiScale::P100),
-        ("ui_scale = 125\n", UiScale::P125),
-        ("ui_scale = 150\n", UiScale::P150),
-        ("ui_scale = 110\n", UiScale::P100),
-        ("ui_scale = -3\n", UiScale::P100),
+        ("ui_scale = 75\n", Some(UiScale::P75)),
+        ("ui_scale = 100\n", Some(UiScale::P100)),
+        ("ui_scale = 125\n", Some(UiScale::P125)),
+        ("ui_scale = 150\n", Some(UiScale::P150)),
+        ("ui_scale = 110\n", None),
+        ("ui_scale = -3\n", None),
     ] {
         assert_eq!(load_text(&dir, text).ui_scale, want, "{text}");
     }
@@ -79,6 +79,44 @@ fn settings_defaults() {
     assert_eq!(de.language, None);
     assert_eq!(de.cal_dbfs, -20.0, "an unknown language keeps the rest");
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Before a choice, the window opens at 100 % where it fits under the
+/// host's title bar, else at 75 %; nothing is written of it.
+#[test]
+fn first_window_scale() {
+    // The screen, its scale, and its height less a 48-pixel taskbar.
+    for (what, area, want) in [
+        ("1080p at 100 %", (1920.0, 1032.0), UiScale::P100),
+        ("1080p at 125 %", (1536.0, 816.0), UiScale::P75),
+        ("1080p at 150 %", (1280.0, 672.0), UiScale::P75),
+        ("1366 x 768", (1366.0, 720.0), UiScale::P75),
+        ("1440p at 100 %", (2560.0, 1392.0), UiScale::P100),
+        ("1440p at 125 %", (2048.0, 1104.0), UiScale::P100),
+        ("4K at 150 %", (2560.0, 1392.0), UiScale::P100),
+        ("just high enough", (1920.0, 950.0), UiScale::P100),
+        ("a pixel short", (1920.0, 949.0), UiScale::P75),
+        ("just wide enough", (1200.0, 1872.0), UiScale::P100),
+        ("too narrow", (1080.0, 1872.0), UiScale::P75),
+    ] {
+        assert_eq!(UiScale::for_screen(Some(area)), want, "{what}");
+    }
+    // An answer that makes no sense is no answer.
+    for area in [None, Some((0.0, 0.0)), Some((f32::NAN, f32::NAN))] {
+        assert_eq!(UiScale::for_screen(area), UiScale::P100, "{area:?}");
+    }
+
+    let dir = temp_dir("scale-unset");
+    let path = dir.join("settings.toml");
+    let text = |changes: &[Change]| {
+        let mut s = UserSettings::default();
+        changes.iter().for_each(|c| c.apply(&mut s));
+        s.save_changes(changes, &path).unwrap();
+        std::fs::read_to_string(&path).unwrap()
+    };
+    assert!(!text(&[Change::A4(441.0)]).contains("ui_scale"));
+    assert!(text(&[Change::Scale(UiScale::P100)]).contains("ui_scale = 100\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -169,7 +207,7 @@ fn settings_roundtrip() {
             cal_dbfs: -27.5,
             a4_hz: 442.0,
             vu_ref_dbfs: -14.0,
-            ui_scale: UiScale::P125,
+            ui_scale: Some(UiScale::P125),
             language: Some(Lang::Fr),
             tuner_mode: 2,
             tuner_meter: Meter::Stream,
@@ -180,7 +218,7 @@ fn settings_roundtrip() {
             cal_dbfs: -3.123_457,
             a4_hz: 432.0,
             vu_ref_dbfs: -24.0,
-            ui_scale: UiScale::P75,
+            ui_scale: Some(UiScale::P75),
             language: Some(Lang::En),
             tuner_mode: 10,
             tuner_meter: Meter::Cent,
@@ -191,7 +229,7 @@ fn settings_roundtrip() {
             cal_dbfs: -40.0,
             a4_hz: 446.0,
             vu_ref_dbfs: -6.0,
-            ui_scale: UiScale::P150,
+            ui_scale: Some(UiScale::P150),
             language: None,
             tuner_mode: 0,
             tuner_meter: Meter::Stream,
@@ -214,7 +252,7 @@ fn settings_save_is_atomic() {
         cal_dbfs: -27.5,
         a4_hz: 442.0,
         vu_ref_dbfs: -14.0,
-        ui_scale: UiScale::P125,
+        ui_scale: Some(UiScale::P125),
         language: Some(Lang::Fr),
         tuner_mode: 4,
         tuner_meter: Meter::Stream,
@@ -225,7 +263,7 @@ fn settings_save_is_atomic() {
         cal_dbfs: -9.0,
         a4_hz: 435.0,
         vu_ref_dbfs: -20.0,
-        ui_scale: UiScale::P150,
+        ui_scale: Some(UiScale::P150),
         language: Some(Lang::En),
         tuner_mode: 13,
         tuner_meter: Meter::Cent,

@@ -162,6 +162,8 @@ d'elle.
 La roue dentée ouvre le panneau : calibration de l'entrée, entrée guitare, La
 de référence, niveau de 0 VU, taille de la fenêtre (75, 100, 125 ou 150 %) et
 langue (français ou anglais). Chaque changement est enregistré tout de suite.
+Tant que vous n'avez pas choisi de taille, la fenêtre s'ouvre à 100 %, ou à
+75 % sous Windows si l'écran est trop petit.
 Les réglages décrivent votre machine, pas le son : ils ne font pas partie du
 projet de l'hôte.
 

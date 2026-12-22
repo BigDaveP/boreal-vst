@@ -9,7 +9,8 @@ use boreal_gui::app::{ScaleRequest, apply_pending_scale};
 use boreal_gui::assets::Manifest;
 use boreal_gui::bridge::FakeBridge;
 use boreal_gui::i18n::{self, Lang, Text, tr};
-use boreal_gui::settings::{InputChannel, UiScale, UserSettings};
+use boreal_gui::motion::work_area;
+use boreal_gui::settings::{Change, InputChannel, UiScale, UserSettings};
 use boreal_gui::shared::{CAL_DONE, CAL_IDLE, CAL_MEASURING};
 use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use boreal_gui::views::settings::{EMBER_500, SEGMENTS, Zone, lit_segments, segment_zone};
@@ -711,7 +712,7 @@ fn an_editor_that_opens_reads_the_file_again() {
         cal_dbfs: -20.0,
         a4_hz: 443.0,
         vu_ref_dbfs: -14.0,
-        ui_scale: UiScale::P125,
+        ui_scale: Some(UiScale::P125),
         language: Some(Lang::En),
         tuner_mode: 4,
         tuner_meter: Meter::Stream,
@@ -728,7 +729,7 @@ fn an_editor_that_opens_reads_the_file_again() {
     assert_eq!(
         one.settings(),
         UserSettings {
-            ui_scale: UiScale::P100,
+            ui_scale: None,
             ..new
         }
     );
@@ -752,7 +753,7 @@ fn a_damaged_file_resets_nothing() {
         cal_dbfs: -20.0,
         a4_hz: 443.0,
         vu_ref_dbfs: -14.0,
-        ui_scale: UiScale::P100,
+        ui_scale: Some(UiScale::P100),
         language: Some(Lang::Fr),
         tuner_mode: 4,
         tuner_meter: Meter::Stream,
@@ -990,7 +991,7 @@ fn latch_selected_is_exposed() {
         "latch",
         UserSettings {
             input_channel: InputChannel::Right,
-            ui_scale: UiScale::P125,
+            ui_scale: Some(UiScale::P125),
             ..fr()
         },
     );
@@ -1053,10 +1054,16 @@ fn click_within_a_frame() {
         ("a4_up", |r| r.settings().a4_hz == 441.0),
         ("vu_down", |r| r.settings().vu_ref_dbfs == -19.0),
         ("vu_up", |r| r.settings().vu_ref_dbfs == -17.0),
-        ("scale_75", |r| r.settings().ui_scale == UiScale::P75),
-        ("scale_100", |r| r.settings().ui_scale == UiScale::P100),
-        ("scale_125", |r| r.settings().ui_scale == UiScale::P125),
-        ("scale_150", |r| r.settings().ui_scale == UiScale::P150),
+        ("scale_75", |r| r.settings().ui_scale == Some(UiScale::P75)),
+        ("scale_100", |r| {
+            r.settings().ui_scale == Some(UiScale::P100)
+        }),
+        ("scale_125", |r| {
+            r.settings().ui_scale == Some(UiScale::P125)
+        }),
+        ("scale_150", |r| {
+            r.settings().ui_scale == Some(UiScale::P150)
+        }),
         ("lang_en", |r| r.settings().language == Some(Lang::En)),
     ];
     for arrives in [false, true] {
@@ -1069,11 +1076,11 @@ fn click_within_a_frame() {
                     } else {
                         InputChannel::Left
                     },
-                    ui_scale: if zone == "scale_100" {
+                    ui_scale: Some(if zone == "scale_100" {
                         UiScale::P150
                     } else {
                         UiScale::P100
-                    },
+                    }),
                     ..fr()
                 },
             );
@@ -1160,8 +1167,8 @@ fn scale_step_resizes() {
             Some(ScaleRequest { size, factor }),
             "{percent}"
         );
-        assert_eq!(r.h.state().settings().ui_scale, scale);
-        assert_eq!(r.saved().ui_scale, scale);
+        assert_eq!(r.h.state().settings().ui_scale, Some(scale));
+        assert_eq!(r.saved().ui_scale, Some(scale));
         // Applied: egui zooms, and the images follow.
         let ctx = r.h.ctx.clone();
         apply_pending_scale(&ctx, r.h.state_mut());
@@ -1178,6 +1185,24 @@ fn scale_step_resizes() {
     let at = r.rect_of(&i18n::percent(100, Lang::Fr)).center();
     r.click(at);
     assert_eq!(r.h.state().pending_scale(), None);
+}
+
+/// A window that opened at 75 % for want of room says so, and saves it only
+/// if its player chooses a size.
+#[test]
+fn the_size_really_used_is_shown() {
+    let mut r = rig("scale-auto", fr());
+    r.h.state_mut().release_textures();
+    let boreal = std::mem::replace(&mut r.h, window(spare(), 1.0)).into_state();
+    r.h = window(boreal.with_scale(UiScale::P75), 0.75);
+    r.open_panel();
+    assert!(r.selected("75\u{a0}%") && !r.selected("100\u{a0}%"));
+    r.button("La de référence +");
+    assert_eq!(r.saved().ui_scale, None);
+    r.button_or_option("100\u{a0}%");
+    assert!(r.selected("100\u{a0}%"));
+    assert_eq!(r.saved().ui_scale, Some(UiScale::P100));
+    assert_eq!(r.h.ctx.zoom_factor(), 1.0);
 }
 
 /// An interface for a window that is about to be replaced.
@@ -1204,11 +1229,17 @@ unsafe impl Params for NoParams {
 /// the window scale. (The host's display scale is not known then: 1.)
 #[test]
 fn editor_size_follows_the_scale() {
+    // Without a choice, the screen says.
+    let first = match UiScale::for_screen(work_area()) {
+        UiScale::P75 => (900, 653),
+        _ => (1200, 870),
+    };
     for (scale, want) in [
-        (UiScale::P75, (900, 653)),
-        (UiScale::P100, (1200, 870)),
-        (UiScale::P125, (1500, 1088)),
-        (UiScale::P150, (1800, 1305)),
+        (None, first),
+        (Some(UiScale::P75), (900, 653)),
+        (Some(UiScale::P100), (1200, 870)),
+        (Some(UiScale::P125), (1500, 1088)),
+        (Some(UiScale::P150), (1800, 1305)),
     ] {
         let settings = UserSettings {
             ui_scale: scale,
@@ -1220,6 +1251,21 @@ fn editor_size_follows_the_scale() {
     }
 }
 
+/// A scale chosen in another instance between the plugin's creation and its
+/// window's first opening counts; one chosen later leaves the window as it is.
+#[test]
+fn first_opening_takes_the_scale_saved_since() {
+    let dir = temp_dir("scale-since");
+    let path = dir.join("settings.toml");
+    let shared = Arc::new(Shared::default());
+    let editor = create_editor(Arc::new(NoParams), shared, fr(), Some(path.clone())).unwrap();
+    for (scale, want) in [(UiScale::P125, (1500, 1088)), (UiScale::P150, (1500, 1088))] {
+        fr().save_changes(&[Change::Scale(scale)], &path).unwrap();
+        assert_eq!(editor.size(), NativeSize::new(want.0, want.1), "{scale:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The window reopens at 125 % and 150 %: 1200 × 870 points with 2x
 /// images, and nothing asked of the window. A window that opens at another
 /// size (the zoom applied twice) is asked once for 1200 × 870 points.
@@ -1227,7 +1273,7 @@ fn editor_size_follows_the_scale() {
 fn reopen_at_125_and_150() {
     for (scale, ppp) in [(UiScale::P125, 1.25), (UiScale::P150, 1.5)] {
         let settings = UserSettings {
-            ui_scale: scale,
+            ui_scale: Some(scale),
             ..fr()
         };
         let dir = temp_dir("reopen");

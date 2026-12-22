@@ -195,6 +195,8 @@ pub enum Action {
 pub struct Panel<'a> {
     pub lang: Lang,
     pub settings: &'a UserSettings,
+    /// The window's scale, chosen or not.
+    pub scale: UiScale,
     /// The guitar's peak, linear.
     pub in_peak: f32,
     pub error: Option<&'a SaveError>,
@@ -662,7 +664,7 @@ impl Face<'_> {
             ("scale_150", UiScale::P150),
         ]
         .map(|(zone, scale)| (zone, scale, i18n::percent(scale.percent(), lang)));
-        if let Some(scale) = self.latches(&choices, s.ui_scale) {
+        if let Some(scale) = self.latches(&choices, self.panel.scale) {
             action = Some(Action::Scale(scale));
         }
 

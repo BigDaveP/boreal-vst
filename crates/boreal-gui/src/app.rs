@@ -7,7 +7,7 @@ use crate::ballistics::{Needle, VU_STOPS};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
 use crate::live::{Levels, Live};
-use crate::motion::{drive_vu, reduce_motion};
+use crate::motion::{drive_vu, reduce_motion, work_area};
 use crate::settings::{Change, UiScale, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
@@ -131,6 +131,9 @@ pub struct BorealUi {
     bridge: Tracked,
     shared: Arc<Shared>,
     settings: UserSettings,
+    /// The window scale in force: the one chosen in the settings, or the one
+    /// the window first opened at.
+    scale: UiScale,
     /// The player's changes that no save has written yet: those since the
     /// first error.
     unsaved: Vec<Change>,
@@ -176,6 +179,7 @@ impl BorealUi {
             bridge: Tracked::new(bridge),
             shared,
             settings,
+            scale: settings.ui_scale.unwrap_or_default(),
             unsaved: Vec::new(),
             settings_path: UserSettings::default_path(),
             assets: None,
@@ -235,6 +239,12 @@ impl BorealUi {
     /// Saves its settings to `path` instead (tests).
     pub fn with_settings_path(mut self, path: PathBuf) -> Self {
         self.settings_path = Some(path);
+        self
+    }
+
+    /// The window opened at `scale`.
+    pub fn with_scale(mut self, scale: UiScale) -> Self {
+        self.scale = scale;
         self
     }
 
@@ -401,7 +411,8 @@ impl BorealUi {
                 Row::VuReference,
             ),
             Action::Scale(scale) => {
-                if scale != s.ui_scale {
+                if scale != self.scale {
+                    self.scale = scale;
                     self.request_scale(scale);
                 }
                 (Change::Scale(scale), Row::WindowSize)
@@ -671,6 +682,7 @@ impl BorealUi {
             let panel = Panel {
                 lang: self.lang(),
                 settings: &self.settings,
+                scale: self.scale,
                 in_peak: self.levels.in_peak,
                 error: self.save_error.as_ref(),
             };
@@ -822,6 +834,7 @@ pub struct BorealApp {
     shared: Arc<Shared>,
     settings: UserSettings,
     settings_path: Option<PathBuf>,
+    scale: UiScale,
     pub(crate) interface: Interface,
     /// The display's scale (native pixels per point) of the last frame;
     /// NaN before the first. The editor reads it for its size.
@@ -842,8 +855,21 @@ impl BorealApp {
             shared,
             settings,
             settings_path,
+            scale: settings.ui_scale.unwrap_or_default(),
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
         }
+    }
+
+    /// Settles the window scale, as the window opens for the first time:
+    /// the one the settings file holds by now, or else the one for the
+    /// screen, which is not saved.
+    pub(crate) fn choose_scale(&mut self) -> UiScale {
+        if let Some(path) = &self.settings_path {
+            self.settings = self.settings.reload_from(path);
+        }
+        let chosen = self.settings.ui_scale;
+        self.scale = chosen.unwrap_or_else(|| UiScale::for_screen(work_area()));
+        self.scale
     }
 }
 
@@ -862,7 +888,8 @@ impl NiceEguiApp for BorealApp {
                 ui
             }
             None => {
-                let mut ui = BorealUi::new(bridge, self.shared.clone(), self.settings);
+                let mut ui = BorealUi::new(bridge, self.shared.clone(), self.settings)
+                    .with_scale(self.scale);
                 ui.settings_path = self.settings_path.clone();
                 slot.insert(ui)
             }
