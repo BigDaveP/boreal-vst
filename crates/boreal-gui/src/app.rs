@@ -21,7 +21,7 @@ use nice_plug_egui::{Frame, NiceEguiApp};
 use std::borrow::Cow;
 use std::mem::discriminant;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering, fence};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -95,21 +95,34 @@ impl ScaleRequest {
 }
 
 /// What the editor does with the scale the panel asked for, after the
-/// frame: egui zooms by its factor from the next frame on, whose
-/// `BorealUi::check_size` asks for 1200 × 870 points at that zoom, the
+/// frame: egui zooms by its factor from the next frame on, which
+/// [`SizeCheck::Ask`] makes ask for 1200 × 870 points at that zoom, the
 /// request's size. egui-baseview resizes the window, and baseview asks the
 /// host for the same size through nice-plug-egui's adapter
 /// (`request_resize` in its `editor.rs`). That frame also loads the
 /// textures for the new pixels per point.
 ///
 /// For the zoom alone, egui-baseview would resize too, but from the size
-/// the window has, already rounded: 125, 75, then 100 % ended on 871
-/// pixels.
+/// the window has, which is not always that of its zoom: 125, 75, then
+/// 100 % ended on 871 pixels, and 100 % after a size the host had refused
+/// on 800 × 580.
 pub fn apply_pending_scale(ctx: &egui::Context, boreal: &mut BorealUi) {
     if let Some(request) = boreal.pending_scale.take() {
         ctx.set_zoom_factor(request.factor);
-        boreal.size_checked = false;
+        boreal.size_check = SizeCheck::Ask;
     }
+}
+
+/// What the next frame does about the window's size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SizeCheck {
+    /// A window's first frame: asks for 1200 × 870 points if it has another
+    /// size.
+    Compare,
+    /// The scale changed: asks for them whatever its size, for this frame's
+    /// change of zoom resizes it too.
+    Ask,
+    Done,
 }
 
 /// The whole interface, independent of the host.
@@ -145,8 +158,7 @@ pub struct BorealUi {
     save_error: Option<SaveError>,
     /// A window scale for the editor to apply ([`apply_pending_scale`]).
     pending_scale: Option<ScaleRequest>,
-    /// This window's size was checked at its scale (`check_size`).
-    size_checked: bool,
+    size_check: SizeCheck,
 }
 
 /// How often the system's reduced-motion setting is read.
@@ -174,7 +186,7 @@ impl BorealUi {
             panel_open: false,
             save_error: None,
             pending_scale: None,
-            size_checked: false,
+            size_check: SizeCheck::Compare,
         };
         boreal.tell_audio();
         boreal
@@ -511,7 +523,7 @@ impl BorealUi {
         self.bridge.end_open();
     }
 
-    /// The window closed: the tuner closes (it mutes the output), so does
+    /// The window closed, or the host hid it: the tuner closes (it mutes the output), so does
     /// the settings panel, with its measure; the gestures in flight end, the
     /// textures go, and the tuner forgets its timers, which the next
     /// window's clock would misread. Twice does no more than once.
@@ -548,19 +560,20 @@ impl BorealUi {
     /// The next window's size is checked again.
     pub fn release_textures(&mut self) {
         self.assets = None;
-        self.size_checked = false;
+        self.size_check = SizeCheck::Compare;
     }
 
-    /// At a window's first frame, and at the first with another window
-    /// scale: a window that is not 1200 × 870 points (it does not match its
-    /// zoom, or not yet) is asked once for 1200 × 870 points, which
-    /// egui-baseview turns into its size at the zoom and asks of the host.
+    /// Asks the window, once, for 1200 × 870 points when [`SizeCheck`] says
+    /// so, which egui-baseview turns into its size at the zoom and asks of
+    /// the host.
     fn check_size(&mut self, ctx: &egui::Context) {
-        if std::mem::replace(&mut self.size_checked, true) {
-            return;
-        }
         let want = vec2(WINDOW_SIZE.0 as f32, WINDOW_SIZE.1 as f32);
-        if (ctx.content_rect().size() - want).abs().max_elem() > 0.5 {
+        let ask = match std::mem::replace(&mut self.size_check, SizeCheck::Done) {
+            SizeCheck::Compare => (ctx.content_rect().size() - want).abs().max_elem() > 0.5,
+            SizeCheck::Ask => true,
+            SizeCheck::Done => false,
+        };
+        if ask {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
         }
     }
@@ -677,18 +690,22 @@ fn resting_vu() -> Needle {
 }
 
 /// The [`BorealUi`], shared between the open window, which draws it, and
-/// the editor, which cleans up after the window ([`CloseOnDrop`]): it is
-/// made when the window first opens and kept when it closes, so the
-/// interface state outlives the window.
+/// the editor, which cleans up after the window ([`CloseOnDrop`]) or when
+/// the host hides it: it is made when the window first opens and kept when
+/// it closes, so the interface state outlives the window.
 #[derive(Clone)]
 pub(crate) struct Interface(Arc<Slot>);
 
 struct Slot {
     shared: Arc<Shared>,
     ui: Mutex<Option<BorealUi>>,
-    /// The window closed during one of its own frames, which cleans up in
-    /// its place when it ends.
-    closed_in_frame: AtomicBool,
+    /// The window closed, or was hidden, and is still to be cleaned up
+    /// after: at once, or by the frame it is in when that ends.
+    to_clean: AtomicBool,
+    /// The host hid the window, which may go on asking for frames.
+    hidden: AtomicBool,
+    /// It shows it again: the next frame is as a new window's first.
+    shown_again: AtomicBool,
 }
 
 impl Interface {
@@ -696,7 +713,9 @@ impl Interface {
         Self(Arc::new(Slot {
             shared,
             ui: Mutex::new(None),
-            closed_in_frame: AtomicBool::new(false),
+            to_clean: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
+            shown_again: AtomicBool::new(false),
         }))
     }
 
@@ -708,21 +727,65 @@ impl Interface {
     /// The window closed. The tuner mutes the output: it closes first, and
     /// even if no window was ever drawn. The rest needs the interface,
     /// which no frame holds any more, unless the host closed the window
-    /// from within one (on Windows and macOS both run on its main thread):
-    /// waiting for it would then never end.
+    /// from within one (on Windows and macOS both run on its main thread),
+    /// or hid it during one (on Linux the window has its own thread):
+    /// waiting for it might then never end, and it is left to that frame.
     fn close(&self) {
         self.0.shared.tuner_open.store(false, Ordering::Relaxed);
-        let mut ui = match self.0.ui.try_lock() {
-            Ok(ui) => ui,
-            Err(TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(TryLockError::WouldBlock) => {
-                self.0.closed_in_frame.store(true, Ordering::Relaxed);
-                return;
-            }
-        };
-        if let Some(boreal) = &mut *ui {
-            boreal.editor_closed();
+        self.0.to_clean.store(true, Ordering::SeqCst);
+        self.clean_up();
+    }
+
+    /// The host hid the window without closing it: as closed, until it
+    /// shows it again.
+    pub(crate) fn hide(&self) {
+        self.0.hidden.store(true, Ordering::SeqCst);
+        self.close();
+    }
+
+    /// The host shows the window, for the first time or again.
+    pub(crate) fn show(&self) {
+        if self.0.hidden.swap(false, Ordering::SeqCst) {
+            self.0.shown_again.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// Cleans up after the window if that is still to do, unless a frame
+    /// holds the interface. Every frame does it too, once it has let go:
+    /// between it and [`Interface::close`], one sees the other (the fence).
+    fn clean_up(&self) {
+        fence(Ordering::SeqCst);
+        while self.0.to_clean.load(Ordering::SeqCst) {
+            let mut ui = match self.0.ui.try_lock() {
+                Ok(ui) => ui,
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return,
+            };
+            if self.0.to_clean.swap(false, Ordering::SeqCst)
+                && let Some(boreal) = &mut *ui
+            {
+                boreal.editor_closed();
+            }
+        }
+    }
+
+    /// One frame of the window. Hidden, it has nothing to draw, and what it
+    /// does must not come back: the tuner's mute, or a knob still held.
+    fn frame(&self, ui: &mut egui::Ui) {
+        if !self.0.hidden.load(Ordering::SeqCst)
+            && let Some(boreal) = &mut *self.lock()
+        {
+            if self.0.shown_again.swap(false, Ordering::SeqCst) {
+                // The mouse may have let go of a control meanwhile, which
+                // would wait for it.
+                ui.ctx().stop_dragging();
+                ui.ctx().data_mut(|d| d.clear());
+                boreal.editor_opened();
+            }
+            boreal.ui(ui);
+            apply_pending_scale(ui.ctx(), boreal);
+        }
+        self.clean_up();
     }
 }
 
@@ -795,10 +858,10 @@ impl NiceEguiApp for BorealApp {
             }
         };
         ui.editor_opened();
-        self.interface
-            .0
-            .closed_in_frame
-            .store(false, Ordering::Relaxed);
+        let slot = &self.interface.0;
+        for flag in [&slot.to_clean, &slot.hidden, &slot.shown_again] {
+            flag.store(false, Ordering::SeqCst);
+        }
         // The display's scale may only be known at the first frame, which
         // reloads the textures if it differs.
         ui.load_textures(&egui_ctx);
@@ -809,15 +872,7 @@ impl NiceEguiApp for BorealApp {
         if let Some(scale) = ui.ctx().native_pixels_per_point() {
             self.display_scale.store(scale);
         }
-        let mut slot = self.interface.lock();
-        if let Some(boreal) = &mut *slot {
-            boreal.ui(ui);
-            apply_pending_scale(ui.ctx(), boreal);
-            let closed = &self.interface.0.closed_in_frame;
-            if closed.swap(false, Ordering::Relaxed) {
-                boreal.editor_closed();
-            }
-        }
+        self.interface.frame(ui);
     }
 
     /// Not called by nice-plug-egui 0.6.0: see [`CloseOnDrop`].
@@ -829,7 +884,7 @@ impl NiceEguiApp for BorealApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::FakeBridge;
+    use crate::bridge::{Call, FakeBridge};
 
     /// One frame at 1200 × 870 paints the whole window in `bg-000`.
     #[test]
@@ -879,7 +934,10 @@ mod tests {
         assert!(!shared.tuner_open.load(Ordering::Relaxed));
         assert!(frame.as_ref().unwrap().settings_open(), "left to the frame");
         drop(frame);
-        assert!(interface.0.closed_in_frame.load(Ordering::Relaxed));
+        assert!(interface.0.to_clean.load(Ordering::Relaxed));
+        interface.clean_up(); // as the frame does
+        assert!(!interface.lock().as_ref().unwrap().settings_open());
+        interface.lock().as_mut().unwrap().open_settings();
 
         let held = interface.clone();
         let _ = std::thread::spawn(move || {
@@ -889,6 +947,97 @@ mod tests {
         .join();
         drop(CloseOnDrop(interface.clone()));
         assert!(!interface.lock().as_ref().unwrap().settings_open());
+    }
+
+    /// The window is hidden with a knob held, and shown again after the
+    /// mouse let go elsewhere: the gesture ends once, nothing moves
+    /// meanwhile, and the same knob turns again.
+    #[test]
+    fn hidden_with_a_knob_held() {
+        let shared = Arc::new(Shared::default());
+        let interface = Interface::new(shared.clone());
+        let bridge = FakeBridge::new(&[("out_volume", 0.5, 0.5)]);
+        let boreal = BorealUi::new(
+            Box::new(bridge.clone()),
+            shared.clone(),
+            UserSettings::default(),
+        )
+        .with_settings_path(PathBuf::from("unused.toml"));
+        *interface.lock() = Some(boreal);
+
+        let bar = &Manifest::embedded().objects["topbar"];
+        let knob = &bar.knobs[0];
+        let at = egui::pos2(bar.x + knob.cx, bar.y + knob.cy);
+        let ctx = egui::Context::default();
+        let time = std::cell::Cell::new(0.0);
+        let frame = |events: Vec<egui::Event>| {
+            time.set(time.get() + 0.1);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 870.0),
+                )),
+                time: Some(time.get()),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| interface.frame(ui))
+                .drop_without_applying_deltas();
+        };
+        let moved = |dy: f32| egui::Event::PointerMoved(at + vec2(0.0, dy));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let drag = || {
+            frame(vec![moved(0.0)]);
+            frame(vec![moved(0.0)]);
+            frame(vec![button(true)]);
+            frame(vec![moved(-20.0)]);
+            frame(vec![moved(-40.0)]);
+        };
+        let gestures = || {
+            let calls = bridge.calls();
+            let n = |f: fn(&Call) -> bool| calls.iter().filter(|c| f(c)).count();
+            (
+                n(|c| matches!(c, Call::Begin(_))),
+                n(|c| matches!(c, Call::Set(..))),
+                n(|c| matches!(c, Call::End(_))),
+            )
+        };
+
+        // The mouse lets go while it is hidden, after, or never.
+        for (hidden, shown) in [
+            (vec![moved(-60.0), button(false)], vec![]),
+            (vec![], vec![moved(-60.0), button(false)]),
+            (vec![], vec![]),
+        ] {
+            bridge.clear_calls();
+            drag();
+            let (begun, set, ended) = gestures();
+            assert!((begun, ended) == (1, 0) && set > 0, "{:?}", bridge.calls());
+            interface.hide();
+            assert_eq!(gestures(), (1, set, 1));
+            shared.tuner_open.store(false, Ordering::Relaxed);
+            frame(hidden);
+            frame(vec![moved(-80.0)]);
+            assert!(interface.lock().as_ref().unwrap().texture_scale().is_none());
+            interface.show();
+            frame(shown);
+            frame(vec![moved(-90.0)]);
+            assert_eq!(gestures(), (1, set, 1), "{:?}", bridge.calls());
+            frame(vec![button(false)]);
+            frame(vec![]);
+
+            bridge.clear_calls();
+            drag();
+            frame(vec![button(false)]);
+            frame(vec![]);
+            let (begun, set, ended) = gestures();
+            assert!((begun, ended) == (1, 1) && set > 0, "{:?}", bridge.calls());
+        }
     }
 
     /// A steady level moves the needles to its reading, and silence brings

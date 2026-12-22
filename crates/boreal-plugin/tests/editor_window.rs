@@ -35,6 +35,8 @@ type Open = SpawnedEditor<<TheEditor as Editor>::Handle>;
 struct Host {
     gestures: Mutex<Vec<String>>,
     asked: Mutex<Vec<(u32, u32)>>,
+    /// The widest window it gives room to, if it has a limit.
+    widest: Mutex<Option<u32>>,
 }
 
 impl Host {
@@ -71,7 +73,10 @@ impl HostCallbacks for Callbacks {
     fn request_resize(&mut self, size: Size, scale: f64) -> Result<(), Box<dyn Error>> {
         let size = size.to_physical::<u32>(scale);
         self.0.asked.lock().unwrap().push((size.width, size.height));
-        Ok(())
+        match *self.0.widest.lock().unwrap() {
+            Some(widest) if size.width > widest => Err("no room".into()),
+            _ => Ok(()),
+        }
     }
     fn destroyed(&mut self) {}
 }
@@ -205,6 +210,46 @@ fn nothing_outlives_the_window() {
     }
 }
 
+/// A CLAP host may hide the window and show it again instead of destroying
+/// it: hidden is as good as closed, and shown is as good as opened.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hidden_window_is_as_good_as_closed() {
+    let Some(_display) = display() else { return };
+    let dir = std::env::temp_dir().join(format!("boreal-hidden-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let rig = Rig::on(Some(path.clone()));
+    let shared = &rig.shared;
+    let open = rig.open();
+    open.handle.show(&open.window).unwrap();
+    for cal_dbfs in [-20.0, -21.0, -22.0] {
+        rig.wait_for_a_frame(&open);
+        // The TN-1 open, a knob held, a measure running.
+        rig.mute();
+        rig.ui(|ui| ui.bridge().begin("ember_drive"));
+        shared.request_measure();
+        rig.host.gestures.lock().unwrap().clear();
+        open.handle.hide(&open.window).unwrap();
+        assert!(!rig.muted(), "still muted");
+        let ended = || *rig.host.gestures.lock().unwrap() == ["end EMBER Drive"];
+        rig.wait(&open, "the gesture goes on", ended);
+        assert!(!shared.cal_request.load(Ordering::Relaxed));
+        assert_eq!(shared.cal_state.load(Ordering::Relaxed), CAL_IDLE);
+
+        // Shown again: it draws, and has read the settings.
+        let settings = UserSettings {
+            cal_dbfs,
+            ..UserSettings::default()
+        };
+        settings.save_to(&path).unwrap();
+        open.handle.show(&open.window).unwrap();
+        rig.wait(&open, "the settings", || shared.cal_dbfs.load() == cal_dbfs);
+    }
+    drop(open);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Two instances on one settings file: the window that opens takes in what
 /// was saved since the plugin was created, the calibration above all.
 #[cfg(target_os = "linux")]
@@ -275,6 +320,41 @@ fn the_open_window_follows_the_scale() {
     rig.wait_for_a_frame(&open);
     open.handle.host_main_thread_callback(&open.window);
     assert_eq!(*rig.host.asked.lock().unwrap(), []);
+}
+
+/// A host that refuses a larger window: 100 % after it is 1200 × 870 again,
+/// and stays that.
+#[cfg(target_os = "linux")]
+#[test]
+fn back_to_100_after_a_refused_size() {
+    let Some(_display) = display() else { return };
+    let rig = Rig::new();
+    *rig.host.widest.lock().unwrap() = Some(1300);
+    let open = rig.open();
+    open.handle.show(&open.window).unwrap();
+    rig.wait_for_a_frame(&open);
+    let size = || {
+        let size = open.window.size();
+        (size.width, size.height)
+    };
+    let frames = |n: usize| (0..n).for_each(|_| rig.wait_for_a_frame(&open));
+    for scale in [UiScale::P150, UiScale::P125] {
+        rig.host.asked.lock().unwrap().clear();
+        rig.ui(|ui| ui.request_scale(scale));
+        let refused = || !rig.host.asked.lock().unwrap().is_empty() && size() == (1200, 870);
+        rig.wait(&open, "refused", refused);
+        frames(3);
+        assert_eq!(size(), (1200, 870));
+        rig.ui(|ui| ui.request_scale(UiScale::P100));
+        frames(10);
+        assert_eq!(size(), (1200, 870), "after {scale:?}");
+        assert_eq!(rig.editor.size(), NativeSize::new(1200, 870));
+    }
+    // A size it has room for still works.
+    rig.ui(|ui| ui.request_scale(UiScale::P75));
+    rig.wait(&open, "75 %", || size() == (900, 653));
+    rig.ui(|ui| ui.request_scale(UiScale::P100));
+    rig.wait(&open, "100 %", || size() == (1200, 870));
 }
 
 #[cfg(not(target_os = "linux"))]

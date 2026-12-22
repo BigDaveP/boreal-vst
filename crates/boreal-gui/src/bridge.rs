@@ -67,10 +67,12 @@ impl Bridge for Tracked {
         self.inner.set_normalized(id, v);
     }
     fn end(&self, id: &str) {
+        // A gesture that `end_open` ended does not end twice.
         let mut open = self.open();
-        if let Some(i) = open.iter().position(|o| o == id) {
-            open.remove(i);
-        }
+        let Some(i) = open.iter().position(|o| o == id) else {
+            return;
+        };
+        open.remove(i);
         drop(open);
         self.inner.end(id);
     }

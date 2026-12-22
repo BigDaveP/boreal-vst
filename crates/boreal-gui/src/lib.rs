@@ -73,7 +73,18 @@ pub struct BorealWindow {
 }
 
 /// nice-plug-egui's handle, on a [`BorealWindow`].
-pub struct BorealEditorHandle(EguiEditorHandle);
+pub struct BorealEditorHandle {
+    inner: EguiEditorHandle,
+    interface: Interface,
+}
+
+impl BorealWindow {
+    /// The window's size now, in native pixels.
+    pub fn size(&self) -> NativeSize<u32> {
+        let size = self.window.size();
+        NativeSize::from_logical_or_physical(size.logical, size.physical)
+    }
+}
 
 impl EditorHandle for BorealEditorHandle {
     type Window = BorealWindow;
@@ -85,52 +96,58 @@ impl EditorHandle for BorealEditorHandle {
     }
 
     fn set_parent(&self, parent: ParentWindowHandle, w: &Self::Window) -> Result<(), Self::Error> {
-        self.0.set_parent(parent, &w.window)
+        self.inner.set_parent(parent, &w.window)
     }
 
     fn show(&self, w: &Self::Window) -> Result<(), Self::Error> {
-        self.0.show(&w.window)
+        // First: the frames it asks for are then drawn.
+        self.interface.show();
+        self.inner.show(&w.window)
     }
 
     fn hide(&self, w: &Self::Window) -> Result<(), Self::Error> {
-        self.0.hide(&w.window)
+        // Whatever comes of it, what was open in the window ends, the
+        // tuner above all, which mutes the output. If it stays on screen,
+        // it goes on.
+        let hidden = self.inner.hide(&w.window);
+        self.interface.hide();
+        if hidden.is_err() {
+            self.interface.show();
+        }
+        hidden
     }
 
     fn set_size(&self, size: NativeSize<u32>, w: &Self::Window) -> Result<(), Self::Error> {
-        self.0.set_size(size, &w.window)
+        self.inner.set_size(size, &w.window)
     }
 
     fn host_main_thread_callback(&self, w: &Self::Window) {
-        self.0.host_main_thread_callback(&w.window);
+        self.inner.host_main_thread_callback(&w.window);
     }
 
     /// The window's own size: only its settings change it.
     fn adjust_size(&self, _: NativeSize<u32>, w: &Self::Window) -> Option<NativeSize<u32>> {
-        let size = w.window.size();
-        Some(NativeSize::from_logical_or_physical(
-            size.logical,
-            size.physical,
-        ))
+        Some(w.size())
     }
 
     fn set_fallback_scale_factor(&self, scale: f64, w: &Self::Window) -> Result<(), Self::Error> {
-        self.0.set_fallback_scale_factor(scale, &w.window)
+        self.inner.set_fallback_scale_factor(scale, &w.window)
     }
 
     fn on_virtual_key_from_host(&self, key: VirtualKeyCode, down: bool, with: Modifiers) -> bool {
-        self.0.on_virtual_key_from_host(key, down, with)
+        self.inner.on_virtual_key_from_host(key, down, with)
     }
 
     fn state_changed(&self) {
-        self.0.state_changed();
+        self.inner.state_changed();
     }
 
     fn param_value_changed(&self, id: &str, normalized_value: f32) {
-        self.0.param_value_changed(id, normalized_value);
+        self.inner.param_value_changed(id, normalized_value);
     }
 
     fn param_modulation_changed(&self, id: &str, modulation_offset: f32) {
-        self.0.param_modulation_changed(id, modulation_offset);
+        self.inner.param_modulation_changed(id, modulation_offset);
     }
 }
 
@@ -157,7 +174,10 @@ impl Editor for BorealEditor {
         )?;
         wait_until_running(&window);
         Ok(SpawnedEditor {
-            handle: BorealEditorHandle(handle),
+            handle: BorealEditorHandle {
+                inner: handle,
+                interface: self.interface.clone(),
+            },
             window: BorealWindow {
                 window,
                 _closing: closing,
