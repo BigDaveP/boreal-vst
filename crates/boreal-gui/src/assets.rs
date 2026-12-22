@@ -197,6 +197,8 @@ pub struct Strip {
     pub w: f32,
     pub h: f32,
     pub step: f32,
+    /// How many the image has room for. The view draws a fixed 15, centred
+    /// on the note; its test `strip_fits_the_display` checks they agree.
     pub count: usize,
 }
 

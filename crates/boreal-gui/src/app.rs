@@ -173,6 +173,7 @@ impl BorealUi {
     /// Saves its settings to [`UserSettings::default_path`]. Tells the
     /// audio thread what the settings say.
     pub fn new(bridge: Box<dyn Bridge>, shared: Arc<Shared>, settings: UserSettings) -> Self {
+        let live = Live::new(&shared);
         let boreal = Self {
             bridge: Tracked::new(bridge),
             shared,
@@ -183,7 +184,7 @@ impl BorealUi {
             assets: None,
             vu_in: resting_vu(),
             vu_out: resting_vu(),
-            live: Live::default(),
+            live,
             levels: Levels::default(),
             reduce_motion: (false, None),
             tuner: TunerPanel::default(),
@@ -255,7 +256,8 @@ impl BorealUi {
 
     /// The TN-1's lights in the last frame, open or not.
     pub fn tuner_lights(&self) -> &Lights {
-        self.tuner.lights()
+        self.tuner
+            .lights(self.shared.tuner_open.load(Ordering::Relaxed))
     }
 
     /// The TN-1 is at high brightness (rule R42; never saved).
@@ -573,7 +575,14 @@ impl BorealUi {
         self.shared.cancel_measure();
         self.end_gestures();
         self.release_textures();
+        self.forget_the_note();
+    }
+
+    /// The tuner forgets its note and its timers, and what is published is
+    /// old until the host plays another block.
+    fn forget_the_note(&mut self) {
         self.tuner.reset();
+        self.live = Live::new(&self.shared);
     }
 
     /// A window opens: nothing of the last one comes back, whatever
@@ -632,7 +641,7 @@ impl BorealUi {
         let (now, dt) = ctx.input(|i| (i.time, i.unstable_dt.min(0.1)));
         // A new window's clock starts again at 0.
         if now < self.last_time {
-            self.tuner.reset();
+            self.forget_the_note();
         }
         self.last_time = now;
         self.check_size(&ctx);
@@ -661,7 +670,7 @@ impl BorealUi {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            painted = views::paint(&scene, meters, &self.vfd, self.tuner.lights());
+            painted = views::paint(&scene, meters, &self.vfd, self.tuner_lights());
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.
@@ -677,7 +686,7 @@ impl BorealUi {
         let open = self.shared.tuner_open.load(Ordering::Relaxed);
         if open {
             let look = Look {
-                lights: self.tuner.lights(),
+                lights: self.tuner.lights(true),
                 output: self.settings.tuner_output,
                 bright: self.tuner.bright(),
             };
@@ -690,8 +699,6 @@ impl BorealUi {
             if let Some(click) = shown.click {
                 self.tuner_click(click, now);
             }
-        } else {
-            self.tuner.drop_press();
         }
         // Opening the panel closes the tuner: a tuner open with the panel
         // was opened after it, and closes it.
@@ -1382,5 +1389,42 @@ mod tests {
             boreal.reduce_motion(t0 + Duration::from_millis(1100)),
             system
         );
+    }
+
+    /// Hidden by the host and shown again within the second, on the same
+    /// clock: the note of before does not come back.
+    #[test]
+    fn hidden_then_shown_the_tuner_has_forgotten() {
+        let shared = Arc::new(Shared::default());
+        let interface = Interface::new(shared.clone());
+        let boreal = BorealUi::new(
+            Box::new(FakeBridge::default()),
+            shared.clone(),
+            UserSettings::default(),
+        )
+        .with_settings_path(PathBuf::from("unused.toml"));
+        *interface.lock() = Some(boreal);
+        let ctx = egui::Context::default();
+        let time = std::cell::Cell::new(0.0);
+        let glyph = |hz: f32| {
+            shared.tuner_hz.store(hz);
+            time.set(time.get() + 1.0 / 60.0);
+            let input = egui::RawInput {
+                time: Some(time.get()),
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| interface.frame(ui))
+                .drop_without_applying_deltas();
+            let ui = interface.lock();
+            ui.as_ref().unwrap().tuner_lights().glyph
+        };
+        let seen: Vec<_> = (0..30).map(|_| glyph(73.416)).collect();
+        assert_eq!(seen.last(), Some(&Some('D')));
+        assert_eq!(glyph(0.0), Some('D'), "held");
+        interface.hide();
+        interface.show();
+        for frame in 0..60 {
+            assert_eq!(glyph(0.0), None, "frame {frame}");
+        }
     }
 }

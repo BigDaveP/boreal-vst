@@ -163,6 +163,13 @@ pub struct TunerReading {
     pub in_tune: bool,
 }
 
+impl TunerReading {
+    /// The note it names: its letter, sharp dot and octave.
+    fn note(&self) -> (char, bool, i32) {
+        (self.glyph, self.sharp, self.octave)
+    }
+}
+
 /// A deviation this small, either way, is in tune.
 pub const IN_TUNE_CENTS: f32 = 2.0;
 
@@ -230,16 +237,41 @@ fn nearest_string(hz: f32, a4: f32, strings: &[i32], flats: u8) -> Option<NoteRe
 /// How long the last reading stays on after the pitch is lost, seconds.
 pub const HOLD_S: f64 = 1.0;
 
-/// Keeps the last pitch shown for [`HOLD_S`] after the signal goes.
+/// A new note shows once it has been read this long without a break,
+/// seconds: at an attack, or in a chord, the detector reads octaves and
+/// letters that are not there, for a few hundredths of a second each.
+pub const CONFIRM_S: f64 = 0.07;
+/// One an octave from the note shown, its commonest mistake, takes longer.
+pub const CONFIRM_OCTAVE_S: f64 = 0.12;
+/// Between two frames that read the same note, no more than this counts as
+/// time it was read: a late frame alone never confirms a note, it takes
+/// three that agree.
+const CONFIRM_STEP_S: f64 = CONFIRM_S / 2.0;
+
+/// The pitch to show: the last note confirmed ([`CONFIRM_S`]), kept
+/// [`HOLD_S`] after it is last heard. Its deviation follows each reading at
+/// once.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TunerHold {
-    /// The last valid pitch and when it was heard.
-    last: Option<(f32, f64)>,
+    /// The last pitch of the note shown and when it was heard.
+    shown: Option<(f32, f64)>,
+    /// A pitch of another note, not confirmed yet.
+    next: Option<Unconfirmed>,
+}
+
+/// A note read, but not for long enough to show.
+#[derive(Clone, Copy, Debug)]
+struct Unconfirmed {
+    hz: f32,
+    /// How long it has been read without a break, seconds…
+    read_s: f64,
+    /// …up to this time.
+    at: f64,
 }
 
 impl TunerHold {
-    /// The reading at `now_s` (seconds): `hz` read in `mode`, or the last
-    /// pitch heard within [`HOLD_S`], read with today's `a4` and `mode`.
+    /// The reading to show at `now_s` (seconds), `hz` being the pitch
+    /// heard: read in `mode` with A4 at `a4`, as is the pitch held.
     pub fn update(
         &mut self,
         hz: f32,
@@ -247,17 +279,35 @@ impl TunerHold {
         mode: TunerMode,
         now_s: f64,
     ) -> Option<TunerReading> {
-        if let Some(r) = read(hz, a4, mode) {
-            self.last = Some((hz, now_s));
-            return Some(r);
-        }
-        match self.last {
-            Some((held, at)) if now_s - at <= HOLD_S => read(held, a4, mode),
-            _ => {
-                self.last = None;
-                None
+        self.shown = self.shown.filter(|&(_, at)| now_s - at <= HOLD_S);
+        let shown = self.shown.and_then(|(hz, _)| read(hz, a4, mode));
+        let Some(heard) = read(hz, a4, mode) else {
+            self.next = None;
+            return shown;
+        };
+        if shown.is_none_or(|s| s.note() != heard.note()) {
+            let read_s = match self.next {
+                Some(n) if read(n.hz, a4, mode).map(|r| r.note()) == Some(heard.note()) => {
+                    n.read_s + (now_s - n.at).clamp(0.0, CONFIRM_STEP_S)
+                }
+                _ => 0.0,
+            };
+            let octave = shown.is_some_and(|s| {
+                (s.glyph, s.sharp) == (heard.glyph, heard.sharp)
+                    && s.octave.abs_diff(heard.octave) == 1
+            });
+            if read_s < if octave { CONFIRM_OCTAVE_S } else { CONFIRM_S } {
+                self.next = Some(Unconfirmed {
+                    hz,
+                    read_s,
+                    at: now_s,
+                });
+                return shown;
             }
         }
+        self.shown = Some((hz, now_s));
+        self.next = None;
+        Some(heard)
     }
 }
 
@@ -390,10 +440,14 @@ impl MeterState {
             self.arrows = (false, false);
             return;
         };
-        let note = Some((r.glyph, r.sharp, r.octave));
+        let note = Some(r.note());
         if self.note != note {
-            self.note = note;
+            // From the centre, as after silence: not from where the note
+            // before was, which may be the wrong side.
+            self.needle.jump(0.0);
+            self.stream = 0.0;
             self.sweep = InTune::Waiting;
+            self.note = note;
         }
         let cents = r.cents.clamp(-SCALE_CENTS, SCALE_CENTS);
         if jump {
@@ -490,15 +544,14 @@ pub struct TunerPanel {
     meter_press: Option<(f64, bool)>,
     /// High brightness (rule R42). Not saved.
     bright: bool,
+    /// The reading's own lights: the small pedal's while the TN-1 is closed.
+    live: Lights,
+    /// The same, or for a moment what a button click shows: the lights of
+    /// both pedals while it is open.
     lights: Lights,
 }
 
 impl TunerPanel {
-    /// Forgets a STREAM / CENT press: the tuner closed on it.
-    pub fn drop_press(&mut self) {
-        self.meter_press = None;
-    }
-
     /// Forgets everything but the brightness, the button timers included:
     /// they count on the window's clock, which starts again at 0 in each
     /// new window. The brightness lasts as long as the plugin, like the
@@ -562,9 +615,10 @@ impl TunerPanel {
         self.mode_until.is_some_and(|t| now < t)
     }
 
-    /// The lights of the last [`frame`](Self::frame).
-    pub fn lights(&self) -> &Lights {
-        &self.lights
+    /// The lights of the last [`frame`](Self::frame), the TN-1 `open` or
+    /// not: what a click on it was showing goes when it closes.
+    pub fn lights(&self, open: bool) -> &Lights {
+        if open { &self.lights } else { &self.live }
     }
 
     /// One frame at `now` (seconds), `dt` after the last: the pitch `hz`
@@ -590,26 +644,26 @@ impl TunerPanel {
             self.meter
                 .update(reading.as_ref(), settings.tuner_meter, dt);
         }
-        let (mode_shown, pitch_shown) = (self.mode_shown(now), self.pitch_shown(now));
-        let digit_on = self.pitch_digit_on(now);
-        let lights = &mut self.lights;
-        lights.leds.clear();
-        if mode_shown {
-            lights.leds.push(mode_led);
-            (lights.flat_arrow, lights.sharp_arrow) = (false, false);
-        } else {
-            lights.leds.extend_from_slice(self.meter.lit());
-            (lights.flat_arrow, lights.sharp_arrow) = self.meter.arrows();
+        let live = &mut self.live;
+        live.leds.clear();
+        live.leds.extend_from_slice(self.meter.lit());
+        (live.flat_arrow, live.sharp_arrow) = self.meter.arrows();
+        live.glyph = reading.map(|r| r.glyph);
+        live.sharp = reading.is_some_and(|r| r.sharp);
+        live.reading = reading;
+
+        self.lights.clone_from(&self.live);
+        if self.mode_shown(now) {
+            self.lights.leds.clear();
+            self.lights.leds.push(mode_led);
+            (self.lights.flat_arrow, self.lights.sharp_arrow) = (false, false);
         }
-        if pitch_shown {
+        if self.pitch_shown(now) {
             // The digit blinks while it shows (rule R42).
-            lights.glyph = last_digit(settings.a4_hz).filter(|_| digit_on);
-            lights.sharp = false;
-        } else {
-            lights.glyph = reading.map(|r| r.glyph);
-            lights.sharp = reading.is_some_and(|r| r.sharp);
+            let digit_on = self.pitch_digit_on(now);
+            self.lights.glyph = last_digit(settings.a4_hz).filter(|_| digit_on);
+            self.lights.sharp = false;
         }
-        lights.reading = reading;
         &self.lights
     }
 }

@@ -222,10 +222,12 @@ const SNAPPED_DOT_PX: f32 = 2.0;
 
 /// `dot` on whole pixels, the same size wherever it is. egui rounds each
 /// edge on its own, which makes some dots a pixel larger: they touch the
-/// next ones, and a `#` is a blot at 100 %.
+/// next ones, and a `#` is a blot at 100 %. The size is rounded down: up, a
+/// dot of 2.75 px every 3.5 px (125 %) would touch every other neighbour.
 fn snap(dot: Rect, ppp: f32) -> Rect {
     let min = (dot.min.to_vec2() * ppp).round() / ppp;
-    let size = (dot.size() * ppp).round() / ppp;
+    // The margin is for a whole size just short of it (2.2 × 2.5 px).
+    let size = (dot.size() * ppp + Vec2::splat(1e-3)).floor() / ppp;
     Rect::from_min_size(min.to_pos2(), size)
 }
 

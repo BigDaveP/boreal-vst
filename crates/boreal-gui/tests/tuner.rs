@@ -28,6 +28,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 const DT: f32 = 1.0 / 60.0;
+/// Frames of `DT` a new note is read before it shows: 70 ms after the first.
+const CONFIRM_FRAMES: usize = 6;
 const A4: f32 = 440.0;
 
 fn mode(kind: ModeKind, flats: u8) -> TunerMode {
@@ -123,6 +125,11 @@ fn midi_hz(midi: i32) -> f32 {
 /// What a reading names: letter, sharp dot and octave.
 fn name(r: TunerReading) -> (char, bool, i32) {
     (r.glyph, r.sharp, r.octave)
+}
+
+/// `hz` moved by `cents`.
+fn detuned(hz: f32, cents: f32) -> f32 {
+    hz * 2f32.powf(cents / 1200.0)
 }
 
 fn mode_at(index: u8) -> TunerMode {
@@ -358,11 +365,13 @@ fn meter_stream_moves() {
 fn tuner_holds_one_second() {
     let m = chromatic(0);
     let mut hold = TunerHold::default();
-    let first = hold.update(82.41, A4, m, 0.0).unwrap();
-    assert_eq!(first.glyph, 'E');
-    let held = hold.update(0.0, A4, m, 0.9);
+    for i in 0..60 {
+        hold.update(82.41, A4, m, f64::from(i) / 60.0 - 59.0 / 60.0);
+    }
+    // Last heard at 0. Not a frame less than the second, nor more.
+    let held = hold.update(0.0, A4, m, 0.99);
     assert_eq!(held.map(|r| r.glyph), Some('E'));
-    assert!(hold.update(0.0, A4, m, 1.1).is_none());
+    assert!(hold.update(0.0, A4, m, 1.01).is_none());
     assert!(hold.update(f32::NAN, A4, m, 1.2).is_none());
 
     // Then every LED goes out.
@@ -375,6 +384,187 @@ fn tuner_holds_one_second() {
     s.update(None, Meter::Stream, DT);
     assert!(s.lit().is_empty());
     assert_eq!(s.arrows(), (false, false));
+}
+
+/// What a [`TunerHold`] shows, frame by frame at `fps`, for a pitch in Hz
+/// held so many seconds, then the next: the note and its cents.
+fn shown(fps: f64, pitches: &[(f32, f64)]) -> Vec<Option<TunerReading>> {
+    let mut hold = TunerHold::default();
+    let mut out = Vec::new();
+    let mut end = 0.0;
+    for &(hz, seconds) in pitches {
+        end += seconds;
+        while (out.len() as f64) < end * fps - 1e-6 {
+            let now = out.len() as f64 / fps;
+            out.push(hold.update(hz, A4, chromatic(0), now));
+        }
+    }
+    out
+}
+
+/// The notes of `seen`, without repeats.
+fn notes(seen: &[Option<TunerReading>]) -> Vec<Option<(char, bool, i32)>> {
+    let mut notes: Vec<_> = seen.iter().map(|r| r.map(name)).collect();
+    notes.dedup();
+    notes
+}
+
+const D3_HZ: f32 = 146.832;
+const D3: Option<(char, bool, i32)> = Some(('D', false, 3));
+
+/// While a note is played, the detector now and then reads an octave or a
+/// letter that is not there, for a frame or a few: the note shown stays,
+/// with its own cents.
+#[test]
+fn a_stray_reading_never_replaces_the_note() {
+    let d3 = detuned(D3_HZ, 7.0);
+    for fps in [30.0, 57.0, 60.0, 144.0] {
+        let seen = shown(
+            fps,
+            &[
+                (d3, 0.5),
+                (73.416, 0.05), // D2
+                (d3, 0.05),
+                (77.782, 1.0 / fps), // D#2
+                (d3, 0.02),
+                (73.416, 0.1), // an octave takes longer
+                (d3, 0.02),
+                (155.563, 0.035), // D#3, then A2, then D#3 again
+                (110.0, 0.035),
+                (155.563, 0.035),
+                (d3, 0.5),
+            ],
+        );
+        assert_eq!(notes(&seen), [None, D3], "{fps} images a second");
+        for r in seen.iter().flatten() {
+            assert!(near(r.cents, 7.0, 0.1), "{fps}: {}", r.cents);
+        }
+    }
+}
+
+/// A stray reading, then silence: it never shows, and it does not make a
+/// held note stay longer.
+#[test]
+fn a_stray_reading_is_never_held() {
+    for fps in [30.0, 57.0, 60.0, 144.0] {
+        let seen = shown(fps, &[(0.0, 0.2), (77.782, 0.05), (0.0, 1.5)]);
+        assert_eq!(notes(&seen), [None], "{fps} images a second");
+        // Nor do strays of the same note add up over the silences between.
+        let strays = [(77.782, 0.04), (0.0, 0.04)].repeat(5);
+        assert_eq!(notes(&shown(fps, &strays)), [None], "{fps} images a second");
+
+        // Heard until 0.5 s; strays at 0.9 s, and just before the end.
+        let seen = shown(
+            fps,
+            &[
+                (D3_HZ, 0.5),
+                (0.0, 0.4),
+                (77.782, 0.05),
+                (0.0, 0.5),
+                (103.83, 0.05),
+                (0.0, 0.5),
+            ],
+        );
+        assert_eq!(notes(&seen), [None, D3, None], "{fps} images a second");
+        let last = seen.iter().rposition(Option::is_some).unwrap() as f64 / fps;
+        assert!((1.4..1.51).contains(&last), "{fps}: until {last} s");
+    }
+}
+
+/// A new note shows once it has been read for about 70 ms without a break,
+/// one an octave away for 120 ms: always under 150 ms, whatever the frame
+/// rate.
+#[test]
+fn a_new_note_shows_within_150_ms() {
+    for fps in [30.0, 50.0, 57.0, 60.0, 75.0, 144.0] {
+        for (from, to, least) in [
+            (0.0, D3_HZ, 0.07),
+            (110.0, D3_HZ, 0.07),
+            (73.416, D3_HZ, 0.12),
+            (293.665, D3_HZ, 0.12),
+            // Another letter, two octaves: as any note.
+            (587.33, D3_HZ, 0.07),
+        ] {
+            let seen = shown(fps, &[(from, 0.5), (to, 0.5)]);
+            let first = seen.iter().position(|r| r.map(name) == D3).unwrap();
+            let took = first as f64 / fps - 0.5;
+            assert!(
+                (least - 1.0 / fps..0.15).contains(&took),
+                "{from} Hz to {to} Hz at {fps}: {took} s"
+            );
+        }
+    }
+}
+
+/// The time between two frames is not all time the note was read: a late
+/// frame confirms nothing on its own.
+#[test]
+fn a_late_frame_confirms_nothing() {
+    let m = chromatic(0);
+    let show = |hold: &mut TunerHold, hz, now| hold.update(hz, A4, m, now).map(name);
+    let mut hold = TunerHold::default();
+    assert_eq!(show(&mut hold, D3_HZ, 0.0), None);
+    assert_eq!(show(&mut hold, D3_HZ, 0.5), None);
+    // Three frames agree: slow as the window is, the note shows.
+    assert_eq!(show(&mut hold, D3_HZ, 1.0), D3);
+    // The same from one note to another.
+    assert_eq!(show(&mut hold, 110.0, 1.1), D3);
+    assert_eq!(show(&mut hold, 110.0, 1.6), D3);
+    assert_eq!(show(&mut hold, D3_HZ, 1.7), D3);
+    // Late frames do not make a held note stay past its second either.
+    assert_eq!(show(&mut hold, 110.0, 1.8), D3);
+    assert_eq!(show(&mut hold, 110.0, 2.8), None);
+}
+
+/// A peg turned slowly, D2 up to G2 and back: the cents follow at once,
+/// and the letter is never more than a moment behind.
+#[test]
+fn a_gliding_pitch_is_followed() {
+    for rate in [10.0, 50.0, 200.0, 400.0] {
+        let mut hold = TunerHold::default();
+        let half = (500.0 / rate * 60.0) as i32;
+        let mut behind = 0;
+        for i in 0..2 * half {
+            let cents = f64::from(half - (i - half).abs()) / 60.0 * rate;
+            // The detector's own wobble, a cent and a half either way.
+            let wobble = f64::from(i * 7919 % 13) / 4.0 - 1.5;
+            let hz = detuned(73.416, (cents + wobble) as f32);
+            let got = hold.update(hz, A4, chromatic(0), f64::from(i) / 60.0);
+            let true_one = reading(hz, chromatic(0));
+            if got.map(name) == Some(name(true_one)) {
+                assert_eq!(got.unwrap().cents, true_one.cents);
+                behind = 0;
+            } else {
+                behind += 1;
+            }
+            assert!(behind <= 8, "{rate} cents a second, {i}: {behind}");
+        }
+    }
+}
+
+/// MODE and PITCH change how a pitch is read, not the pitch: the note shown
+/// follows at once, held or not.
+#[test]
+fn the_settings_act_at_once() {
+    for heard in [85.0, 0.0] {
+        let mut hold = TunerHold::default();
+        for i in 0..30 {
+            hold.update(85.0, A4, chromatic(0), f64::from(i) / 60.0);
+        }
+        let show = |hold: &mut TunerHold, a4, m| hold.update(heard, a4, m, 0.6).unwrap();
+        assert_eq!(
+            name(show(&mut hold, A4, chromatic(0))),
+            ('F', false, 2),
+            "{heard}"
+        );
+        assert_eq!(name(show(&mut hold, A4, guitar(0))), ('E', false, 2));
+        let sharp = show(&mut hold, 432.0, chromatic(0)).cents;
+        assert!(near(
+            sharp,
+            read(85.0, 432.0, chromatic(0)).unwrap().cents,
+            1e-3
+        ));
+    }
 }
 
 /// A frame of the in-tune sweep: the two LEDs `-k` and `k` (one LED at the
@@ -537,6 +727,33 @@ fn in_tune_sweeps_for_each_note() {
     assert_eq!(sweeps(&seen).len(), 2);
 }
 
+/// A new note, straight after another: its LED starts from the centre, as
+/// after a silence, and never passes by the other side, where the note
+/// before was.
+#[test]
+fn a_new_note_starts_from_the_centre() {
+    for (from, to) in [(-14.0, 20.0), (-40.0, 20.0), (30.0, -5.0)] {
+        for meter in [Meter::Cent, Meter::Stream] {
+            let mut s = MeterState::default();
+            run(&mut s, from, meter, 1.0);
+            let next = TunerReading {
+                glyph: 'G',
+                ..off_by(to)
+            };
+            let mut alone = MeterState::default();
+            for frame in 0..60 {
+                s.update(Some(&next), meter, DT);
+                alone.update(Some(&next), meter, DT);
+                assert_eq!(s.lit(), alone.lit(), "{from} to {to}, frame {frame}");
+                if meter == Meter::Cent {
+                    let led = f32::from(one_led(&s));
+                    assert!(led * to >= 0.0, "{from} to {to}, frame {frame}: {led}");
+                }
+            }
+        }
+    }
+}
+
 /// Reduced motion: no sweep, on the meter or the pedal.
 #[test]
 fn in_tune_sweep_skipped_when_reduced() {
@@ -549,7 +766,12 @@ fn in_tune_sweep_skipped_when_reduced() {
     let mut panel = TunerPanel::default();
     for i in 0..120 {
         let lights = panel.frame(82.41, &settings, 0, f64::from(i) / 60.0, DT, true);
-        assert_eq!(lights.leds, [-1, 0, 1], "frame {i}");
+        let want: &[i8] = if i < CONFIRM_FRAMES as u32 - 1 {
+            &[]
+        } else {
+            &[-1, 0, 1]
+        };
+        assert_eq!(lights.leds, want, "frame {i}");
     }
     // Without it, the pedal sweeps.
     let mut panel = TunerPanel::default();
@@ -565,8 +787,10 @@ fn in_tune_sweep_skipped_when_reduced() {
 fn mode_led_two_seconds() {
     let settings = UserSettings::default();
     let mut panel = TunerPanel::default();
-    panel.frame(81.5, &settings, 4, 10.0, DT, true);
-    let meter = panel.lights().leds.clone();
+    for i in 0..CONFIRM_FRAMES {
+        panel.frame(81.5, &settings, 4, 9.0 + i as f64 / 60.0, DT, true);
+    }
+    let meter = panel.lights(true).leds.clone();
     assert_eq!(meter, [-4]);
     panel.show_mode(10.0);
     for now in [10.0, 11.0, 11.9, 11.99] {
@@ -1047,7 +1271,7 @@ fn pitch_buttons() {
     let mut r = rig("pitch");
     r.shared.tuner_open.store(true, Ordering::Relaxed);
     r.shared.tuner_hz.store(82.41);
-    r.frames(2);
+    r.frames(CONFIRM_FRAMES);
     assert_eq!(r.h.state().vfd_text(), "INIT");
     assert_eq!(r.h.state().tuner_lights().glyph, Some('E'));
 
@@ -1379,7 +1603,7 @@ fn tuner_forgets_its_timers_when_the_window_closes() {
         r.frames(300);
         r.shared.tuner_open.store(true, Ordering::Relaxed);
         r.shared.tuner_hz.store(82.41);
-        r.frames(2);
+        r.frames(CONFIRM_FRAMES);
         r.click(hit_at("tn1_big", "mode"));
         r.click(hit_at("tn1_big", "pitch_down"));
         assert_eq!(r.h.state().vfd_text(), "A4 439HZ");
@@ -1391,7 +1615,7 @@ fn tuner_forgets_its_timers_when_the_window_closes() {
         assert_eq!(r.h.state().vfd_text(), "INIT", "notify: {notify}");
         assert_eq!(r.open(), !notify, "editor_closed closes the tuner");
         r.shared.tuner_open.store(true, Ordering::Relaxed);
-        r.frames(2);
+        r.frames(CONFIRM_FRAMES);
         // The note in the new mode (bass ♭3), not the A4 digit, and the
         // meter, not the mode's LED.
         let want = read(82.41, 439.0, TunerMode::ALL[0]).unwrap();
@@ -1485,11 +1709,6 @@ fn reduced_motion_shows_cents_at_once() {
 const D2: f32 = 73.416;
 const D_SEGS: [&str; 5] = ["seg_b", "seg_c", "seg_d", "seg_e", "seg_g"];
 
-/// `hz` moved by `cents`.
-fn detuned(hz: f32, cents: f32) -> f32 {
-    hz * 2f32.powf(cents / 1200.0)
-}
-
 /// The TN-1 closed: the note is on the top bar's display and on the small
 /// pedal all the same, and the sound is not muted.
 #[test]
@@ -1500,7 +1719,10 @@ fn live_tuner_reads_while_closed() {
     assert!(r.lit_lamps("tn1").is_empty());
 
     r.shared.tuner_hz.store(D2);
-    r.frames(2);
+    r.frames(CONFIRM_FRAMES - 1);
+    assert_eq!(r.live_text(), "--", "not confirmed yet");
+    assert!(r.lit_lamps("tn1").is_empty());
+    r.frames(1);
     assert_eq!(r.live_text(), "D2");
     assert_eq!(r.live_segments(), [0]);
     let mut want = vec!["check", "flat_arrow", "sharp_arrow"];
@@ -1537,6 +1759,32 @@ fn live_tuner_reads_while_closed() {
     assert_eq!(r.lit_lamps("tn1"), want);
 }
 
+/// The bar and the small pedal read the pitch with the user's A4 and mode.
+#[test]
+fn live_tuner_reads_with_the_settings() {
+    let settings = |a4_hz, tuner_mode| UserSettings {
+        a4_hz,
+        tuner_mode,
+        ..UserSettings::default()
+    };
+    for (settings, hz, text, segments, arrows) in [
+        // 432 Hz: the A itself, or 32 cents flat of 440 Hz.
+        (settings(432.0, 13), 432.0, "A4", [0], (true, true)),
+        (settings(440.0, 13), 432.0, "A4", [-4], (true, false)),
+        // 85 Hz: a low F, or the guitar's string 6 half a semitone high.
+        (settings(440.0, 13), 85.0, "F2", [-6], (true, false)),
+        (settings(440.0, 10), 85.0, "E2", [7], (false, true)),
+    ] {
+        let mut r = rig_with("live-settings", settings);
+        r.shared.tuner_hz.store(hz);
+        r.frames(60);
+        assert_eq!(r.live_text(), text, "{hz} Hz");
+        assert_eq!(r.live_segments(), segments, "{hz} Hz");
+        let lit = |name| r.lamp_lit("tn1", name);
+        assert_eq!((lit("flat_arrow"), lit("sharp_arrow")), arrows, "{hz} Hz");
+    }
+}
+
 /// The strip as the approved mockup draws it: amber near, red far, green
 /// and 6 px taller in the centre; the 14 others at 16 %.
 #[test]
@@ -1545,6 +1793,8 @@ fn live_tuner_strip_colours() {
     let amber = Color32::from_rgb(0xff, 0xb5, 0x2e);
     let red = Color32::from_rgb(0xff, 0x4b, 0x3e);
     let mut r = rig("strip");
+    r.shared.tuner_hz.store(D2);
+    r.frames(CONFIRM_FRAMES);
     for (cents, lit) in [(0.0, 7), (-14.0, 5), (14.0, 9), (-22.0, 4), (49.0, 14)] {
         r.shared.tuner_hz.store(detuned(D2, cents));
         r.frames(1);
@@ -1571,21 +1821,62 @@ fn live_tuner_strip_colours() {
     }
 }
 
-/// At 100 %, where a dot is 2.2 px, the dots of a sharp are all as large:
-/// some rounded to 2 px and others to 3 px run together into a blot.
+/// On both displays, at each window size with snapped dots, the dots are all
+/// as large, with a pixel or more between neighbours: dots that touch make
+/// a bar of a stroke, and a blot of a `#`. At 100 % some have to touch: dots
+/// of 2 px every 2.8 px leave one pair of columns and one of rows without a
+/// pixel between them.
 #[test]
-fn live_tuner_dots_are_even() {
-    let mut r = rig("dots");
-    r.shared.tuner_hz.store(185.0);
-    r.frames(1);
-    assert_eq!(r.live_text(), "F#3");
-    let display = Rect::from_min_max(pos2(552.0, 11.0), pos2(622.0, 45.0));
-    let dots = r.rects_in(display);
-    assert_eq!(dots.len(), 3 * vfd::ROWS * vfd::COLS);
-    for (dot, _) in dots {
-        // As egui draws it.
-        let px = dot.round_to_pixels(1.0);
-        assert_eq!(px.size(), vec2(2.0, 2.0), "{dot:?}");
+fn dots_are_even_and_apart() {
+    let bar = &Manifest::embedded().objects["topbar"];
+    let [x, y, w, h] = bar.vfd.as_ref().unwrap().rect;
+    let displays = [
+        ("INIT", Rect::from_min_size(pos2(x, y), vec2(w, h))),
+        (
+            "F#3",
+            Rect::from_min_max(pos2(552.0, 11.0), pos2(622.0, 45.0)),
+        ),
+    ];
+    for ppp in [1.0, 1.25, 1.5, 2.0] {
+        let mut r = rig("dots");
+        r.h.set_pixels_per_point(ppp);
+        r.shared.tuner_hz.store(185.0);
+        r.frames(2 + CONFIRM_FRAMES);
+        assert_eq!(r.h.ctx.pixels_per_point(), ppp);
+        assert_eq!(r.h.state().vfd_text(), "INIT");
+        assert_eq!(r.live_text(), "F#3");
+        for (text, display) in displays {
+            // As egui draws them, in pixels.
+            let dots: Vec<Rect> = r
+                .rects_in(display)
+                .into_iter()
+                .map(|(dot, _)| dot.round_to_pixels(ppp) * ppp)
+                .filter(|dot| dot.width() < 10.0)
+                .collect();
+            let chars = text.chars().count();
+            assert_eq!(dots.len(), chars * vfd::ROWS * vfd::COLS, "{text} at {ppp}");
+            let side = (2.2 * ppp).floor();
+            for dot in &dots {
+                let even = (dot.size() - vec2(side, side)).length() < 0.01;
+                assert!(even, "{text} at {ppp}: {dot:?}");
+            }
+            // The space between neighbours, along one axis.
+            let gaps = |min: fn(&Rect) -> f32| {
+                let mut at: Vec<i32> = dots.iter().map(|d| min(d).round() as i32).collect();
+                at.sort_unstable();
+                at.dedup();
+                let gaps = at.windows(2).map(|p| p[1] - p[0] - side as i32);
+                gaps.collect::<Vec<_>>()
+            };
+            let (columns, rows) = (gaps(|d| d.min.x), gaps(|d| d.min.y));
+            assert_eq!(columns.len(), chars * vfd::COLS - 1);
+            assert_eq!(rows.len(), vfd::ROWS - 1);
+            let least = if ppp < 1.25 { 0 } else { 1 };
+            assert!(
+                columns.iter().chain(&rows).all(|&gap| gap >= least),
+                "{text} at {ppp}: columns {columns:?}, rows {rows:?}"
+            );
+        }
     }
 }
 
@@ -1659,13 +1950,68 @@ fn live_tuner_survives_reopen() {
 
         r.h.state_mut().open_settings();
         r.shared.tuner_hz.store(D2);
-        r.frames(2);
+        r.frames(CONFIRM_FRAMES);
         assert!(r.h.state().settings_open());
         assert_eq!(r.live_text(), "D2");
         r.shared.tuner_hz.store(110.0);
-        r.frames(2);
+        r.frames(CONFIRM_FRAMES);
         assert_eq!(r.live_text(), "A2");
         assert!(!r.open());
+    }
+}
+
+/// The host stopped on a note before the window opened, for the first time or
+/// again: its last pitch is still published, and is not shown. The host back,
+/// the note is.
+#[test]
+fn a_window_opened_after_the_host_stopped_is_dark() {
+    let play = |r: &Rig, blocks: usize| {
+        let note = Reading {
+            freq_hz: D2,
+            clarity: 1.0,
+        };
+        for _ in 0..blocks {
+            r.shared.publish(512, (0.1, 0.1), 0.1, Some(note));
+        }
+    };
+    let blank = |r: &mut Rig, when: &str| {
+        for frame in 0..90 {
+            r.frames(1);
+            assert_eq!(r.live_text(), "--", "{when}, frame {frame}");
+            assert!(r.lit_lamps("tn1").is_empty(), "{when}, frame {frame}");
+        }
+        for _ in 0..CONFIRM_FRAMES {
+            play(r, 1);
+            r.frames(1);
+        }
+        assert_eq!(r.live_text(), "D2", "{when}: the host plays again");
+    };
+    // The first window on this plugin.
+    let mut r = rig("stale");
+    play(&r, 100);
+    let boreal = BorealUi::new(
+        Box::new(r.bridge.clone()),
+        r.shared.clone(),
+        UserSettings::default(),
+    )
+    .with_settings_path(r.path.clone());
+    r.h = window(boreal);
+    blank(&mut r, "first window");
+    // Another one, told of or not; the host went on in between.
+    for notify in [true, false] {
+        if notify {
+            r.h.state_mut().editor_closed();
+        }
+        play(&r, 100);
+        r.reopen(notify);
+        blank(
+            &mut r,
+            if notify {
+                "reopened"
+            } else {
+                "reopened, unsaid"
+            },
+        );
     }
 }
 
@@ -1726,13 +2072,40 @@ fn small_pedal_follows_the_big_one() {
     r.key(Key::T);
     assert!(!r.open());
     assert!(r.lit_lamps("tn1").is_empty());
+    r.shared.tuner_hz.store(81.5);
+    r.frames(180);
+    let note = r.lit_lamps("tn1");
+    assert!(note.contains(&"flat_arrow"), "{note:?}");
+
+    // Closed again, it is back on the note from the first frame, like the
+    // bar, however long the button's own display had left.
+    r.key(Key::T);
+    r.click(hit_at("tn1_big", "mode"));
+    // The needle settles on the new note under the mode's LED.
+    r.frames(60);
+    r.click(hit_at("tn1_big", "pitch_up"));
+    r.click(hit_at("tn1_big", "pitch_down"));
+    assert!(r.lamp_lit("tn1", &format!("led_{}", mode_led(1))));
+    assert_ne!(r.lit_lamps("tn1"), note);
+    assert_eq!(r.h.state().tuner_lights().glyph, Some('1'));
+    r.h.key_press(Key::T);
+    r.h.step();
+    assert!(!r.open());
+    // In that mode, bass ♭2, 81.5 Hz is an F over a semitone flat.
+    let mut want = vec!["check", "flat_arrow", "led_-10"];
+    want.extend(["seg_a", "seg_e", "seg_f", "seg_g"]);
+    for frame in 0..120 {
+        assert_eq!(r.live_text(), "F2", "frame {frame}");
+        assert_eq!(r.lit_lamps("tn1"), want, "frame {frame}");
+        r.frames(1);
+    }
 
     // While A4 shows on the big pedal, the live tuner still names the note.
-    r.shared.tuner_hz.store(82.41);
+    r.shared.tuner_hz.store(87.31);
     r.key(Key::T);
     r.click(hit_at("tn1_big", "pitch_down"));
     assert_eq!(r.h.state().tuner_lights().glyph, Some('0'));
-    assert_eq!(r.live_text(), "E2");
+    assert_eq!(r.live_text(), "F2");
 
     // High brightness is the big pedal's alone.
     r.frames(120);
@@ -1769,6 +2142,39 @@ fn closing_drops_the_press() {
     assert!(r.open());
     assert!(!r.h.state().tuner_bright());
     assert_eq!(r.h.state().settings().tuner_meter, Meter::Cent);
+}
+
+/// The same with the button still held when the TN-1 opens again, two
+/// seconds after the press or sooner. egui takes it for held on the pedal
+/// just opened, but not for over it in its first frame: a press that left
+/// the button.
+#[test]
+fn a_press_held_while_closed_does_nothing() {
+    for closed in [3, 130] {
+        let mut r = rig("press-held");
+        r.key(Key::T);
+        let at = hit_at("tn1_big", "stream_cent");
+        r.move_to(at);
+        r.h.step();
+        r.button(at, PointerButton::Primary, true);
+        r.frames(30);
+        r.key(Key::T);
+        assert!(!r.open());
+        r.frames(closed);
+        r.key(Key::T);
+        assert!(r.open());
+        r.frames(5);
+        assert!(!r.h.state().tuner_bright(), "closed {closed} frames");
+        r.button(at, PointerButton::Primary, false);
+        r.h.step();
+        r.frames(2);
+        assert!(!r.h.state().tuner_bright(), "closed {closed} frames");
+        let meter = r.h.state().settings().tuner_meter;
+        assert_eq!(meter, Meter::Cent, "closed {closed} frames");
+        // The next click acts.
+        r.click(at);
+        assert_eq!(r.h.state().settings().tuner_meter, Meter::Stream);
+    }
 }
 
 /// Once the first frame has loaded the textures, no frame of the live tuner
@@ -1891,8 +2297,8 @@ fn snapshot_tuner_bypass() {
     snapshot_after("snapshot_tuner_bypass", 81.9, settings, 180);
 }
 
-/// The in-tune sweep half way: in tune since 0.7 s, the two LEDs half way to the
-/// centre.
+/// The in-tune sweep half way: shown in tune for 0.7 s, the two LEDs half way
+/// to the centre.
 #[cfg(feature = "snapshots")]
 #[test]
 fn snapshot_tuner_in_tune_sweep() {
@@ -1900,7 +2306,7 @@ fn snapshot_tuner_in_tune_sweep() {
         "snapshot_tuner_in_tune_sweep",
         82.41,
         UserSettings::default(),
-        42,
+        41 + CONFIRM_FRAMES,
     );
 }
 

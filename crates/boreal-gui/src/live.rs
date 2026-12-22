@@ -24,14 +24,25 @@ pub struct Levels {
 }
 
 /// Watches the audio thread's count of blocks.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Live {
+    /// The count at the last frame.
     blocks: u32,
     /// Time since the count last moved, seconds of the window's frames.
     idle: f32,
 }
 
 impl Live {
+    /// A window opens on `shared`: the blocks played until now say nothing
+    /// of whether the host still plays, so it counts as stopped until the
+    /// next one.
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            blocks: shared.blocks().0,
+            idle: f32::INFINITY,
+        }
+    }
+
     /// One frame, `dt` seconds after the last: what is published while the
     /// host calls the plugin, silence and no pitch once it has stopped. The
     /// meters come down on their own from there; the peak, whose fall is
@@ -72,7 +83,7 @@ mod tests {
     fn stays(block: usize, secs: f32) -> f32 {
         let shared = Shared::default();
         shared.publish_host(44_100.0, block as u32, 0);
-        let mut live = Live::default();
+        let mut live = Live::new(&shared);
         let block_s = block as f32 / 44_100.0;
         let (mut t, mut next) = (0.0, 0.0);
         let reading = Reading {
@@ -126,7 +137,7 @@ mod tests {
     #[test]
     fn the_peak_falls_and_comes_back() {
         let shared = Shared::default();
-        let mut live = Live::default();
+        let mut live = Live::new(&shared);
         shared.publish(64, (0.25, 0.25), 1.0, None);
         assert_eq!(live.read(&shared, DT).in_peak, 1.0);
         for _ in 0..72 {
@@ -144,12 +155,30 @@ mod tests {
         assert_eq!((back.in_rms, back.in_peak), (0.25, 0.5));
     }
 
+    /// What was published before the window opened is not shown, until the
+    /// host's next block.
+    #[test]
+    fn nothing_old_in_a_new_window() {
+        let shared = Shared::default();
+        let note = Reading {
+            freq_hz: 82.4,
+            clarity: 1.0,
+        };
+        shared.publish(64, (0.25, 0.25), 0.5, Some(note));
+        let mut live = Live::new(&shared);
+        for _ in 0..60 {
+            assert_eq!(live.read(&shared, DT), Levels::default());
+        }
+        shared.publish(64, (0.25, 0.25), 0.5, Some(note));
+        assert_eq!(live.read(&shared, DT).tuner_hz, 82.4);
+    }
+
     /// Before the host's first block, what is published is shown.
     #[test]
     fn nothing_to_stop_before_the_first_block() {
         let shared = Shared::default();
         shared.in_rms.store(0.25);
-        let mut live = Live::default();
+        let mut live = Live::new(&shared);
         for _ in 0..60 {
             assert_eq!(live.read(&shared, DT).in_rms, 0.25);
         }
