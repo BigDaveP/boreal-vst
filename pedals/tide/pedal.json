@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "id": "tide",
+  "version": "1.0.0",
+  "name": "TIDE",
+  "author": "Boréal",
+  "licence": "GPL-3.0-or-later",
+  "category": "chorus",
+  "place": "after",
+  "sweeps": true,
+  "about": {"fr": "Large et lent, graves en place.", "en": "Wide and slow, lows in place."},
+  "knobs": [
+    {"id": "rate", "label": "RATE", "name": {"fr": "Vitesse", "en": "Rate"}, "default": 4},
+    {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 5},
+    {"id": "mix", "label": "MIX", "name": {"fr": "Mélange", "en": "Mix"}, "default": 5}
+  ],
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "lows", "label": {"fr": "Graves droits", "en": "Dry lows"}, "default": 5},
+      {"id": "dark", "label": {"fr": "Voile", "en": "Veil"}, "default": 5}
+    ],
+    "circuit": [
+      {"id": "lfo", "block": "lfo", "rate": {"knob": "rate", "from": 0.1, "to": 6, "taper": "exp"}, "spread": 0.25},
+      {"id": "lows", "block": "filter", "in": "input", "shape": "lowpass", "slope": 6, "freq": {"knob": "lows", "from": 40, "to": 422.5, "taper": "exp"}},
+      {"id": "highs", "block": "mix", "in": ["input", "lows"], "levels": [1, -1]},
+      {"id": "voice", "block": "delay", "ms": {"value": 7.5, "mod": {"by": "lfo", "amount": {"knob": "depth", "from": 0, "to": 3.5}}}},
+      {"id": "veil", "block": "filter", "shape": "lowpass", "slope": 6, "freq": {"knob": "dark", "from": 14083, "to": 3000, "taper": "exp"}},
+      {"id": "mix", "block": "blend", "in": ["highs", "veil"], "amount": {"knob": "mix", "from": 0, "to": 1}},
+      {"id": "sum", "block": "mix", "in": ["lows", "mix"]}
+    ]
+  }
+}

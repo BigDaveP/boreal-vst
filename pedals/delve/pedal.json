@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "id": "delve",
+  "version": "1.0.0",
+  "name": "DELVE",
+  "author": "Boréal",
+  "licence": "GPL-3.0-or-later",
+  "category": "octaver",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "Une ou deux octaves sous la note.", "en": "One or two octaves under the note."},
+  "knobs": [
+    {"id": "dry", "label": "DRY", "name": {"fr": "Son propre", "en": "Dry"}, "default": 7},
+    {"id": "down1", "label": "−1 OCT", "name": {"fr": "Une octave plus bas", "en": "One octave down"}, "default": 6},
+    {"id": "down2", "label": "−2 OCT", "name": {"fr": "Deux octaves plus bas", "en": "Two octaves down"}, "default": 2}
+  ],
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "track", "label": {"fr": "Suivi", "en": "Tracking"}, "default": 5},
+      {"id": "dark", "label": {"fr": "Rondeur", "en": "Roundness"}, "default": 5}
+    ],
+    "circuit": [
+      {"id": "one", "block": "octave", "in": "input", "track": {"knob": "track", "from": 150, "to": 600, "taper": "exp"}},
+      {"id": "two", "block": "octave", "track": {"knob": "track", "from": 100, "to": 400, "taper": "exp"}},
+      {"id": "subs", "block": "mix", "in": ["one", "two"], "levels": [{"knob": "down1", "from": 0, "to": 2}, {"knob": "down2", "from": 0, "to": 2}]},
+      {"id": "dark", "block": "filter", "shape": "lowpass", "freq": {"knob": "dark", "from": 1600, "to": 250, "taper": "exp"}},
+      {"id": "sum", "block": "mix", "in": ["input", "dark"], "levels": [{"knob": "dry", "from": 0, "to": 1.1}, 0.85]}
+    ]
+  }
+}

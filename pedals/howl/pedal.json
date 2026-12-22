@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "howl",
+  "version": "1.0.0",
+  "name": "HOWL",
+  "author": "Boréal",
+  "licence": "GPL-3.0-or-later",
+  "category": "wah",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "La voyelle sous le pied.", "en": "A vowel under the foot."},
+  "knobs": [
+    {"id": "treadle", "label": "PEDAL", "name": {"fr": "Pédale", "en": "Treadle"}, "default": 5}
+  ],
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "bite", "label": {"fr": "Mordant", "en": "Bite"}, "default": 5},
+      {"id": "thin", "label": {"fr": "Graves", "en": "Lows"}, "default": 5}
+    ],
+    "circuit": [
+      {"id": "thin", "block": "filter", "shape": "highpass", "freq": {"knob": "thin", "from": 600, "to": 54, "taper": "exp"}, "slope": 6},
+      {"id": "sweep", "block": "filter", "shape": "lowpass", "freq": {"knob": "treadle", "from": 400, "to": 2200, "taper": "exp"}, "q": {"knob": "bite", "from": 2, "to": 9}},
+      {"id": "level", "block": "gain", "db": -1.5}
+    ]
+  }
+}

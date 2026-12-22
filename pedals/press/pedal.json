@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "id": "press",
+  "version": "1.0.0",
+  "name": "PRESS",
+  "author": "Boréal",
+  "licence": "GPL-3.0-or-later",
+  "category": "compressor",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "Tient les notes et égalise le jeu.", "en": "Holds notes and evens out playing."},
+  "knobs": [
+    {"id": "sustain", "label": "SUSTAIN", "name": {"fr": "Sustain", "en": "Sustain"}, "default": 5},
+    {"id": "attack", "label": "ATTACK", "name": {"fr": "Attaque", "en": "Attack"}, "default": 4},
+    {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5}
+  ],
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "release", "label": {"fr": "Relâche", "en": "Release"}, "default": 5},
+      {"id": "clean", "label": {"fr": "Son propre", "en": "Clean blend"}, "default": 0}
+    ],
+    "circuit": [
+      {"id": "listen", "block": "envelope", "in": "input", "threshold": -46, "range": 40, "attack": {"knob": "attack", "from": 0.5, "to": 40, "taper": "exp"}, "release": {"knob": "release", "from": 40, "to": 900, "taper": "exp"}},
+      {"id": "squeeze", "block": "gain", "in": "input", "db": {"value": 0, "mod": {"by": "listen", "amount": {"knob": "sustain", "from": -6, "to": -34}}}},
+      {"id": "makeup", "block": "gain", "db": {"knob": "sustain", "from": 5.5, "to": 23.5}},
+      {"id": "clean", "block": "blend", "in": ["makeup", "input"], "amount": {"knob": "clean", "from": 0, "to": 0.7}},
+      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -15, "to": 15}}
+    ]
+  }
+}

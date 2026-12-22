@@ -90,7 +90,7 @@ fn ln_cosh(x: f64) -> f64 {
 /// most of its digits once |x| reached a few units, which gave -40 dB
 /// error spikes on low notes at moderate DRIVE.
 #[inline]
-fn tanh_adaa(x: f32, x1: f32) -> f32 {
+pub fn tanh_adaa(x: f32, x1: f32) -> f32 {
     let dx = x - x1;
     if dx.abs() < 1e-4 {
         (0.5 * (x + x1)).tanh()

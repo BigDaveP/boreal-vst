@@ -1,0 +1,16 @@
+[package]
+name = "boreal-blocks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+boreal-dsp = { path = "../boreal-dsp" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+boreal-dsp = { path = "../boreal-dsp", features = ["testkit"] }
+hound = "3.5"
+realfft = "3.5"

@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "id": "ember",
+  "version": "1.0.0",
+  "name": "EMBER",
+  "author": "Boréal",
+  "licence": "GPL-3.0-or-later",
+  "category": "overdrive",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "Chaud, médiums en avant.", "en": "Warm, mids up front."},
+  "knobs": [
+    {"id": "drive", "label": "DRIVE", "name": {"fr": "Saturation", "en": "Drive"}, "default": 5},
+    {"id": "tone", "label": "TONE", "name": {"fr": "Tonalité", "en": "Tone"}, "default": 5},
+    {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5}
+  ],
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "body", "label": {"fr": "Corps", "en": "Body"}, "default": 5},
+      {"id": "clean", "label": {"fr": "Son propre", "en": "Clean blend"}, "default": 5},
+      {"id": "battery", "label": {"fr": "Pile faible", "en": "Weak battery"}, "default": 0}
+    ],
+    "circuit": [
+      {"id": "bass_cut", "block": "filter", "shape": "highpass", "freq": {"knob": "body", "from": 2160, "to": 240, "taper": "exp"}},
+      {"id": "drive", "block": "gain", "db": {"knob": "drive", "from": 12.0412, "to": 52.0412}},
+      {"id": "soften", "block": "filter", "shape": "lowpass", "slope": 6, "freq": {"knob": "drive", "from": 61189.905, "to": 5663.675, "taper": "inv"}},
+      {"id": "clip", "block": "clip", "curve": "soft", "headroom": {"knob": "battery", "from": 1, "to": 0.25}},
+      {"id": "clean", "block": "mix", "in": ["input", "clip"], "levels": [{"knob": "clean", "from": 0, "to": 2}, 1]},
+      {"id": "tone", "block": "filter", "shape": "lowpass", "freq": {"knob": "tone", "from": 1000, "to": 6000, "taper": "exp"}},
+      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -25.95, "to": 4.05}}
+    ]
+  }
+}

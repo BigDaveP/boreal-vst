@@ -276,6 +276,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "boreal-blocks"
+version = "0.1.0"
+dependencies = [
+ "boreal-dsp",
+ "hound",
+ "realfft",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "boreal-dsp"
 version = "0.1.0"
 dependencies = [
@@ -327,6 +338,15 @@ dependencies = [
  "rubato",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "boreal-web"
+version = "0.1.0"
+dependencies = [
+ "boreal-blocks",
+ "boreal-dsp",
+ "serde_json",
 ]
 
 [[package]]

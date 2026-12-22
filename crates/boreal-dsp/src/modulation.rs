@@ -67,30 +67,31 @@ impl Phase {
 
 /// A delay line read between samples (cubic, 4 points).
 #[derive(Clone, Debug, Default)]
-struct Line {
+pub struct Line {
     /// A power of two long.
     buf: Vec<f32>,
     pos: usize,
 }
 
 impl Line {
-    fn prepare(&mut self, max_samples: f32) {
+    /// Allocates for delays up to `max_samples`.
+    pub fn prepare(&mut self, max_samples: f32) {
         self.buf = vec![0.0; (max_samples.ceil() as usize + 4).next_power_of_two()];
         self.pos = 0;
     }
 
-    fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.buf.fill(0.0);
         self.pos = 0;
     }
 
-    fn write(&mut self, x: f32) {
+    pub fn write(&mut self, x: f32) {
         self.buf[self.pos] = x;
         self.pos = (self.pos + 1) & (self.buf.len() - 1);
     }
 
     /// The sound `delay` samples before the next one to be written; from 2.
-    fn read(&self, delay: f32) -> f32 {
+    pub fn read(&self, delay: f32) -> f32 {
         let mask = self.buf.len() - 1;
         let delay = delay.clamp(2.0, (mask - 2) as f32);
         let whole = delay as usize;
