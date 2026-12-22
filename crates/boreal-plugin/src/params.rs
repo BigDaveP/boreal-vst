@@ -14,6 +14,7 @@ use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
 use boreal_dsp::modulation::{ChorusSettings, FlangerSettings, PhaserSettings};
+use boreal_dsp::presets::INIT;
 use boreal_gui::SharedBoard;
 use boreal_gui::widgets::model::MODELS;
 use nice_plug::prelude::*;
@@ -85,6 +86,9 @@ pub struct BorealParams {
     /// The audio thread only reads its order, from an atomic.
     #[persist = "board"]
     pub board: Arc<SharedBoard>,
+    /// Name of the preset the project started from.
+    #[persist = "preset"]
+    pub preset: Arc<RwLock<String>>,
     /// What a later version saved (see [`crate::state`]).
     #[persist = "kept"]
     pub(crate) kept: RwLock<Kept>,
@@ -278,9 +282,16 @@ pub struct CabParams {
 
 impl Default for BorealParams {
     fn default() -> Self {
-        let d = ChainSettings::default();
+        Self::with_defaults(&ChainSettings::default())
+    }
+}
+
+impl BorealParams {
+    /// Parameters whose defaults are `d`: a new project's, or a preset's.
+    pub(crate) fn with_defaults(d: &ChainSettings) -> Self {
         Self {
             board: Arc::default(),
+            preset: Arc::new(RwLock::new(INIT.to_owned())),
             kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),

@@ -95,8 +95,7 @@ pub struct Meters {
 /// What the scene took this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Painted {
-    /// The top bar's cog was clicked.
-    pub cog: bool,
+    pub bar: topbar::Done,
     pub floor: floor::Done,
     pub browser: Option<browser::Action>,
 }
@@ -119,7 +118,7 @@ pub fn paint(
         floor::paint_cables(scene, look.floor);
         cab::paint_mic(scene);
     }
-    painted.cog = topbar::paint(scene, meters, vfd_text, look.lights.reading.as_ref());
+    painted.bar = topbar::paint(scene, meters, vfd_text, look.lights.reading.as_ref());
     painted
 }
 

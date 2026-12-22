@@ -123,6 +123,7 @@ impl Rig {
                 shared.clone(),
                 UserSettings::default(),
                 settings,
+                boreal_plugin::presets::all(&params),
             )
             .unwrap(),
             shared,

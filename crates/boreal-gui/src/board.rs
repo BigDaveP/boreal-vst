@@ -221,6 +221,26 @@ impl Board {
         Some(self.part_mut(part).remove(index))
     }
 
+    /// The board that plays `order`, tuner first.
+    pub fn playing(order: BoardOrder) -> Self {
+        let slot = |pedal: Pedal| {
+            Slot::new(match pedal {
+                Pedal::Clamp => CLAMP,
+                Pedal::Ember => EMBER,
+                Pedal::Chorus => RIME,
+                Pedal::Phaser => WHORL,
+                Pedal::Flanger => WAKE,
+            })
+        };
+        let mut board = Self {
+            before: order.before().map(slot).collect(),
+            after: order.after().map(slot).collect(),
+            ..Self::default()
+        };
+        board.before.insert(0, Slot::new(TN1));
+        board
+    }
+
     /// What the audio thread plays of the board. The TN-1 is not part of it:
     /// the tuner listens at the input whatever the order. A pedal this
     /// version does not have lets the sound through.

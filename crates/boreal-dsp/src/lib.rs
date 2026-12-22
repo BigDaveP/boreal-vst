@@ -10,6 +10,7 @@ pub mod ember;
 pub mod meter;
 pub mod modulation;
 pub mod oversample;
+pub mod presets;
 pub mod tuner;
 pub mod util;
 

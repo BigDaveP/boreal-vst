@@ -3,6 +3,7 @@
 //! interface, and opens the editor.
 
 pub mod params;
+pub mod presets;
 pub mod state;
 
 use boreal_dsp::calibration::CalibrationMeter;
@@ -175,6 +176,7 @@ impl Plugin for Boreal {
             self.shared.clone(),
             self.user,
             UserSettings::default_path(),
+            presets::all(&self.params),
         )
     }
 

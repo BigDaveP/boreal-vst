@@ -27,10 +27,12 @@ l'interface de base.
 
 - Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
   marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
-  FORGE, le baffle 4x12 (une vraie réponse
-  impulsionnelle, libre de droits) et la fenêtre qui les montre.
-- Ce qui n'y est pas encore : les autres pédales, le deuxième ampli, le rack
-  d'effets et les presets.
+  les amplis FORGE et RAMPART (un clic sur le nom passe de l'un à l'autre),
+  le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits), les
+  premiers presets (les flèches de la barre du haut) et la fenêtre qui les
+  montre.
+- Ce qui n'y est pas encore : les autres pédales, les autres amplis, le rack
+  d'effets et les presets qu'on enregistre soi-même.
 - Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
 - Aucune version n'est encore publiée, et rien n'est encore signé.
 

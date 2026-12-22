@@ -12,6 +12,7 @@ pub mod i18n;
 pub mod layout;
 pub mod live;
 pub mod motion;
+pub mod presets;
 pub mod settings;
 pub mod shared;
 pub mod tuner_logic;
@@ -23,6 +24,7 @@ pub use app::{BorealApp, BorealUi, ScaleRequest};
 pub use board::{Board, SharedBoard};
 pub use bridge::{Bridge, NiceBridge};
 pub use i18n::{Lang, Text, tr};
+pub use presets::{Preset, Presets};
 pub use settings::{UiScale, UserSettings};
 pub use shared::{AtomicF32, Shared};
 
@@ -360,15 +362,18 @@ fn window_size(zoom: f32, display: f32) -> NativeSize<u32> {
 /// The plugin's editor: a 1200 × 870 window zoomed by the settings' window
 /// scale, or by the one for the screen if they have none. `settings` is what the plugin started from; the editor keeps them
 /// in the file `settings_path`, and reads it again each time it opens. `board` is
-/// the one `params` saves.
+/// the one `params` saves, and so is the name in `presets`.
 pub fn create_editor(
     params: Arc<dyn Params>,
     board: Arc<SharedBoard>,
     shared: Arc<Shared>,
     settings: UserSettings,
     settings_path: Option<PathBuf>,
+    presets: Presets,
 ) -> Option<BorealEditor> {
-    let app = BorealApp::new(params, shared, settings, settings_path).with_board(board);
+    let app = BorealApp::new(params, shared, settings, settings_path)
+        .with_board(board)
+        .with_presets(presets);
     Some(BorealEditor {
         display_scale: app.display_scale.clone(),
         window_thread: app.window_thread.clone(),

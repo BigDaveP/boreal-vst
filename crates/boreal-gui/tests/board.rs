@@ -600,3 +600,49 @@ mod snapshots {
         r.h.snapshot("snapshot_pedal_in_hand");
     }
 }
+
+/// The top bar's arrows load the presets: parameters, pedals and name. A
+/// parameter already at its value is not written.
+#[test]
+fn the_arrows_load_the_presets() {
+    use boreal_gui::assets::Manifest;
+    use boreal_gui::{Preset, Presets};
+    use std::sync::RwLock;
+    let loud = Preset {
+        name: "LOUD",
+        values: vec![("ember_drive".into(), 0.9), ("ember_tone".into(), 0.6)],
+        board: Board::playing(BoardOrder::new(&[Pedal::Ember], &[Pedal::Chorus])),
+    };
+    let init = Preset {
+        name: "INIT",
+        values: vec![("ember_drive".into(), 0.3)],
+        board: Board::default(),
+    };
+    let name = Arc::new(RwLock::new("INIT".to_owned()));
+    let presets = Presets::new(vec![init, loud], name.clone());
+    let mut r = rig_with("presets", |boreal| boreal.with_presets(presets));
+    let arrow = |name: &str| {
+        let bar = &Manifest::embedded().objects["topbar"];
+        let hit = bar.hits.iter().find(|h| h.name == name).unwrap();
+        let [x, y, w, h] = hit.rect;
+        pos2(x + w / 2.0, y + h / 2.0)
+    };
+    assert_eq!(r.h.state().vfd_text(), "INIT");
+    r.click(arrow("next"));
+    assert_eq!(r.h.state().vfd_text(), "LOUD");
+    assert_eq!(*name.read().unwrap(), "LOUD", "what the project saves");
+    let id = || "ember_drive".to_owned();
+    assert_eq!(
+        r.bridge.calls(),
+        [Call::Begin(id()), Call::Set(id(), 0.9), Call::End(id())]
+    );
+    assert_eq!(names(&r.board.read().before), [TN1, EMBER]);
+    assert_eq!(names(&r.board.read().after), [RIME]);
+    // Around the end, then back.
+    r.click(arrow("next"));
+    assert_eq!(r.h.state().vfd_text(), "INIT");
+    assert_eq!(r.value("ember_drive"), 0.3);
+    assert_eq!(*r.board.read(), Board::default());
+    r.click(arrow("previous"));
+    assert_eq!(r.h.state().vfd_text(), "LOUD");
+}

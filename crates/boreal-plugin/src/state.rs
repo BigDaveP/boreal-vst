@@ -7,6 +7,7 @@
 
 use crate::params::BorealParams;
 use boreal_dsp::cab::MicSettings;
+use boreal_dsp::presets::INIT;
 use boreal_gui::Board;
 use nice_plug::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ use std::sync::OnceLock;
 
 /// Keys of the persisted fields of [`BorealParams`]. Final.
 pub const BOARD: &str = "board";
+pub const PRESET: &str = "preset";
 pub const KEPT: &str = "kept";
 
 /// The amp's model, which the framework would leave as it was in a project
@@ -105,10 +107,14 @@ pub fn prepare(state: &mut PluginState) {
         state.params.insert(MODEL.to_owned(), forge);
     }
     let board = state.fields.remove(BOARD);
+    let preset = state.fields.remove(PRESET);
     kept.fields = std::mem::take(&mut state.fields);
 
     let board = board.and_then(|s| Board::from_json(&s)).unwrap_or_default();
     state.fields.insert(BOARD.to_owned(), json(&board));
+    // From before the presets: made from the defaults.
+    let preset = preset.unwrap_or_else(|| json(&INIT));
+    state.fields.insert(PRESET.to_owned(), preset);
     state.fields.insert(KEPT.to_owned(), json(&kept));
 }
 
@@ -142,7 +148,7 @@ mod tests {
             .serialize_fields()
             .into_keys()
             .collect();
-        assert_eq!(keys, ["board", "kept"]);
+        assert_eq!(keys, ["board", "kept", "preset"]);
     }
 
     /// A project saved before the second amp opens on FORGE, even in a plugin
@@ -187,6 +193,18 @@ mod tests {
         assert_eq!(saved("a_mic_x"), Some(f64::from(mic.x)));
         assert_eq!(saved("a_mic_distance"), Some(f64::from(mic.distance_cm)));
         assert!((saved("a_mic_y").unwrap() - 0.6).abs() < 1e-6, "its own");
+    }
+
+    /// The preset's name comes back with the project, even one this version
+    /// does not have; a project from before the presets says INIT.
+    #[test]
+    fn a_project_remembers_its_preset() {
+        let p = BorealParams::default();
+        let saved = open(&p, project(&[], &[(PRESET, "\"FROM LATER\"")]));
+        assert_eq!(saved[PRESET], "\"FROM LATER\"");
+        assert_eq!(*p.preset.read().unwrap(), "FROM LATER");
+        open(&p, project(&[], &[]));
+        assert_eq!(*p.preset.read().unwrap(), INIT);
     }
 
     #[test]

@@ -19,13 +19,14 @@ def icon_cog(x, y, c='var(--ink-200)'):
 
 # Top bar geometry (the plugin export reads it too).
 VFD = (232, 11, 290, 34, 2.2)        # x, y, w, h, dot
+PREVIOUS, NEXT = 216, 537            # the preset arrows, centred in the gaps around the display
 TUNER = (552, 11, 208, 34, 2.2)      # the live tuner's display: the note, then its strip of segments
 TUNER_STRIP = {'x': 71, 'y': 12, 'step': 8.6, 'w': 4.6, 'h': 10, 'count': 15}   # from the display's corner
 VU_IN, VU_OUT = (928, 12, 76, 34), (1016, 12, 76, 34)
 FORK, COG = (776, 28), (1166, 28)
 
 def topbar(W, step3=False):
-    """step3: the bar of the plugin's step 3 (rule R32): no preset arrows, A/B or looper, and the fork beside the
+    """step3: the bar of the plugin's step 3 (rule R32): no A/B or looper, and the fork beside the
     live tuner; the VFD, VU faces and knob cap are left to the plugin (it draws the dots, the needles and the
     cap), and the live tuner is an object of its own."""
     if step3:  # the plugin places the needles and the cog from these constants
@@ -34,11 +35,11 @@ def topbar(W, step3=False):
     g.append(icon6(36, 28, 34, uid='tb'))
     g.append(logo_a2(132, 28, 136, 38, 25))
     if step3:
-        g.append(vfd(*VFD[:4], '', VFD[4], parts='frame'))
+        g.append(chevron(PREVIOUS, '\u2039') + vfd(*VFD[:4], '', VFD[4], parts='frame') + chevron(NEXT, '\u203a'))
     else:
-        g.append(chevron(216, '\u2039'))
+        g.append(chevron(PREVIOUS, '\u2039'))
         g.append(vfd(232, 11, 290, 34, '07 DROP C CHUG', 2.2))
-        g.append(chevron(538, '\u203a'))
+        g.append(chevron(NEXT, '\u203a'))
         g.append(f'<rect x="560" y="14" width="58" height="28" rx="4" style="fill:var(--bg-200);stroke:var(--line-control)"/><rect x="562" y="16" width="27" height="24" rx="3" style="fill:var(--bg-400)"/>')
         g.append(silk(575, 33, 'A', 11, 'var(--ink-100)', weight=800) + silk(603, 33, 'B', 11, 'var(--ink-300)', weight=800))
     g.append(icon_fork(*FORK) if step3 else icon_fork(W-340, 28) + icon_loop(W-302, 29))

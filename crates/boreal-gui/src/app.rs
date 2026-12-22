@@ -7,10 +7,11 @@ use crate::board::{Board, Place, SharedBoard};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::catalog::{self, CATALOG, Entry};
 use crate::favorites::Favorites;
-use crate::i18n::{self, Lang, VFD_INIT, vfd_a4};
+use crate::i18n::{self, Lang, vfd_a4};
 use crate::layout::{self, Floor, Line};
 use crate::live::{Levels, Live};
 use crate::motion::{drive_vu, reduce_motion, work_area};
+use crate::presets::Presets;
 use crate::settings::{Change, UiScale, Unsaved, UserSettings, step_vu_ref};
 use crate::shared::{AtomicF32, CAL_DONE, CAL_IDLE, Shared};
 use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, next_mode, step_a4};
@@ -170,6 +171,7 @@ pub struct BorealUi {
     /// A window scale for the editor to apply ([`apply_pending_scale`]).
     pending_scale: Option<ScaleRequest>,
     size_check: SizeCheck,
+    presets: Presets,
     /// The project's board.
     board: Arc<SharedBoard>,
     catalog: &'static [Entry],
@@ -210,7 +212,8 @@ impl BorealUi {
             reduce_motion: (false, None),
             tuner: TunerPanel::default(),
             last_time: 0.0,
-            vfd: Cow::Borrowed(VFD_INIT),
+            vfd: Cow::Borrowed(boreal_dsp::presets::INIT),
+            presets: Presets::default(),
             default_lang: i18n::default_lang(),
             panel_open: false,
             save_error: None,
@@ -269,6 +272,12 @@ impl BorealUi {
     /// Shows and changes the project's `board`.
     pub fn with_board(mut self, board: Arc<SharedBoard>) -> Self {
         self.board = board;
+        self
+    }
+
+    /// Goes through `presets` with the top bar's arrows.
+    pub fn with_presets(mut self, presets: Presets) -> Self {
+        self.presets = presets;
         self
     }
 
@@ -914,7 +923,7 @@ impl BorealUi {
         self.vfd = if self.tuner.pitch_shown(now) {
             Cow::Owned(vfd_a4(a4_whole_hz(self.settings.a4_hz)))
         } else {
-            Cow::Borrowed(VFD_INIT)
+            Cow::Owned(self.presets.name())
         };
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
@@ -973,8 +982,12 @@ impl BorealUi {
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.
-        if painted.cog {
+        if painted.bar.cog {
             self.open_settings();
+        }
+        if painted.bar.preset != 0 {
+            self.presets
+                .go(painted.bar.preset, &self.bridge, &self.board);
         }
         if let Some(output) = painted.floor.jack {
             self.set_tuner_output(output);
@@ -1180,6 +1193,7 @@ pub struct BorealApp {
     /// to take as soon as it is open.
     pub(crate) window_thread: Arc<Mutex<Option<WindowThread>>>,
     board: Arc<SharedBoard>,
+    presets: Presets,
 }
 
 impl BorealApp {
@@ -1200,12 +1214,19 @@ impl BorealApp {
             display_scale: Arc::new(AtomicF32::new(f32::NAN)),
             window_thread: Arc::default(),
             board: Arc::default(),
+            presets: Presets::default(),
         }
     }
 
     /// See [`BorealUi::with_board`].
     pub fn with_board(mut self, board: Arc<SharedBoard>) -> Self {
         self.board = board;
+        self
+    }
+
+    /// See [`BorealUi::with_presets`].
+    pub fn with_presets(mut self, presets: Presets) -> Self {
+        self.presets = presets;
         self
     }
 
@@ -1241,6 +1262,7 @@ impl NiceEguiApp for BorealApp {
             None => {
                 let mut ui = BorealUi::new(bridge, self.shared.clone(), self.settings)
                     .with_board(self.board.clone())
+                    .with_presets(self.presets.clone())
                     .with_scale(self.scale);
                 ui.settings_path = self.settings_path.clone();
                 slot.insert(ui)

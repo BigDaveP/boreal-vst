@@ -14,7 +14,7 @@ use boreal_gui::settings::{Change, InputChannel, UiScale, UserSettings};
 use boreal_gui::shared::{CAL_DONE, CAL_IDLE, CAL_MEASURING};
 use boreal_gui::tuner_logic::{Meter, TunerOutput};
 use boreal_gui::views::settings::{EMBER_500, SEGMENTS, Zone, lit_segments, segment_zone};
-use boreal_gui::{BorealUi, Shared, create_editor};
+use boreal_gui::{BorealUi, Presets, Shared, create_editor};
 use egui::accesskit::{Role, Toggled};
 use egui::{Key, Pos2, Rect, Shape, ViewportCommand, ViewportId, pos2, vec2};
 use egui_kittest::Harness;
@@ -1316,8 +1316,15 @@ fn editor_size_follows_the_scale() {
             ..UserSettings::default()
         };
         let shared = Arc::new(Shared::default());
-        let editor =
-            create_editor(Arc::new(NoParams), Arc::default(), shared, settings, None).unwrap();
+        let editor = create_editor(
+            Arc::new(NoParams),
+            Arc::default(),
+            shared,
+            settings,
+            None,
+            Presets::default(),
+        )
+        .unwrap();
         assert_eq!(editor.size(), NativeSize::new(want.0, want.1), "{scale:?}");
     }
 }
@@ -1335,6 +1342,7 @@ fn first_opening_takes_the_scale_saved_since() {
         shared,
         fr(),
         Some(path.clone()),
+        Presets::default(),
     )
     .unwrap();
     for (scale, want) in [(UiScale::P125, (1500, 1088)), (UiScale::P150, (1500, 1088))] {

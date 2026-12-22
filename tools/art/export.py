@@ -373,7 +373,9 @@ def topbar(ex):
     # 28 px squares around the icons. window3.icon_fork(x, y) is drawn from y-9 to y+11 (its centre is y+1,
     # hence -13); window3.icon_cog(x, y) is round about (x, y), radius 9 plus its stroke (hence -14).
     hits = [{'name': 'fork', 'rect': [window3.FORK[0] - 14, window3.FORK[1] + 1 - 14, 28, 28]},
-            {'name': 'cog', 'rect': [window3.COG[0] - 14, window3.COG[1] - 14, 28, 28]}]
+            {'name': 'cog', 'rect': [window3.COG[0] - 14, window3.COG[1] - 14, 28, 28]},
+            {'name': 'previous', 'rect': [window3.PREVIOUS - 14, 14, 28, 28]},
+            {'name': 'next', 'rect': [window3.NEXT - 14, 14, 28, 28]}]
     ex.objects['topbar'] = {'image': 'topbar', 'x': 0, 'y': 0, 'knobs': cap.knobs, 'hits': hits, 'vfd': vfd,
                             'overlays': [{'image': 'vfd_glare', 'x': x + 3, 'y': y + 3}]}
 

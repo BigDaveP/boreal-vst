@@ -151,11 +151,6 @@ pub const STEP_UP: &str = "+";
 pub const HERTZ: &str = "Hz";
 pub const DBFS: &str = "dBFS";
 
-/// What the top bar's display shows until presets exist (rule R32): the
-/// name of the initial patch, as hardware shows it, the same in both
-/// languages.
-pub const VFD_INIT: &str = "INIT";
-
 /// What the live tuner shows without a note, the same in both languages.
 pub const VFD_NO_NOTE: &str = "--";
 
