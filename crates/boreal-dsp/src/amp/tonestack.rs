@@ -67,6 +67,19 @@ impl ToneStackValues {
         c3: 33e-9,
     };
 
+    /// RAMPART's stack: a lower slope resistor and a larger treble cap fill
+    /// the mids. At noon the dip is near 650 Hz, about 4.4 dB below 80 Hz.
+    /// `r3` is the mid pot and its parallel resistor taken together.
+    pub const RAMPART: Self = Self {
+        r1: 250e3,
+        r2: 1e6,
+        r3: 25e3,
+        r4: 47e3,
+        c1: 470e-12,
+        c2: 22e-9,
+        c3: 22e-9,
+    };
+
     /// Continuous-time transfer function for pot positions `t` (treble),
     /// `l` (bass), `m` (mid), each 0..1:
     /// `H(s) = (b0 + b1 s + b2 s^2 + b3 s^3) / (a0 + a1 s + a2 s^2 + a3 s^3)`,

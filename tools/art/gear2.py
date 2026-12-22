@@ -433,6 +433,8 @@ def amp_forge(x, y, w, h, tag='A', on=True, hover=None, res_eq=False):
     g.append(corners(x, y, w, h))
     return ''.join(g), (px+pw-16, ky)
 
+FORGE_BADGE = (28, 32, 162, 40)     # x, y, w, h in the head: a click there changes the amp
+
 def forge_glow_mask(x, y, w, h, tag='A'):
     """Black silhouettes of what amp_forge draws over its tube glow (plate frame, raised badge with its shadow,
     tag, control panel). The plugin export masks the glow image with them so the glow stays behind.

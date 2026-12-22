@@ -146,6 +146,8 @@ Chaque modèle programmé a : étages de préampli à lampes (saturation asymét
 
 **Capture NAM** : on charge un `.nam`, il remplace le préampli et l'étage de puissance ; il reste un gain d'entrée, un EQ Bass/Mid/Treble/Presence après la capture et le volume. L'état garde le **chemin et l'empreinte** du fichier, pas le fichier lui-même. Le plugin cherche d'abord le chemin, puis l'empreinte dans un dossier « Bibliothèque Boréal », et affiche clairement une capture introuvable. *(Décision de Claude : les projets restent légers.)* Même règle pour les IR personnelles.
 
+*Les trois amplis suivants (RAMPART, REGENT, SOVEREIGN), leurs paramètres et les presets de départ sont décrits dans `2026-12-22-boreal-trois-amplis-design.md`.*
+
 ### 5.4 Cabinets et micros
 
 - Chaque ampli a son cabinet : **4x12 moderne**, **4x12 ancien**, **2x12**, **1x12** dans la v1, plus **charger sa propre IR** (`.wav`).

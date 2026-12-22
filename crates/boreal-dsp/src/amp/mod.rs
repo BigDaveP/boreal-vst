@@ -2,15 +2,21 @@
 //!
 //! These are per-sample (`tick`) blocks composed by an amp model ([`Forge`]).
 //! Each runs at whatever rate its `prepare` is given: [`TubeStage`] and
-//! [`PowerAmp`] must be oversampled; [`ToneStack`] is linear (FORGE runs it
-//! inside its oversampler too, between the preamp and the power amp).
+//! [`PowerAmp`] must be oversampled; [`ToneStack`] is linear (the amps run it
+//! inside their oversampler too).
 
+pub mod cascade;
 pub mod forge;
 pub mod power;
+pub mod rack;
+pub mod rampart;
 pub mod tonestack;
 pub mod tube;
 
+pub use cascade::{Cascade, Stage};
 pub use forge::{FORGE_GEQ_HZ, Forge, ForgeChannelSettings, ForgeSettings};
-pub use power::PowerAmp;
+pub use power::{PowerAmp, PowerVoice};
+pub use rack::{AmpModel, AmpRack};
+pub use rampart::{Rampart, RampartSettings};
 pub use tonestack::{ToneStack, ToneStackValues};
 pub use tube::TubeStage;

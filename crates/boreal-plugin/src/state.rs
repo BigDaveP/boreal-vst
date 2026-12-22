@@ -18,6 +18,10 @@ use std::sync::OnceLock;
 pub const BOARD: &str = "board";
 pub const KEPT: &str = "kept";
 
+/// The amp's model, which the framework would leave as it was in a project
+/// that does not have it.
+const MODEL: &str = "a_model";
+
 /// Parameters and fields of a later version, written back on save. That
 /// version finds them there again.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -93,6 +97,13 @@ pub fn prepare(state: &mut PluginState) {
             state.params.insert(id.to_owned(), value);
         }
     }
+    // A project from before the second amp was made on FORGE, whatever this
+    // instance was playing.
+    if !state.params.contains_key(MODEL)
+        && let Ok(forge) = serde_json::from_value(serde_json::json!({ "i32": 1 }))
+    {
+        state.params.insert(MODEL.to_owned(), forge);
+    }
     let board = state.fields.remove(BOARD);
     kept.fields = std::mem::take(&mut state.fields);
 
@@ -132,6 +143,22 @@ mod tests {
             .into_keys()
             .collect();
         assert_eq!(keys, ["board", "kept"]);
+    }
+
+    /// A project saved before the second amp opens on FORGE, even in a plugin
+    /// that was playing RAMPART; one that has a model keeps it.
+    #[test]
+    fn an_old_project_plays_forge() {
+        let model = |mut state: PluginState| {
+            prepare(&mut state);
+            serde_json::to_value(&state.params[MODEL]).unwrap()
+        };
+        let old = project(&[("ember_drive", 3.0)], &[]);
+        assert_eq!(model(old), serde_json::json!({ "i32": 1 }));
+        let mut new = project(&[], &[]);
+        let rampart = serde_json::from_value(serde_json::json!({ "i32": 2 })).unwrap();
+        new.params.insert(MODEL.to_owned(), rampart);
+        assert_eq!(model(new), serde_json::json!({ "i32": 2 }));
     }
 
     /// A project saved before the board existed opens with the board it was

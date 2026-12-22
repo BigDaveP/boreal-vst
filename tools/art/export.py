@@ -32,6 +32,7 @@ import gear
 import gear2
 import kit
 import installer_art
+import rampart
 import settings_art
 import tn1
 import window3
@@ -155,15 +156,15 @@ class Export:
         off = self.centred('chan_lamp_off', cell, cell, gear2.chan_lamp(0, 0, 0, False), scale)
         return on, off
 
-    def toggle_images(self, scale):
+    def toggle_images(self, scale, base='toggle'):
         # the lever reaches 11.4 from the pivot, plus the small drop shadow
         w, h = 2 * math.ceil(12 * scale), 2 * math.ceil(19 * scale)
-        return (self.centred('toggle_up', w, h, _TOGGLE(0, 0, True), scale),
-                self.centred('toggle_down', w, h, _TOGGLE(0, 0, False), scale))
+        return (self.centred(f'{base}_up', w, h, _TOGGLE(0, 0, True), scale),
+                self.centred(f'{base}_down', w, h, _TOGGLE(0, 0, False), scale))
 
 
 class Capture:
-    """Replaces the drawing functions of gear2 (and window3, which imported them) for the duration of one
+    """Replaces the drawing functions of gear2 (and window3 and rampart, which imported them) for the duration of one
     object, drawn in its own units and placed at `at` in the window at `scale` (window3.placed). What it
     records is in window pixels relative to `origin`, the object's top-left corner in the window."""
 
@@ -216,7 +217,7 @@ class Capture:
             cx, cy = self.snap(cx, cy)  # whole pixels: one filmstrip serves every knob of that size
             strip = ex.knob_filmstrip(style, r, scale)
             rx, ry = self.rel(cx, cy)
-            self.knobs.append({'label': kw.get('label'), 'filmstrip': strip, 'cx': rx, 'cy': ry})
+            self.knobs.append({'label': kw.get('key') or kw.get('label'), 'filmstrip': strip, 'cx': rx, 'cy': ry})
             return orig['knob'](cx, cy, r, v, style, parts='fixed', **kw)
 
         def led(cx, cy, on=True, r=3.2):
@@ -262,14 +263,50 @@ class Capture:
             self.zone(name, cx - 8, cy - 13, 16, 26)
             return ''
 
+        # RAMPART's own parts
+        ice, channel_lamp = rampart.ice_jewel, rampart.channel_lamp
+
+        def ice_jewel(cx, cy, r, on):
+            images = ex.on_off(f'jewel_ice_r{num(r * scale):g}'.replace('.', '_'), r * 2.2 + 16, scale,
+                               lambda lit: ice_drawn(r, lit))
+            lamp('jewel', images, *self.snap(cx, cy))
+            return ''
+
+        def ice_drawn(r, lit):
+            with_jewel, rampart.jewel = rampart.jewel, _JEWEL
+            try:
+                return f'<defs>{rampart.DEFS}</defs>{ice(0, 0, r, lit)}'
+            finally:
+                rampart.jewel = with_jewel
+
+        def rampart_lamp(cx, cy, name, on):
+            cell = 2 * math.ceil(22 * scale)
+            images = [ex.centred(f'rampart_{which}', cell, cell, channel_lamp(0, 0, name, lit), scale)
+                      for which, lit in ((f'{name.lower()}_on', True), ('lamp_off', False))]
+            lamp(name.lower(), images, *self.snap(cx, cy))
+            return ''
+
+        def small_toggle(cx, cy, up, label):
+            k = scale * rampart.SMALL
+            up_name, down_name = ex.toggle_images(k, 'toggle_small')
+            cx, cy = self.snap(cx, cy)
+            rx, ry = self.rel(cx, cy)
+            name = label.lower()
+            self.toggles.append({'name': name, 'label': label, 'up': up_name, 'down': down_name, 'cx': rx, 'cy': ry})
+            self.zone(name, cx - 7, cy - 7.5, 14, 15)  # they stand 16 apart
+            return ''
+
         def tube_glow(x, y, w, h, on=True):
             self.glows.append((x, y, w, h))
             return ''
 
         for name, fn in (('row', self.row), ('knob', knob), ('led', led), ('footswitch', footswitch), ('jewel', jewel),
                          ('chan_buttons', chan_buttons), ('eq_sliders', eq_sliders), ('minitoggle', minitoggle),
-                         ('tube_glow', tube_glow)):
-            for mod in (gear2, window3):
+                         ('tube_glow', tube_glow), ('ice_jewel', ice_jewel), ('channel_lamp', rampart_lamp),
+                         ('small_toggle', small_toggle)):
+            for mod in (gear2, window3, rampart):
+                if not hasattr(mod, name):
+                    continue
                 self.saved.append((mod, name, getattr(mod, name)))
                 setattr(mod, name, fn)
         return self
@@ -479,7 +516,17 @@ def stage(ex):
     ex.region('forge_glow', x, y, w, glow_h, window3.placed(glow, head_at, k))
     cap.lamps.append({'name': 'tube_glow', 'on': 'forge_glow', 'off': None, 'cx': w // 2, 'cy': glow_h // 2})
     jx, jy = window3.in_window(*jack, head_at, k)
-    ex.objects['forge_a'] = cap.manifest('forge_a', x, y, input=[round(jx - x), round(jy - y)])
+    cap.zone('name', *gear2.FORGE_BADGE)
+    amp_input = [round(jx - x), round(jy - y)]
+    ex.objects['forge_a'] = cap.manifest('forge_a', x, y, input=amp_input)
+
+    # RAMPART, in the same place, with its jack where FORGE has its own.
+    with Capture(ex, origin=(x, y), at=head_at, scale=k) as cap:
+        amp, jack = rampart.amp_rampart(0, 0, hw, hh)
+    assert jack == window3.amp_input(0, 0, hw, hh)
+    ex.region('rampart_a', x, y, w, h, window3.placed(body_without_drop(amp), head_at, k))
+    cap.zone('name', *rampart.NAME_PLATE)
+    ex.objects['rampart_a'] = cap.manifest('rampart_a', x, y, input=amp_input)
 
 
 # ---------- TN-1, open ----------

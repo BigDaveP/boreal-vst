@@ -5,7 +5,9 @@
 //! so the plugin reads plain values once per block.
 
 use boreal_dsp::amp::forge::FORGE_GEQ_RANGE_DB;
-use boreal_dsp::amp::{FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings};
+use boreal_dsp::amp::{
+    AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, RampartSettings,
+};
 use boreal_dsp::cab::mic::DISTANCE_MAX_CM;
 use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
@@ -13,6 +15,7 @@ use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
 use boreal_dsp::modulation::{ChorusSettings, FlangerSettings, PhaserSettings};
 use boreal_gui::SharedBoard;
+use boreal_gui::widgets::model::MODELS;
 use nice_plug::prelude::*;
 use std::sync::{Arc, RwLock};
 
@@ -51,6 +54,31 @@ fn place(name: &str, default: f32) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
+/// The amp's model. Hosts store automation as a fraction of the range, so the
+/// range already has the places of the two amps to come: adding them will
+/// not move the others. An empty place plays FORGE.
+fn model_param(default: AmpModel) -> IntParam {
+    let range = IntRange::Linear {
+        min: 1,
+        max: MODELS as i32,
+    };
+    let default = match default {
+        AmpModel::Forge => 1,
+        AmpModel::Rampart => 2,
+    };
+    IntParam::new("Amp Model", default, range)
+        .with_value_to_string(Arc::new(|n| match n {
+            1 => "FORGE".to_owned(),
+            2 => "RAMPART".to_owned(),
+            _ => "-".to_owned(),
+        }))
+        .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
+            "FORGE" => Some(1),
+            "RAMPART" => Some(2),
+            _ => None,
+        }))
+}
+
 #[derive(Params)]
 pub struct BorealParams {
     /// The pedals and their order, before and after the amp (rule R50).
@@ -74,8 +102,13 @@ pub struct BorealParams {
     pub whorl: WhorlParams,
     #[nested(group = "WAKE")]
     pub wake: WakeParams,
+    /// Which amp plays (see [`model_param`]).
+    #[id = "a_model"]
+    pub model_a: IntParam,
     #[nested(group = "FORGE A")]
     pub forge_a: ForgeParams,
+    #[nested(group = "RAMPART A")]
+    pub rampart_a: RampartParams,
     #[nested(group = "CAB A")]
     pub cab_a: CabParams,
 }
@@ -201,6 +234,35 @@ pub struct ForgeParams {
 }
 
 #[derive(Params)]
+pub struct RampartParams {
+    /// Lead when on, rhythm when off.
+    #[id = "a_rampart_channel"]
+    pub lead: BoolParam,
+    #[id = "a_rampart_rhythm_pre"]
+    pub rhythm_pre: FloatParam,
+    #[id = "a_rampart_rhythm_post"]
+    pub rhythm_post: FloatParam,
+    #[id = "a_rampart_crunch"]
+    pub crunch: BoolParam,
+    #[id = "a_rampart_bright"]
+    pub bright: BoolParam,
+    #[id = "a_rampart_lead_pre"]
+    pub lead_pre: FloatParam,
+    #[id = "a_rampart_lead_post"]
+    pub lead_post: FloatParam,
+    #[id = "a_rampart_low"]
+    pub low: FloatParam,
+    #[id = "a_rampart_mid"]
+    pub mid: FloatParam,
+    #[id = "a_rampart_high"]
+    pub high: FloatParam,
+    #[id = "a_rampart_resonance"]
+    pub resonance: FloatParam,
+    #[id = "a_rampart_presence"]
+    pub presence: FloatParam,
+}
+
+#[derive(Params)]
 pub struct CabParams {
     #[id = "a_cab_on"]
     pub on: BoolParam,
@@ -226,7 +288,9 @@ impl Default for BorealParams {
             rime: RimeParams::new(d.chorus_on, &d.chorus),
             whorl: WhorlParams::new(d.phaser_on, &d.phaser),
             wake: WakeParams::new(d.flanger_on, &d.flanger),
+            model_a: model_param(d.model),
             forge_a: ForgeParams::new(&d.forge),
+            rampart_a: RampartParams::new(&d.rampart),
             cab_a: CabParams::new(&d.cab),
         }
     }
@@ -398,6 +462,50 @@ impl ForgeParams {
     }
 }
 
+impl RampartParams {
+    fn new(d: &RampartSettings) -> Self {
+        Self {
+            lead: BoolParam::new("RAMPART Channel", d.lead)
+                .with_value_to_string(Arc::new(|lead| {
+                    if lead { "Lead" } else { "Rhythm" }.to_owned()
+                }))
+                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
+                    "lead" => Some(true),
+                    "rhythm" => Some(false),
+                    _ => None,
+                })),
+            rhythm_pre: knob("RAMPART Rhythm Pre", d.rhythm_pre),
+            rhythm_post: knob("RAMPART Rhythm Post", d.rhythm_post),
+            crunch: BoolParam::new("RAMPART Crunch", d.crunch),
+            bright: BoolParam::new("RAMPART Bright", d.bright),
+            lead_pre: knob("RAMPART Lead Pre", d.lead_pre),
+            lead_post: knob("RAMPART Lead Post", d.lead_post),
+            low: knob("RAMPART Low", d.low),
+            mid: knob("RAMPART Mid", d.mid),
+            high: knob("RAMPART High", d.high),
+            resonance: knob("RAMPART Resonance", d.resonance),
+            presence: knob("RAMPART Presence", d.presence),
+        }
+    }
+
+    fn settings(&self) -> RampartSettings {
+        RampartSettings {
+            lead: self.lead.value(),
+            rhythm_pre: self.rhythm_pre.value(),
+            rhythm_post: self.rhythm_post.value(),
+            crunch: self.crunch.value(),
+            bright: self.bright.value(),
+            lead_pre: self.lead_pre.value(),
+            lead_post: self.lead_post.value(),
+            low: self.low.value(),
+            mid: self.mid.value(),
+            high: self.high.value(),
+            resonance: self.resonance.value(),
+            presence: self.presence.value(),
+        }
+    }
+}
+
 impl CabParams {
     fn new(d: &CabSettings) -> Self {
         Self {
@@ -441,7 +549,12 @@ impl BorealParams {
                 tone: self.ember.tone.value(),
                 level: self.ember.level.value(),
             },
+            model: match self.model_a.value() {
+                2 => AmpModel::Rampart,
+                _ => AmpModel::Forge,
+            },
             forge: self.forge_a.settings(),
+            rampart: self.rampart_a.settings(),
             cab: CabSettings {
                 on: self.cab_a.on.value(),
                 level_db: self.cab_a.level.value(),
@@ -539,6 +652,19 @@ mod tests {
             "a_mic_x",
             "a_mic_y",
             "a_mic_distance",
+            "a_model",
+            "a_rampart_channel",
+            "a_rampart_rhythm_pre",
+            "a_rampart_rhythm_post",
+            "a_rampart_crunch",
+            "a_rampart_bright",
+            "a_rampart_lead_pre",
+            "a_rampart_lead_post",
+            "a_rampart_low",
+            "a_rampart_mid",
+            "a_rampart_high",
+            "a_rampart_resonance",
+            "a_rampart_presence",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -550,6 +676,27 @@ mod tests {
         }
         want.sort();
         assert_eq!(ids, want);
+    }
+
+    /// The interface and the parameter agree on where each amp is, and the
+    /// places of the amps to come play FORGE.
+    #[test]
+    fn amp_models_are_where_the_interface_puts_them() {
+        let p = BorealParams::default();
+        for (n, name, model) in [
+            (1, "FORGE", AmpModel::Forge),
+            (2, "RAMPART", AmpModel::Rampart),
+            (3, "-", AmpModel::Forge),
+            (4, "-", AmpModel::Forge),
+        ] {
+            let v = boreal_gui::widgets::model::normalized(n);
+            assert_eq!(p.model_a.preview_plain(v), n as i32);
+            assert_eq!(p.model_a.normalized_value_to_string(v, true), name);
+            let ptr = p.model_a.as_ptr();
+            // SAFETY: test only. `p` outlives `ptr`, and nothing else holds it.
+            unsafe { ptr._internal_set_normalized_value(v) };
+            assert_eq!(p.chain_settings(-12.0, false).model, model);
+        }
     }
 
     /// The new gate keeps the saved projects' values: same identifiers, same
@@ -587,7 +734,12 @@ mod tests {
             // thread holds these parameters.
             unsafe {
                 let d = ptr.default_normalized_value();
-                ptr._internal_set_normalized_value(if d < 0.5 { 1.0 } else { 0.0 });
+                let moved = match id.as_str() {
+                    "a_model" => ptr.preview_normalized(2.0), // the end is an empty place
+                    _ if d < 0.5 => 1.0,
+                    _ => 0.0,
+                };
+                ptr._internal_set_normalized_value(moved);
                 let s = p.chain_settings(-20.0, false);
                 ptr._internal_set_normalized_value(d);
                 assert_ne!(s, base, "{id} does not reach the chain");

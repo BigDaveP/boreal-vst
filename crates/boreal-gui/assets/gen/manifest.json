@@ -1,5 +1,12 @@
 {
   "filmstrips": {
+    "knob_black_r15": {
+      "cell": [
+        44,
+        44
+      ],
+      "frames": 128
+    },
     "knob_chrome_r10_8": {
       "cell": [
         36,
@@ -137,6 +144,14 @@
       "h": 22,
       "w": 12
     },
+    "jewel_ice_r7_2_off": {
+      "h": 72,
+      "w": 72
+    },
+    "jewel_ice_r7_2_on": {
+      "h": 72,
+      "w": 72
+    },
     "jewel_r7_8_off": {
       "h": 74,
       "w": 74
@@ -192,6 +207,22 @@
     "plug_r": {
       "h": 84,
       "w": 84
+    },
+    "rampart_a": {
+      "h": 216,
+      "w": 658
+    },
+    "rampart_lamp_off": {
+      "h": 54,
+      "w": 54
+    },
+    "rampart_lead_on": {
+      "h": 54,
+      "w": 54
+    },
+    "rampart_rhythm_on": {
+      "h": 54,
+      "w": 54
     },
     "rime_body": {
       "h": 265,
@@ -533,6 +564,14 @@
       "h": 46,
       "w": 30
     },
+    "toggle_small_down": {
+      "h": 34,
+      "w": 22
+    },
+    "toggle_small_up": {
+      "h": 34,
+      "w": 22
+    },
     "toggle_up": {
       "h": 46,
       "w": 30
@@ -743,6 +782,15 @@
             19.2,
             31.2
           ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            33.8,
+            38.4,
+            194.4,
+            48
+          ]
         }
       ],
       "image": "forge_a",
@@ -947,6 +995,158 @@
       ],
       "x": 0,
       "y": 0
+    },
+    "rampart_a": {
+      "hits": [
+        {
+          "name": "channel",
+          "rect": [
+            96.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "crunch",
+          "rect": [
+            230.6,
+            153,
+            16.8,
+            18
+          ]
+        },
+        {
+          "name": "bright",
+          "rect": [
+            230.6,
+            172,
+            16.8,
+            18
+          ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            31.4,
+            34.8,
+            189.6,
+            38.4
+          ]
+        }
+      ],
+      "image": "rampart_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 151,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RHYTHM PRE"
+        },
+        {
+          "cx": 198,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RHYTHM POST"
+        },
+        {
+          "cx": 286,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LEAD PRE"
+        },
+        {
+          "cx": 333,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LEAD POST"
+        },
+        {
+          "cx": 389,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LOW"
+        },
+        {
+          "cx": 436,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "MID"
+        },
+        {
+          "cx": 483,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "HIGH"
+        },
+        {
+          "cx": 529,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RES"
+        },
+        {
+          "cx": 576,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "PRES"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 35,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_ice_r7_2_off",
+          "on": "jewel_ice_r7_2_on"
+        },
+        {
+          "cx": 171,
+          "cy": 114,
+          "name": "rhythm",
+          "off": "rampart_lamp_off",
+          "on": "rampart_rhythm_on"
+        },
+        {
+          "cx": 292,
+          "cy": 114,
+          "name": "lead",
+          "off": "rampart_lamp_off",
+          "on": "rampart_lead_on"
+        }
+      ],
+      "toggles": [
+        {
+          "cx": 106,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "CHANNEL",
+          "name": "channel",
+          "up": "toggle_up"
+        },
+        {
+          "cx": 239,
+          "cy": 162,
+          "down": "toggle_small_down",
+          "label": "CRUNCH",
+          "name": "crunch",
+          "up": "toggle_small_up"
+        },
+        {
+          "cx": 239,
+          "cy": 181,
+          "down": "toggle_small_down",
+          "label": "BRIGHT",
+          "name": "bright",
+          "up": "toggle_small_up"
+        }
+      ],
+      "x": 512,
+      "y": 632
     },
     "rime": {
       "hits": [

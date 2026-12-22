@@ -222,12 +222,28 @@ fn controls_do_not_overlap() {
     }
 }
 
+/// RAMPART stands where FORGE does, with its jack in the same place, and
+/// its own controls are apart too.
+#[test]
+fn every_amp_takes_the_same_place() {
+    let objects = &Manifest::embedded().objects;
+    assert_eq!(placed("rampart_a"), placed("forge_a"));
+    assert_eq!(objects["rampart_a"].input, objects["forge_a"].input);
+    let c = controls("rampart_a");
+    assert!(c.len() >= 13, "{c:?}");
+    for (i, (la, a)) in c.iter().enumerate() {
+        for (lb, b) in &c[i + 1..] {
+            assert!(!a.intersects(*b), "{la} {a:?} and {lb} {b:?}");
+        }
+    }
+}
+
 /// No cable passes over a knob, a slider or a button, wherever the TN-1's
 /// cable is, and the last one gets to the amp.
 #[test]
 fn cable_clears_the_controls() {
     let mut zones = Vec::new();
-    for name in ["tn1", "clamp", "ember", "forge_a"] {
+    for name in ["tn1", "clamp", "ember", "forge_a", "rampart_a"] {
         for (label, r) in controls(name) {
             // The plugs are in the TN-1's jacks, and enter the sides of the
             // two treadles.
@@ -453,6 +469,38 @@ fn snapshot_window_at_rest() {
 #[test]
 fn snapshot_window_75() {
     snapshot_at(0.75, "snapshot_window_75");
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_rampart() {
+    let entries = [
+        ("a_model", 1.0 / 3.0, 0.0),
+        ("a_rampart_channel", 1.0, 1.0),
+        ("a_rampart_crunch", 1.0, 1.0),
+        ("a_rampart_rhythm_pre", 0.6, 0.6),
+        ("a_rampart_rhythm_post", 0.5, 0.5),
+        ("a_rampart_lead_pre", 0.6, 0.6),
+        ("a_rampart_lead_post", 0.5, 0.5),
+        ("a_rampart_low", 0.5, 0.5),
+        ("a_rampart_mid", 0.35, 0.5),
+        ("a_rampart_high", 0.65, 0.5),
+        ("a_rampart_resonance", 0.5, 0.5),
+        ("a_rampart_presence", 0.5, 0.5),
+    ];
+    let boreal = BorealUi::new(
+        Box::new(FakeBridge::new(&entries)),
+        Arc::new(Shared::default()),
+        UserSettings::default(),
+    )
+    .with_settings_path(PathBuf::from("unused.toml"));
+    let mut h = Harness::builder()
+        .with_size(vec2(1200.0, 870.0))
+        .with_pixels_per_point(1.0)
+        .wgpu()
+        .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
+    h.run_steps(2);
+    h.snapshot("snapshot_rampart");
 }
 
 #[cfg(feature = "snapshots")]

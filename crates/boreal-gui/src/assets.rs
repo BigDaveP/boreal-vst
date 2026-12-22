@@ -95,7 +95,7 @@ pub struct Object {
     /// A pedal's side jacks, from its top.
     #[serde(default)]
     pub jacks: Option<Jacks>,
-    /// The amp's input jack (`forge_a`).
+    /// The amp's input jack (`forge_a`, `rampart_a`).
     #[serde(default)]
     pub input: Option<[f32; 2]>,
 }
@@ -308,8 +308,11 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "forge_a",
     "forge_glow",
     "jack_nut",
+    "jewel_ice_r7_2_off",
+    "jewel_ice_r7_2_on",
     "jewel_r7_8_off",
     "jewel_r7_8_on",
+    "knob_black_r15",
     "knob_chrome_r10_8",
     "knob_chrome_r14",
     "knob_chrome_r15",
@@ -331,6 +334,10 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "plug_front",
     "plug_l",
     "plug_r",
+    "rampart_a",
+    "rampart_lamp_off",
+    "rampart_lead_on",
+    "rampart_rhythm_on",
     "rime_body",
     "rime_led_off",
     "rime_led_on",
@@ -416,6 +423,8 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "tn1_sharp_arrow_on",
     "tn1_sharp_on",
     "toggle_down",
+    "toggle_small_down",
+    "toggle_small_up",
     "toggle_up",
     "topbar",
     "vfd_glare",

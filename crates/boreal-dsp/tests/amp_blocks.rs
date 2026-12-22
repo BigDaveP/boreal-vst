@@ -397,3 +397,107 @@ fn power_no_alloc() {
     });
     assert!(acc.is_finite());
 }
+
+// ------------------------------------------- blocks shared by the new amps
+
+fn one_stage(s: Stage, sr: f32) -> Cascade {
+    let mut c = Cascade::new(&[s]);
+    c.prepare(sr);
+    c
+}
+
+const FLAT: Stage = Stage {
+    shelf_hz: 0.0,
+    shelf_db: 0.0,
+    drive_db: 0.0,
+    bias: 0.0,
+    lp_hz: 0.0,
+};
+
+#[test]
+fn shelf_keeps_lows_at_its_floor() {
+    let sr = 192_000.0;
+    let s = Stage {
+        shelf_hz: 2_000.0,
+        shelf_db: -18.0,
+        ..FLAT
+    };
+    let gain = |s: Stage, hz: f32| {
+        let mut c = one_stage(s, sr);
+        sine_gain(sr, hz, -60.0, 1.0, 0.5, |v| {
+            let mut b = [v];
+            c.process(&mut b, |_| {});
+            b[0]
+        })
+    };
+    // Relative to the same stage without the shelf (its coupling cap acts
+    // on the lows too).
+    let low = gain(s, 40.0) - gain(FLAT, 40.0);
+    let high = gain(s, 20_000.0) - gain(FLAT, 20_000.0);
+    assert!((low + 18.0).abs() < 0.5, "40 Hz: {low} dB");
+    assert!(high.abs() < 0.5, "20 kHz: {high} dB");
+}
+
+#[test]
+fn cold_stage_clips_one_side_first() {
+    let sr = 192_000.0;
+    let peaks = |bias: f32| {
+        let mut c = one_stage(
+            Stage {
+                drive_db: 12.0,
+                bias,
+                ..FLAT
+            },
+            sr,
+        );
+        let mut y = sine(sr, 220.0, 0.0, 0.5);
+        c.process(&mut y, |_| {});
+        let y = &y[(0.25 * sr) as usize..];
+        (
+            y.iter().fold(0.0f32, |m, v| m.max(*v)),
+            y.iter().fold(0.0f32, |m, v| m.max(-*v)),
+        )
+    };
+    let (warm_up, warm_down) = peaks(0.5);
+    let (cold_up, cold_down) = peaks(-0.9);
+    assert!(warm_up < 0.8 * warm_down, "{warm_up} {warm_down}");
+    assert!(cold_down < 0.5 * cold_up, "{cold_up} {cold_down}");
+}
+
+#[test]
+fn crossover_only_touches_quiet_signals() {
+    let sr = 384_000.0;
+    let gain = |crossover: f64, dbfs: f32| {
+        let mut p = PowerAmp::with_voice(PowerVoice {
+            crossover,
+            ..PowerVoice::FORGE
+        });
+        p.prepare(sr);
+        sine_gain(sr, 1_000.0, dbfs, 0.3, 0.1, |v| p.tick(v))
+    };
+    let quiet = gain(0.2, -60.0) - gain(0.0, -60.0);
+    let loud = gain(0.2, 0.0) - gain(0.0, 0.0);
+    // 1 - 0.2 is -1.9 dB.
+    assert!((quiet + 1.94).abs() < 0.1, "quiet: {quiet} dB");
+    assert!(loud > -1.0, "loud: {loud} dB");
+}
+
+#[test]
+fn rampart_stack_matches_the_spec() {
+    let sr = 192_000.0;
+    // Three-amps spec, §4.4: every knob at 5.
+    for (hz, want) in [
+        (80.0, -5.0),
+        (200.0, -6.0),
+        (400.0, -8.7),
+        (650.0, -9.4),
+        (1_000.0, -8.2),
+        (2_500.0, -5.2),
+        (6_000.0, -4.4),
+    ] {
+        let mut t = ToneStack::new(ToneStackValues::RAMPART);
+        t.prepare(sr);
+        let g = sine_gain(sr, hz, -20.0, 0.5, 0.25, |v| t.tick(v));
+        assert!((g - want).abs() < 0.5, "{hz} Hz: {g} dB, spec {want}");
+    }
+}

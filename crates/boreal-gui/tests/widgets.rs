@@ -739,3 +739,39 @@ fn knob_wheel_at_limit_is_silent() {
     r.frames(60);
     assert!(r.bridge.calls().is_empty(), "{:?}", r.bridge.calls());
 }
+
+/// A click on the amp's name puts the next amp in its place, and the first
+/// one back after the last. Each amp keeps its own controls.
+#[test]
+fn the_name_changes_the_amp() {
+    let mut e = entries();
+    e.push(("a_model", 0.0, 0.0));
+    e.push(("a_rampart_lead_pre", 0.8, 0.6));
+    e.push(("a_rampart_channel", 1.0, 1.0));
+    e.push(("a_rampart_crunch", 0.0, 1.0));
+    e.push(("a_rampart_bright", 0.0, 0.0));
+    let mut r = rig_with(&e);
+    r.click(hit_at("forge_a", "name"));
+    assert!((r.value("a_model") - 1.0 / 3.0).abs() < 1e-6);
+    assert_eq!(
+        r.bridge.calls().first(),
+        Some(&Call::Begin("a_model".into()))
+    );
+    assert_eq!(r.knob_frame(knob_at("rampart_a", "LEAD PRE")), 102); // round(0.8 · 127)
+
+    // RAMPART's switches, where FORGE has nothing or something else.
+    for (hit, id, before) in [
+        ("channel", "a_rampart_channel", 1.0),
+        ("crunch", "a_rampart_crunch", 0.0),
+        ("bright", "a_rampart_bright", 0.0),
+    ] {
+        assert_eq!(r.value(id), before, "{id}");
+        r.click(hit_at("rampart_a", hit));
+        assert_eq!(r.value(id), 1.0 - before, "{id}");
+    }
+    assert_eq!(r.value("a_forge_channel"), 0.0, "FORGE is untouched");
+
+    r.click(hit_at("rampart_a", "name"));
+    assert_eq!(r.value("a_model"), 0.0);
+    assert_eq!(r.knob_frame(knob_at("forge_a", "GAIN")), 13);
+}
