@@ -4,6 +4,7 @@
 pub mod app;
 pub mod assets;
 pub mod ballistics;
+pub mod board;
 pub mod bridge;
 pub mod i18n;
 pub mod live;
@@ -16,6 +17,7 @@ pub mod views;
 pub mod widgets;
 
 pub use app::{BorealApp, BorealUi, ScaleRequest};
+pub use board::Board;
 pub use bridge::{Bridge, NiceBridge};
 pub use i18n::{Lang, Text, tr};
 pub use settings::{UiScale, UserSettings};

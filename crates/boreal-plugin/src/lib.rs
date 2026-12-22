@@ -3,6 +3,7 @@
 //! interface, and opens the editor.
 
 pub mod params;
+pub mod state;
 
 use boreal_dsp::calibration::CalibrationMeter;
 use boreal_dsp::chain::Chain;
@@ -174,6 +175,10 @@ impl Plugin for Boreal {
             self.user,
             UserSettings::default_path(),
         )
+    }
+
+    fn filter_state(state: &mut PluginState) {
+        state::prepare(state);
     }
 
     fn activate(

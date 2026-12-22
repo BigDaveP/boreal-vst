@@ -10,7 +10,11 @@ use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
+use boreal_gui::Board;
 use nice_plug::prelude::*;
+use std::sync::RwLock;
+
+use crate::state::Kept;
 
 /// CLAMP threshold range, dB, and release range, ms.
 const CLAMP_THRESH_DB: (f32, f32) = (-90.0, -20.0);
@@ -39,6 +43,14 @@ fn db(name: &str, default: f32, (min, max): (f32, f32)) -> FloatParam {
 
 #[derive(Params)]
 pub struct BorealParams {
+    /// The pedals and their order, before and after the amp (rule R50).
+    /// Never read by the audio thread.
+    #[persist = "board"]
+    pub board: RwLock<Board>,
+    /// What a later version saved (see [`crate::state`]).
+    #[persist = "kept"]
+    pub(crate) kept: RwLock<Kept>,
+
     #[id = "out_volume"]
     pub out_volume: FloatParam,
 
@@ -146,6 +158,8 @@ impl Default for BorealParams {
     fn default() -> Self {
         let d = ChainSettings::default();
         Self {
+            board: RwLock::default(),
+            kept: RwLock::default(),
             out_volume: db("Output Volume", d.out_db, OUT_RANGE_DB),
             clamp: ClampParams::new(d.clamp_on, &d.clamp),
             ember: EmberParams::new(d.ember_on, &d.ember),

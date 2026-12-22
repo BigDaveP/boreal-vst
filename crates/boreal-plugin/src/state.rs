@@ -1,0 +1,179 @@
+//! What a project holds besides the parameters: the board, and whatever a
+//! later version saved that this one does not know (rule R50).
+//!
+//! The framework drops the parameters and fields it does not know, and
+//! leaves a field the project does not have as it was. [`prepare`] runs
+//! before it reads a project and closes both gaps.
+
+use crate::params::BorealParams;
+use boreal_gui::Board;
+use nice_plug::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+/// Keys of the persisted fields of [`BorealParams`]. Final.
+pub const BOARD: &str = "board";
+pub const KEPT: &str = "kept";
+
+/// Parameters and fields of a later version, written back on save. That
+/// version finds them there again.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Kept {
+    /// Values as the framework writes them (it does not export their type).
+    #[serde(default)]
+    params: BTreeMap<String, Value>,
+    #[serde(default)]
+    fields: BTreeMap<String, String>,
+}
+
+fn known_params() -> &'static BTreeSet<String> {
+    static IDS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let ids = BorealParams::default().param_map();
+        ids.into_iter().map(|(id, _, _)| id).collect()
+    })
+}
+
+fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("plain data")
+}
+
+/// Readies a project's state for this version: what an earlier build had put
+/// aside goes back to its place, what this one does not know is put aside,
+/// and a project without a board, or with one that cannot be read, gets the
+/// default one.
+pub fn prepare(state: &mut PluginState) {
+    let mut kept: Kept = state
+        .fields
+        .remove(KEPT)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    // What the project holds itself is more recent than what was put aside.
+    for (id, value) in std::mem::take(&mut kept.params) {
+        if let (false, Ok(value)) = (
+            state.params.contains_key(&id),
+            serde_json::from_value(value),
+        ) {
+            state.params.insert(id, value);
+        }
+    }
+    for (key, value) in std::mem::take(&mut kept.fields) {
+        state.fields.entry(key).or_insert(value);
+    }
+
+    let known = known_params();
+    for (id, value) in std::mem::take(&mut state.params) {
+        if known.contains(&id) {
+            state.params.insert(id, value);
+        } else if let Ok(value) = serde_json::to_value(value) {
+            kept.params.insert(id, value);
+        }
+    }
+    let board = state.fields.remove(BOARD);
+    kept.fields = std::mem::take(&mut state.fields);
+
+    let board = board.and_then(|s| Board::from_json(&s)).unwrap_or_default();
+    state.fields.insert(BOARD.to_owned(), json(&board));
+    state.fields.insert(KEPT.to_owned(), json(&kept));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Boreal;
+
+    fn project(params: &[(&str, f32)], fields: &[(&str, &str)]) -> PluginState {
+        let params: BTreeMap<_, _> = params
+            .iter()
+            .map(|&(id, v)| (id, serde_json::json!({ "f32": v })))
+            .collect();
+        let fields: BTreeMap<_, _> = fields.iter().copied().collect();
+        serde_json::from_value(serde_json::json!({ "params": params, "fields": fields })).unwrap()
+    }
+
+    /// Opens `state` in `p`, as the framework does, and returns the fields
+    /// the project is then saved with.
+    fn open(p: &BorealParams, mut state: PluginState) -> BTreeMap<String, String> {
+        <Boreal as Plugin>::filter_state(&mut state);
+        p.deserialize_fields(&state.fields);
+        p.serialize_fields()
+    }
+
+    /// The keys are final.
+    #[test]
+    fn field_keys_are_final() {
+        let keys: Vec<String> = BorealParams::default()
+            .serialize_fields()
+            .into_keys()
+            .collect();
+        assert_eq!(keys, ["board", "kept"]);
+    }
+
+    /// A project saved before the board existed opens with the board it was
+    /// made on, even in a plugin that held another one.
+    #[test]
+    fn an_old_project_gets_the_default_board() {
+        let p = BorealParams::default();
+        p.board.write().unwrap().before.pop();
+        assert_ne!(*p.board.read().unwrap(), Board::default());
+        open(&p, project(&[("ember_drive", 7.7)], &[]));
+        assert_eq!(*p.board.read().unwrap(), Board::default());
+
+        p.board.write().unwrap().before.pop();
+        open(&p, project(&[], &[(BOARD, "not a board")]));
+        assert_eq!(*p.board.read().unwrap(), Board::default());
+    }
+
+    #[test]
+    fn a_saved_board_opens_with_both_parts() {
+        let board = r#"{"version":1,"before":[{"pedal":"tn1"},{"pedal":"ember"}],"after":[{"pedal":"x.tide"},{"pedal":"clamp"}]}"#;
+        let p = BorealParams::default();
+        let saved = open(&p, project(&[], &[(BOARD, board)]));
+        assert_eq!(saved[BOARD], board);
+        assert_eq!(p.board.read().unwrap().after.len(), 2);
+    }
+
+    /// A later version's project, opened and saved here twice: its
+    /// parameters and fields are all there, and this version's are not put
+    /// aside with them.
+    #[test]
+    fn a_later_versions_parameters_come_back() {
+        let p = BorealParams::default();
+        let first = open(
+            &p,
+            project(
+                &[("tide_rate", 3.5), ("ember_drive", 7.7)],
+                &[("looper", "[1,2]")],
+            ),
+        );
+        let mut again = project(&[("ember_drive", 2.0)], &[]);
+        again.fields = first;
+        let saved = open(&p, again);
+        let kept: Kept = serde_json::from_str(&saved[KEPT]).unwrap();
+        assert_eq!(kept.params.keys().collect::<Vec<_>>(), ["tide_rate"]);
+        assert_eq!(kept.params["tide_rate"], serde_json::json!({ "f32": 3.5 }));
+        assert_eq!(kept.fields["looper"], "[1,2]");
+        assert_eq!(kept.fields.len(), 1);
+
+        // Another project in the same plugin does not inherit them.
+        let other = open(&p, project(&[], &[]));
+        let kept: Kept = serde_json::from_str(&other[KEPT]).unwrap();
+        assert!(kept.params.is_empty() && kept.fields.is_empty());
+    }
+
+    /// The version that knows a parameter put aside finds it at its place;
+    /// a value the project holds itself wins.
+    #[test]
+    fn what_was_put_aside_returns_to_its_place() {
+        let kept = r#"{"params":{"ember_drive":{"f32":3.0},"ember_tone":{"f32":4.0}},"fields":{}}"#;
+        let mut state = project(&[("ember_tone", 9.0)], &[(KEPT, kept)]);
+        prepare(&mut state);
+        let value = |id: &str| serde_json::to_value(&state.params[id]).unwrap()["f32"].as_f64();
+        assert_eq!(
+            (value("ember_drive"), value("ember_tone")),
+            (Some(3.0), Some(9.0))
+        );
+    }
+}

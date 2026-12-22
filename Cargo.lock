@@ -314,6 +314,8 @@ dependencies = [
  "boreal-gui",
  "nice-plug",
  "nice-plug-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
