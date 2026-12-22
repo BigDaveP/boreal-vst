@@ -1,6 +1,6 @@
 //! Cabinet: impulse-response loading, zero-latency convolution, and the
-//! [`Cab`] processor with its embedded default IR (4x12, V30 speakers,
-//! dynamic mic; see `ASSETS.md` for its source and licence).
+//! [`Cab`] processor with its embedded default IR (a 4x12 of 12-inch guitar
+//! speakers, dynamic mic; see `ASSETS.md` for its source and licence).
 
 pub mod convolver;
 pub mod ir;
@@ -44,7 +44,7 @@ impl Default for CabSettings {
 }
 
 /// Cabinet simulation: convolution with the current IR (the embedded 4x12
-/// V30 by default, or a user IR), output level, and a bypass that
+/// by default, or a user IR), output level, and a bypass that
 /// crossfades over 5 ms.
 ///
 /// The convolver keeps running while the cabinet is off, so switching it

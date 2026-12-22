@@ -94,7 +94,7 @@ Règle : la couleur vient des objets. L'interface autour reste dans la nuit. L'o
 - Footswitch : clic pour activer ou contourner. Lampe allumée = actif.
 - Glisser une pédale pour la déplacer (les câbles suivent), glisser une unité de rack pour la réordonner, glisser le micro sur le haut-parleur.
 - Clic sur le logo d'un ampli pour changer de modèle.
-- Tout est automatisable dans Ableton et assignable en **MIDI learn** (clic droit), ce qui permet de piloter la wah et la whammy avec une pédale d'expression.
+- Tout est automatisable dans Ableton et assignable en **MIDI learn** (clic droit), ce qui permet de piloter la wah et le pitch shifter avec une pédale d'expression.
 - Raccourcis : `T` accordeur, `L` looper.
 - Pas d'animation décorative : seules les aiguilles, LEDs et afficheurs bougent, parce qu'ils mesurent le son.
 - **Les VU-mètres ont de l'inertie**, comme une vraie aiguille : un ressort amorti (ωn = 16,7 rad/s, ζ = 0,8), soit environ 300 ms pour monter et un léger dépassement de 1,5 % avant de se poser. L'aiguille de l'accordeur suit le même modèle, plus lent et sans dépassement (8 rad/s, ζ = 1). Avec « réduire les animations », les aiguilles sautent à leur valeur.
