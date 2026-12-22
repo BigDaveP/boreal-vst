@@ -1,11 +1,11 @@
-"""Mockups of the pedal case, made for a hundred pedals: python3 tools/art/case_mockup.py <out dir>.
+"""Mockups of the pedal case, made for a hundred pedals in twenty categories: python3 tools/art/case_mockup.py <out dir>.
 
-A road case open under the rig: the families are sewn in its lid, the pedals lie in its compartments.
-famille:   one family open, a compartment per kind of pedal, from the softest to the hardest.
-recherche: a word typed, the matching pedals of every family.
+A road case open under the rig: the categories are in its lid, the pedals lie in its foam.
+categorie: one category open, from the softest pedal to the hardest.
+recherche: a word typed, the matching pedals of every category.
 debut:     the first twelve pedals, all in sight.
 
-The pedals with a number for a name do not exist: they stand for those to come. So do the counts.
+The pedals with a number for a name do not exist: they stand for those to come.
 """
 import math
 import os
@@ -15,13 +15,19 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_mockup as bm
 import board_pedals as bp
+import case_textures
 import kit
-from gear2 import corners, f
-from picker_mockup import (CASE_DEFS, H, INK, SOFT, W, box, frame, pedal, pointer, run, tape, text)
+from gear2 import f
+from picker_mockup import CASE_DEFS, H, INK, SOFT, W, box, frame, pedal, pointer, run, text
 
-TOP = 252
-FAMILIES = [('Habituelles', '#3a3d42', 9), ('Accord et dynamique', '#24435a', 14), ('Filtre et hauteur', '#4a2f5e', 19),
-            ('Saturation', '#6b2d1c', 28), ('Modulation', '#1d5149', 21), ('Espace', '#2c3566', 18)]
+# The kinds of sound share a colour; a category is one word a guitarist would say.
+BLUE, BRICK, PURPLE, GREEN, INDIGO = '#2b526f', '#87391f', '#5d3a77', '#22695d', '#3a4690'
+CATEGORIES = [('Accordeur', BLUE), ('Noise gate', BLUE), ('Compresseur', BLUE), ('Égaliseur', BLUE),
+              ('Boost', BRICK), ('Overdrive', BRICK), ('Distorsion', BRICK), ('Fuzz', BRICK),
+              ('Wah', PURPLE), ('Filtre', PURPLE), ('Octaver', PURPLE), ('Whammy', PURPLE), ('Harmoniseur', PURPLE),
+              ('Chorus', GREEN), ('Phaser', GREEN), ('Flanger', GREEN), ('Trémolo', GREEN), ('Vibrato', GREEN),
+              ('Delay', INDIGO), ('Reverb', INDIGO)]
+COLOR = dict(CATEGORIES)
 PAINTS = ['sage', 'char', 'mustard', 'plum', 'coal', 'sea', 'indigo', 'rose', 'cream', 'steel', 'red', 'ember']
 KNOBS = ['DRIVE', 'LEVEL', 'TONE', 'MIX']
 
@@ -57,12 +63,8 @@ def star(cx, cy, r, on=True):
     return f'<polygon points="{pts}" style="fill:{"var(--ember-500)" if on else "none"};stroke:{"var(--ember-500)" if on else INK}" stroke-width="1.6" stroke-linejoin="round"/>'
 
 
-def felt(x, y, w, h, color, rx=5):
-    return ''.join(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{c}"/>' for c in (color, 'url(#felt)', 'url(#well)'))
-
-
 def search(x, y, w, typed=''):
-    g = [f'<rect x="{x}" y="{y}" width="{w}" height="34" rx="5" fill="#0a0c0f" style="stroke:{"var(--ember-500)" if typed else "var(--ink-300)"}" stroke-width="{2 if typed else 1.2}"/>',
+    g = [f'<rect x="{x}" y="{y}" width="{w}" height="33" rx="4" fill="#0a0c0f" style="stroke:{"var(--ember-500)" if typed else "var(--ink-300)"}" stroke-width="{2 if typed else 1.2}"/>',
          f'<circle cx="{x + 18}" cy="{y + 16}" r="5.5" fill="none" style="stroke:{SOFT}" stroke-width="1.8"/><path d="M{x + 22} {y + 20} l5 5" style="stroke:{SOFT}" stroke-width="1.8"/>',
          text(x + 34, y + 22, typed or 'Chercher un nom ou un son', 14.5, INK if typed else SOFT, 600 if typed else 500)]
     if typed:
@@ -70,168 +72,165 @@ def search(x, y, w, typed=''):
     return ''.join(g)
 
 
-LID, BODY, FRONT = 238, 326, 832           # y of the lid's edge, of the hinges, of the front wall
-IN = (30, 340, 1140, 482)                  # the inside of the box: x, y, w, h
+LID, BODY, FRONT = 226, 372, 816           # y of the lid's far edge, of the hinges, of the front wall
+IN = (32, 392, 1136, 412)                  # the inside of the box: x, y, w, h
+LABEL_W, LABEL_H, LABEL_GAP = 103, 33, 6
 
 
-def patch(x, y, w, h, color, name, count, on, dim):
-    """A felt label sewn in the lid: a family."""
-    lines = [name] if ' et ' not in name else [name.split(' et ')[0], 'et ' + name.split(' et ')[1]]
-    g = [felt(x, y, w, h, color, 6)]
-    if on:
-        g.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#fff" fill-opacity=".13"/>')
-    g.append(f'<rect x="{x + 4}" y="{y + 4}" width="{w - 8}" height="{h - 8}" rx="4" fill="none" stroke="{'#f4e9d4' if on else '#fff'}" '
-             f'stroke-opacity="{.95 if on else .28}" stroke-width="{1.8 if on else 1.2}" stroke-dasharray="6 4"/>')
-    top = y + h / 2 + (5 if len(lines) == 1 else -4)
-    g += [text(x + 14, top + 18 * k, line, 14.5, INK, 700) for k, line in enumerate(lines)]
-    g.append(text(x + w - 13, top, str(count), 14.5, INK, 600, 'end'))
-    return f'<g opacity="{dim}">{"".join(g)}</g>'
+def aluminium(d, w=13):
+    """A ribbed aluminium edge along the path."""
+    ribs = [(w, '#3a3f45'), (w - 1.4, '#c3c8cd'), (w - 4, '#868d95'), (w - 5.6, '#e3e6e9'), (w - 9, '#959ca4'), (w - 10.6, '#d3d7db')]
+    return '<g fill="none" stroke-linejoin="round">' + ''.join(f'<path d="{d}" stroke="{c}" stroke-width="{f(k)}"/>' for k, c in ribs) + f'<path d="{d}" stroke="url(#case-brushed)" stroke-width="{w}"/></g>'
+
+
+def rivet(x, y):
+    return f'<circle cx="{x}" cy="{y}" r="2.6" fill="url(#kit-screw)" stroke="#3a3f45" stroke-width=".7"/>'
+
+
+def label(x, y, name, color, state='on', w=LABEL_W, h=LABEL_H):
+    """A category's label in the lid. `state`: on, open (the category shown) or off (nothing to show)."""
+    fill, ink = ('#efe8d8', '#17181a') if state == 'open' else (color, INK)
+    body = (f'<g filter="url(#dropsm)"><rect x="{f(x)}" y="{y}" width="{w}" height="{h}" rx="4" fill="{fill}"/></g>'
+            f'<rect x="{f(x)}" y="{y}" width="{w}" height="{h}" rx="4" fill="url(#case-carpet)" fill-opacity=".6"/>'
+            f'<path d="M{f(x + 3)} {y + .8} h{w - 6}" stroke="#fff" stroke-opacity=".3" stroke-width="1.2"/>'
+            + text(x + w / 2, y + h / 2 + 5, name, 14, ink, 700 if state == 'open' else 600, 'middle'))
+    return body if state != 'off' else f'<rect x="{f(x)}" y="{y}" width="{w}" height="{h}" rx="4" fill="#15171a"/><g opacity=".38">{body}</g>'
 
 
 def latch(cx, y):
-    """A butterfly latch, half on the front wall."""
-    return (f'<g filter="url(#dropsm)"><rect x="{cx - 34}" y="{y}" width="68" height="34" rx="4" fill="url(#chromeV)" stroke="#23272c"/>'
-            f'<rect x="{cx - 27}" y="{y + 6}" width="54" height="22" rx="3" fill="#15171a"/>'
-            f'<ellipse cx="{cx}" cy="{y + 17}" rx="19" ry="7" fill="url(#chromeLin)" stroke="#23272c"/><circle cx="{cx}" cy="{y + 17}" r="3.4" fill="#2b2f35"/></g>')
+    """A butterfly latch in its recessed dish."""
+    return (f'<g filter="url(#dropsm)"><rect x="{cx - 46}" y="{y}" width="92" height="50" rx="6" fill="url(#chromeV)" stroke="#2c3036"/></g>'
+            f'<rect x="{cx - 35}" y="{y + 8}" width="70" height="34" rx="4" fill="#101214"/><rect x="{cx - 35}" y="{y + 8}" width="70" height="34" rx="4" fill="url(#hole)"/>'
+            f'<rect x="{cx - 9}" y="{y + 2}" width="18" height="20" rx="3" fill="url(#chromeV)" stroke="#2c3036" stroke-width=".8"/>'
+            f'<path d="M{cx} {y + 27} C {cx - 12} {y + 14}, {cx - 30} {y + 17}, {cx - 30} {y + 27} S {cx - 12} {y + 40}, {cx} {y + 27} C {cx + 12} {y + 14}, {cx + 30} {y + 17}, {cx + 30} {y + 27} S {cx + 12} {y + 40}, {cx} {y + 27} Z" fill="url(#chromeLin)" stroke="#2c3036"/>'
+            f'<circle cx="{cx}" cy="{y + 27}" r="5" fill="url(#kit-screw)" stroke="#2c3036"/>'
+            + ''.join(rivet(cx + dx, y + dy) for dx in (-40, 40) for dy in (7, 43)))
 
 
 def hinge(cx):
-    knuckles = ''.join(f'<rect x="{cx - 38 + k * 19}" y="{BODY - 6}" width="18" height="12" rx="3" fill="url(#chromeV)" stroke="#23272c" stroke-width=".8"/>' for k in range(4))
-    return f'<g filter="url(#dropsm)">{knuckles}</g>'
+    return (f'<g filter="url(#dropsm)"><rect x="{cx - 34}" y="{BODY - 13}" width="68" height="26" rx="3" fill="#1a1c1f" stroke="#4b5159"/>'
+            f'<rect x="{cx - 30}" y="{BODY - 4}" width="60" height="8" rx="4" fill="url(#chromeV)"/></g>'
+            + ''.join(rivet(cx + dx, BODY + dy) for dx in (-24, 24) for dy in (-8.5, 8.5)))
 
 
-def flight_case(active, counts, typed=''):
-    """The rig, and the road case open under it: the families are sewn in the lid."""
-    rig = ['tn1', 'clamp', None, 'ember', 'amp', 'orbit']
-    line, hole = run(rig, 146, 80, amp_w=310, gap=34)
+def ball_corner(x, side):
+    """The steel ball corner at the foot of the case; `side`: 1 left, -1 right."""
+    e = lambda dx: x + side * dx
+    return (f'<g filter="url(#dropsm)"><path d="M{e(0)} {FRONT + 6} L{e(26)} {FRONT + 12} L{e(34)} {FRONT + 26} L{e(58)} {FRONT + 34} L{e(64)} {H + 4} L{e(0)} {H + 4} Z" fill="url(#chromeV)" stroke="#2c3036" stroke-linejoin="round"/>'
+            f'<circle cx="{e(16)}" cy="{H - 12}" r="15" fill="url(#ball)" stroke="#2c3036"/></g>'
+            + rivet(e(17), FRONT + 18) + rivet(e(46), FRONT + 42))
+
+
+def flight_case(shown, state, lining, typed=''):
+    """The rig, and the road case open under it. `shown`: the categories in the lid; `state(name)`: their
+    labels' states; `lining`: the colour of the carpet. Returns what is under the pedals, what is over, and
+    the empty place on the board."""
+    line, hole = run(['tn1', 'clamp', None, 'ember', 'amp', 'orbit'], 140, 78, amp_w=300, gap=34)
     hx, hy, hw, hh = hole
+    ix, iy, iw, ih = IN
+    lid = f'M46 {LID + 6} H{W - 46} L{W - 16} {BODY} H16 Z'
     g = [f'<rect y="56" width="{W}" height="{H - 56}" fill="url(#rails)"/>', line,
-         f'<rect x="{f(hx)}" y="{f(hy)}" width="{f(hw)}" height="{f(hh)}" rx="6" style="fill:var(--ember-500);stroke:var(--ember-500)" fill-opacity=".14" stroke-width="2"/>']
-    # the lid leans back: narrower at its far edge
-    g.append(f'<path d="M34 {LID} H{W - 34} L{W - 10} {BODY} H10 Z" fill="#101215" stroke="url(#chromeLin)" stroke-width="5" stroke-linejoin="round"/>'
-             f'<path d="M44 {LID + 7} H{W - 44} L{W - 25} {BODY - 4} H25 Z" fill="#1b1e22"/><path d="M44 {LID + 7} H{W - 44} L{W - 25} {BODY - 4} H25 Z" fill="url(#felt)"/>')
-    pw, x = 135, 48
-    for i, ((name, color, _), count) in enumerate(zip(FAMILIES, counts)):
-        dim = 1 if count else .4
-        g.append(patch(x, LID + 15, pw, 56, color, name, count, i == active, dim))
-        x += pw + 7
-    g.append(search(W - 298, LID + 26, 250, typed))
-    # the box: metal rim, deep walls, front wall with its latches and handle
+         f'<rect x="{f(hx)}" y="{f(hy)}" width="{f(hw)}" height="{f(hh)}" rx="6" style="fill:var(--ember-500);stroke:var(--ember-500)" fill-opacity=".14" stroke-width="2"/>',
+         f'<path d="{lid}" fill="#000" filter="url(#drop)"/><path d="{lid}" fill="url(#case-foam)"/><path d="{lid}" fill="url(#lidShade)"/>', aluminium(lid)]
+    # first line of the lid: everything, the usual ones, and the search; then the categories
+    x0, y = (W - 10 * LABEL_W - 9 * LABEL_GAP) / 2, LID + 15
+    g.append(label(x0, y, 'Tout', '#4a4f56', state('Tout')) + label(x0 + LABEL_W + LABEL_GAP, y, 'Habituelles', '#4a4f56', state('Habituelles')))
+    g.append(search(round(x0 + 7 * (LABEL_W + LABEL_GAP)), y, 3 * LABEL_W + 2 * LABEL_GAP, typed))
+    for i, name in enumerate(shown):
+        g.append(label(x0 + (i % 10) * (LABEL_W + LABEL_GAP), y + (1 + i // 10) * (LABEL_H + 6), name, COLOR[name], state(name)))
+    # the box: laminate outside, aluminium edges, carpet inside
+    g.append(f'<rect x="10" y="{BODY}" width="{W - 20}" height="{H - BODY + 10}" fill="#1b1d20"/><rect x="10" y="{BODY}" width="{W - 20}" height="{H - BODY + 10}" fill="url(#case-laminate)"/>'
+             f'<rect x="{ix - 8}" y="{iy - 8}" width="{iw + 16}" height="{ih + 16}" fill="#060708"/>'
+             + ''.join(f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="3" fill="{c}"/>' for c in (lining, 'url(#case-carpet)', 'url(#well)')))
+    g.append(aluminium(f'M17 {BODY + 7} H{W - 17} V{FRONT} H17 Z'))
+    g += [hinge(210), hinge(W - 210)]
+    over = (ball_corner(4, 1) + ball_corner(W - 4, -1) + latch(250, FRONT - 6) + latch(W - 250, FRONT - 6)
+            + f'<g filter="url(#dropsm)"><rect x="498" y="{FRONT + 10}" width="204" height="40" rx="5" fill="url(#chromeV)" stroke="#2c3036"/>'
+              f'<rect x="510" y="{FRONT + 16}" width="180" height="28" rx="4" fill="#0c0d0f"/><rect x="528" y="{FRONT + 21}" width="144" height="17" rx="8.5" fill="#23262a"/>'
+              f'<rect x="528" y="{FRONT + 21}" width="144" height="17" rx="8.5" fill="url(#case-laminate)"/><path d="M536 {FRONT + 23} h128" stroke="#fff" stroke-opacity=".22" stroke-width="1.4"/></g>'
+            + ''.join(rivet(x, FRONT + y) for x in (504, 696) for y in (16, 44)))
+    return g, over, hole
+
+
+def strip(cx, y, s):
+    """A printed label, straight."""
+    w = 20 + len(s) * 7.4
+    return (f'<rect x="{f(cx - w / 2)}" y="{f(y)}" width="{f(w)}" height="21" rx="2" fill="#e6dfcf" filter="url(#dropsm)"/>'
+            + text(cx, y + 15, s, 13, '#17181a', 700, 'middle'))
+
+
+def lay(face_or_name, cx, cy, w, out=False):
+    """A pedal in its hole of the foam; `out`: only the hole."""
+    name = isinstance(face_or_name, str)
+    bw, bh = box(face_or_name, w) if name else (w, w * kit.H / kit.W)
+    hole = (well(cx, cy, bw, bh) + f'<path d="M{f(cx - bw / 2 + 3)} {f(cy + bh / 2 + 3.6)} h{f(bw - 6)}" stroke="#fff" stroke-opacity=".25" stroke-width="1.2"/>')
+    return hole if out else hole + (pedal(face_or_name, cx, cy, w) if name else face_at(face_or_name, cx, cy, w))
+
+
+DEFS = (CASE_DEFS + case_textures.defs()
+        + '<linearGradient id="lidShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".05"/><stop offset=".6" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>'
+          '<radialGradient id="ball" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#fdfdfd"/><stop offset=".35" stop-color="#b9bfc5"/><stop offset=".75" stop-color="#5d646c"/><stop offset="1" stop-color="#2b2f34"/></radialGradient>')
+NAMES = [n for n, _ in CATEGORIES]
+
+
+def categorie():
+    g, over, _ = flight_case(NAMES, lambda n: 'open' if n == 'Fuzz' else 'on', '#5b2717')
     ix, iy, iw, ih = IN
-    g.append(f'<rect x="8" y="{BODY}" width="{W - 16}" height="{H - BODY - 4}" rx="10" fill="#0b0c0e" stroke="#33383f"/>'
-             f'<rect x="13" y="{BODY + 4}" width="{W - 26}" height="{FRONT - BODY + 2}" rx="6" fill="none" stroke="url(#chromeLin)" stroke-width="4"/>'
-             f'<rect x="{ix - 12}" y="{iy - 7}" width="{iw + 24}" height="{ih + 14}" rx="5" fill="#050607"/>')
-    g += [hinge(170), hinge(W - 170)]
-    wall = (corners(8, BODY, W - 16, H - BODY - 4, 24) + latch(230, FRONT - 6) + latch(W - 230, FRONT - 6)
-            + f'<g filter="url(#dropsm)"><rect x="512" y="{FRONT + 7}" width="176" height="18" rx="9" fill="#17191c" stroke="#3a3f46"/>'
-              f'<rect x="498" y="{FRONT + 5}" width="26" height="22" rx="4" fill="url(#chromeV)"/><rect x="676" y="{FRONT + 5}" width="26" height="22" rx="4" fill="url(#chromeV)"/></g>')
-    return g, wall, hole
-
-
-def tray(x, y, w, h, color):
-    """A compartment: its lining, sunk between the partitions."""
-    return (felt(x, y, w, h, color, 4)
-            + f'<path d="M{x + 3} {y + h - .8} h{w - 6}" stroke="#fff" stroke-opacity=".2" stroke-width="1.4"/>'
-              f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="2"/>')
-
-
-def harder(x0, x1, y):
-    """Along a compartment: the pedals go from the softest to the hardest."""
-    return f'<path d="M{f(x0)} {y + 3} L{f(x1)} {y - 3} V{y + 5} L{f(x0)} {y + 4} Z" fill="#f4e9d4" fill-opacity=".5"/>'
-
-
-def famille():
-    active = 3
-    g, wall, _ = flight_case(active, [n for *_, n in FAMILIES])
-    ix, iy, iw, ih = IN
-    color, w, step = FAMILIES[active][1], 70, 80
-    rnd, number, spots = random.Random(8), 1, {}
-    rh = (ih - 16) / 3
-    rows = [[('Overdrive', 9, {3: 'ember'})], [('Distorsion', 8, {6: 'anvil'})], [('Boost', 5, {}), ('Fuzz', 6, {3: 'burr'})]]
-    for r, row in enumerate(rows):
-        y, x = iy + r * (rh + 8), ix
-        for c, (kind, count, ours) in enumerate(row):
-            tw = iw if len(row) == 1 else (514, iw - 522)[c]
-            left = 104 if len(row) == 1 else 88
-            g.append(tray(x, round(y), tw, round(rh), color))
-            g.append(tape(x + left / 2 + 6, y + rh / 2 - 12, kind, (-3, 2, -2, 3)[r + c]))
-            cy, first = y + rh / 2 - 5, x + left + 48
-            for k in range(count):
-                cx = first + k * step
-                g.append(well(cx, cy, w, w * kit.H / kit.W))
-                if ours.get(k) == 'burr':
-                    spots['burr'] = (cx, cy)
-                elif k in ours:
-                    g.append(face_at(bm.FACES['anvil'](), cx, cy, w) if ours[k] == 'anvil' else '')
-                else:
-                    g.append(face_at(stand_in(number, rnd), cx, cy, w))
-                    number += 1
-            g.append(harder(first - w / 2, first + (count - 1) * step + w / 2, y + rh - 10))
-            if r == 0:
-                g.append(text(first + (count - 1) * step + w / 2 + 12, y + rh - 7, 'Du plus doux au plus féroce', 13.5, '#f4e9d4', 600))
-            x += tw + 8
-    g.append(wall)
-    # the pedal under the pointer comes out of the foam, its paper tag tied to it
-    cx, cy = spots['burr'][0], spots['burr'][1] - 30
-    tx, ty, ink = cx - 346, cy - 66, '#17181a'
-    g.append(f'<g transform="rotate(-1.5 {tx + 262} {ty})"><path d="M{tx + 242} {ty} H{tx} V{ty + 134} H{tx + 242} L{tx + 262} {ty + 112} V{ty + 22} Z" fill="#e9e1cf" filter="url(#drop)"/>'
-             f'<circle cx="{tx + 247}" cy="{ty + 67}" r="5" fill="#0c0d0f"/>'
-             + text(tx + 20, ty + 34, 'BURR', 20, ink, 800, width=115) + star(tx + 216, ty + 27, 10, False).replace('stroke:' + INK, 'stroke:' + ink)
-             + text(tx + 20, ty + 60, 'Épais et rugueux, au bord', 14.5, '#3a3a38', 500) + text(tx + 20, ty + 79, 'de la panne.', 14.5, '#3a3a38', 500)
-             + f'<path d="M{tx + 21} {ty + 100} l11 6.5 l-11 6.5 Z" fill="{ink}"/>' + text(tx + 39, ty + 112, 'Écouter', 15, ink, 700) + '</g>')
-    g.append(f'<path d="M{cx - 50} {cy + 6} Q {cx - 74} {cy + 26} {tx + 247} {ty + 68}" fill="none" stroke="#cbbf9f" stroke-width="2"/>')
-    g.append(pedal('burr', cx, cy, 116) + pointer(cx + 10, cy + 30))
-    return frame(''.join(g), CASE_DEFS)
+    w, step, rnd, number = 100, 139, random.Random(8), 1
+    for k in range(13):
+        cx, cy = ix + 82 + (k % 8) * step, iy + 106 + (k // 8) * 200
+        if k == 5:
+            spot = (cx, cy)
+            g.append(lay('burr', cx, cy, w, out=True))
+        else:
+            g.append(lay(stand_in(number, rnd), cx, cy, w))
+            number += 1
+    g.append(text(ix + 82 + 5 * step - w / 2, iy + ih - 22, 'Du plus doux au plus féroce', 15, '#f1e7d6', 600))
+    g.append(over)
+    # the pedal under the pointer comes out of the foam, with its tag
+    cx, cy, ink = spot[0], spot[1] + 14, '#17181a'
+    tx, ty = cx + 84, cy + 6
+    g.append(f'<path d="M{cx + 52} {cy + 50} Q {cx + 66} {cy + 78} {tx + 15} {ty + 66}" fill="none" stroke="#cbbf9f" stroke-width="2"/>'
+             f'<path d="M{tx + 20} {ty} H{tx + 266} V{ty + 132} H{tx + 20} L{tx} {ty + 110} V{ty + 22} Z" fill="#e9e1cf" filter="url(#drop)"/>'
+             f'<circle cx="{tx + 15}" cy="{ty + 66}" r="5" fill="#0c0d0f"/>'
+             + text(tx + 38, ty + 34, 'BURR', 20, ink, 800, width=115) + star(tx + 240, ty + 27, 10, False).replace('stroke:' + INK, 'stroke:' + ink)
+             + text(tx + 38, ty + 60, 'Épais et rugueux, au bord', 14.5, '#3a3a38', 500) + text(tx + 38, ty + 79, 'de la panne.', 14.5, '#3a3a38', 500)
+             + f'<path d="M{tx + 39} {ty + 99} l11 6.5 l-11 6.5 Z" fill="{ink}"/>' + text(tx + 57, ty + 111, 'Écouter', 15, ink, 700))
+    g.append(pedal('burr', cx, cy, 128) + pointer(cx + 12, cy + 34))
+    return frame(''.join(g), DEFS)
 
 
 def debut():
-    """The same box with the first twelve pedals: every compartment fits, so none is hidden."""
-    held = 'burr'
-    counts = [3, 3, 3, 3, 3, 0]
-    g, wall, hole = flight_case(None, counts)
-    rig = ['tn1', 'clamp', 'ember', 'orbit', held]
+    """The same case with the first twelve pedals: they all fit, and the lid only names what is there."""
+    ours = [('tn1', 'Accordeur'), ('clamp', 'Noise gate'), ('press', 'Compresseur'), ('ember', 'Overdrive'), ('anvil', 'Distorsion'), ('burr', 'Fuzz'),
+            ('howl', 'Wah'), ('delve', 'Octaver'), ('warp', 'Whammy'), ('tide', 'Chorus'), ('orbit', 'Phaser'), ('wake', 'Flanger')]
+    held, rig = 'burr', ('tn1', 'clamp', 'ember', 'orbit')
+    g, over, hole = flight_case([r for _, r in ours], lambda n: 'open' if n == 'Tout' else 'on', '#2a2d31')
     ix, iy, iw, ih = IN
-    tw, th, w = (iw - 8) // 2, (ih - 8) // 2, 98
-    trays = [(1, ['tn1', 'clamp', 'press']), (2, ['howl', 'warp', 'delve']), (3, ['ember', 'anvil', 'burr']), (4, ['tide', 'orbit', 'wake'])]
-    for t, (family, names) in enumerate(trays):
-        x, y = ix + (t % 2) * (tw + 8), iy + (t // 2) * (th + 8)
-        g.append(tray(x, y, tw, th, FAMILIES[family][1]))
-        for k, n in enumerate(names):
-            cx, cy = x + 104 + k * 179, y + 102
-            bw, bh = box(n, w)
-            g.append(well(cx, cy, bw, bh))
-            if n not in rig:
-                g.append(pedal(n, cx, cy, w))
-            g.append(tape(cx, y + 201, bm.ROLES[n], (-1.2, .8, -.5, 1.4, .4, -1, .9, -.7, 1.1, -.4, -1.3, .6)[t * 3 + k]))
-    g.append(wall)
-    g.append(f'<g transform="rotate(-6 {f(hole[0] + 70)} 190)">{pedal(held, hole[0] + 50, 164, 96)}</g>' + pointer(hole[0] + 58, 178))
-    return frame(''.join(g), CASE_DEFS)
+    for k, (n, role) in enumerate(ours):
+        cx, cy = ix + 108 + (k % 6) * 184, iy + 91 + (k // 6) * 201
+        g.append(lay(n, cx, cy, 92, out=n in rig or n == held) + strip(cx, cy + 90, role))
+    g.append(over)
+    g.append(pedal(held, hole[0] + 46, 154, 92) + pointer(hole[0] + 54, 172))
+    return frame(''.join(g), DEFS)
 
 
 def recherche():
-    g, wall, _ = flight_case(None, [1, 0, 4, 2, 0, 1], 'octave')
+    found = [('delve', 'Octaver'), ('warp', 'Whammy'), (31, 'Octaver'), (34, 'Harmoniseur'), (22, 'Fuzz'), (27, 'Fuzz'), (91, 'Reverb')]
+    hit = {role for _, role in found} | {'Tout'}
+    g, over, _ = flight_case(NAMES, lambda n: 'on' if n in hit else 'off', '#2a2d31', 'octave')
     ix, iy, iw, ih = IN
     rnd = random.Random(5)
-    found = [('delve', 'Octaver', 2), ('warp', 'Whammy', 2), (31, 'Octaver', 2), (34, 'Harmoniseur', 2), (22, 'Fuzz octave', 3), (27, 'Fuzz octave', 3), (91, 'Reverb octave', 5)]
-    w, tw, th = 98, (iw - 24) // 4, (ih - 8) // 2
-    for i in range(8):
-        x, y = ix + (i % 4) * (tw + 8), iy + (i // 4) * (th + 8)
-        if i >= len(found):
-            g.append(tray(x, y, tw, th, '#15171b'))
-            continue
-        what, role, family = found[i]
-        cx, cy = x + tw // 2, y + 102
-        bw, bh = box(what, w) if isinstance(what, str) else (w, w * kit.H / kit.W)
-        g.append(tray(x, y, tw, th, FAMILIES[family][1]) + well(cx, cy, bw, bh))
-        g.append(pedal(what, cx, cy, w) if isinstance(what, str) else face_at(stand_in(what, rnd), cx, cy, w))
-        g.append(tape(cx, y + 201, role, (-1, .8, -.6, 1.1, .5, -.9, .7)[i]))
-    g.append(wall)
-    return frame(''.join(g), CASE_DEFS)
+    for k, (what, role) in enumerate(found):
+        cx, cy = ix + 154 + (k % 4) * 276, iy + 91 + (k // 4) * 201
+        g.append(lay(what if isinstance(what, str) else stand_in(what, rnd), cx, cy, 92) + strip(cx, cy + 90, role))
+    g.append(over)
+    return frame(''.join(g), DEFS)
 
 
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    for name, draw in (('famille', famille), ('recherche', recherche), ('debut', debut)):
+    for name, draw in (('categorie', categorie), ('recherche', recherche), ('debut', debut)):
         with open(os.path.join(out, f'caisse-{name}.svg'), 'w', encoding='utf-8') as fh:
             fh.write(draw())

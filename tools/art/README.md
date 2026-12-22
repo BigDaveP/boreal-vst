@@ -19,7 +19,8 @@ python3 tools/art/cover4.py design
 | `board_pedals.py` | Les pédales à venir, dessinées avec le kit : PRESS, HOWL, DELVE, ANVIL, BURR, TIDE, ORBIT, WAKE (noms provisoires sauf ANVIL et HOWL). Pas encore exportées |
 | `board_mockup.py` | Les maquettes du pédalier en deux parties : `python3 tools/art/board_mockup.py <dossier>` écrit trois SVG (jeu, plein, tiroir) ; captures dans `docs/superpowers/mockups/` |
 | `picker_mockup.py` | Trois façons de choisir une pédale (la caisse, sur place, le banc d'essai) : même usage |
-| `case_mockup.py` | La caisse, avec cent pédales (par famille, par mot) et avec les douze premières ; les pédales numérotées sont fictives |
+| `case_mockup.py` | La caisse, avec cent pédales en vingt catégories (une catégorie, une recherche) et avec les douze premières ; les pédales numérotées sont fictives |
+| `case_textures.py` | Les matières de la caisse (mousse alvéolée, moquette, revêtement, aluminium), calculées avec numpy |
 | `tn1.py` | L'accordeur TN-1 (règle R34) : façade, DEL du vu-mètre (`LEDS`, de −10 à +10), modes imprimés sur l'échelle (`MODES`), 7 segments |
 | `settings_art.py` | Le panneau de réglages « Atelier » (règle R43) : façade d'acier brossé à quatre vis, puits du bargraphe et ses graduations, filet gravé, boutons à verrou et à flèche, segments allumés, repère de calibration ; ses zones. Aucun texte ; identifiants SVG préfixés `atelier-` |
 | `glyphs.py` | Texte converti en tracés avec fontTools |

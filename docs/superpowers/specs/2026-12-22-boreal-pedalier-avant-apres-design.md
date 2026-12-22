@@ -41,7 +41,7 @@ Maquettes : `docs/superpowers/mockups/`, produites par `tools/art/board_mockup.p
 - Trois titres numérotés : avant l'ampli, ampli et baffle, après l'ampli.
 - Une place vide en pointillé termine chaque partie ; elle s'allume quand on tient une pédale au-dessus.
 - Les pédales rétrécissent pour rester sur une rangée. Un clic en ouvre une en grand.
-- Le tiroir de cette maquette est remplacé par la caisse (à confirmer) : `caisse-famille.png`, `caisse-recherche.png` et, avec les douze premières pédales, `caisse-debut.png`. La chaîne complète reste visible au-dessus pendant qu'on glisse.
+- Le tiroir de cette maquette est remplacé par la caisse (à confirmer) : `caisse-categorie.png`, `caisse-recherche.png` et, avec les douze premières pédales, `caisse-debut.png`. La chaîne complète reste visible au-dessus pendant qu'on glisse.
 
 ## 4. Sauvegarde
 
