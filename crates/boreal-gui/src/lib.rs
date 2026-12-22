@@ -73,12 +73,13 @@ impl BorealEditor {
                 LogicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1),
                 app.choose_scale().factor(),
             );
+            let settings = EguiNiceSettings::new()
+                .with_tile("Boréal")
+                .with_resize_hint(window_resize_hint());
             let editor = nice_plug_egui::create_egui_editor(
                 state.clone(),
                 RepaintNotifier::new(),
-                EguiNiceSettings::new()
-                    .with_tile("Boréal")
-                    .with_resize_hint(window_resize_hint()),
+                no_frame_before_shown(settings),
                 app,
             )?;
             Some(Inner { editor, state })
@@ -264,6 +265,24 @@ impl Editor for BorealEditor {
 fn wait_until_running(window: &baseview::Window) {
     if cfg!(target_os = "linux") {
         let _ = window.resize(window.size().physical);
+    }
+}
+
+/// On Linux, a window asked for a frame before it is shown never draws:
+/// baseview 0.4.2 asks the X server when to draw, but listens for the answer
+/// only once the window is shown, and asks nothing more until it comes
+/// (`PresentState::handle_present_notify`). The timer egui-baseview 0.9.0
+/// reads its repaint notifier with asks that early, and CLAP hosts create
+/// the window and show it in separate calls.
+///
+/// So the timer waits a day. Nothing else needs it: showing the window asks
+/// for a frame, and each frame for the next. It can go once baseview is
+/// fixed.
+fn no_frame_before_shown(settings: EguiNiceSettings) -> EguiNiceSettings {
+    if cfg!(target_os = "linux") {
+        settings.with_repaint_poll_interval(Duration::from_secs(24 * 3600))
+    } else {
+        settings
     }
 }
 

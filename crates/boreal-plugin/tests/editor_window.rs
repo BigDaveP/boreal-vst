@@ -181,6 +181,41 @@ fn closed_before_its_first_frame() {
     }
 }
 
+/// CLAP hosts create the window, give it a parent and show it in separate
+/// calls, and may take their time in between.
+#[cfg(target_os = "linux")]
+const A_SLOW_HOST: Duration = Duration::from_millis(200);
+
+/// A window shown long after it was created draws all the same.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_shown_late_draws() {
+    let Some(_display) = display() else { return };
+    let rig = Rig::new();
+    let open = rig.open();
+    std::thread::sleep(A_SLOW_HOST);
+    open.handle.show(&open.window).unwrap();
+    rig.wait_for_a_frame(&open);
+}
+
+/// So does a later one, where a parameter changed before it was shown.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_later_window_shown_late_draws() {
+    let Some(_display) = display() else { return };
+    let rig = Rig::new();
+    let open = rig.open();
+    open.handle.show(&open.window).unwrap();
+    rig.wait_for_a_frame(&open);
+    drop(open);
+
+    let open = rig.open();
+    open.handle.param_value_changed("ember_drive", 0.5);
+    std::thread::sleep(A_SLOW_HOST);
+    open.handle.show(&open.window).unwrap();
+    rig.wait_for_a_frame(&open);
+}
+
 /// Everything the window had open is closed with it, once, and the next
 /// window starts clean.
 #[cfg(target_os = "linux")]
