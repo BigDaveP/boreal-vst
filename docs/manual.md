@@ -18,8 +18,11 @@
 ## Installing by hand
 
 On Windows, the installer puts everything in place, and the language you choose
-on its first screen becomes the interface's. To do without it, unzip the
-`boreal-windows` artifact and copy, with administrator rights:
+on its first screen becomes the interface's. To do without it, sign in to
+GitHub, open a successful
+[CI run](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml),
+download and unzip the `boreal-windows` artifact, then copy, with administrator
+rights:
 
 - `Boreal.vst3`, which is a folder, to `C:\Program Files\Common Files\VST3`;
 - `Boreal.clap` to `C:\Program Files\Common Files\CLAP`.

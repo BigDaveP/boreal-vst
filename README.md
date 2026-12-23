@@ -2,6 +2,10 @@
 
 **An open-source guitar rig: amps, pedals, a cabinet, and a workshop to build your own pedals.**
 
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-1f7a6d?style=for-the-badge)](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Setup.exe)
+
+Free. Installs the application and the plugins. [How to install](#install)
+
 [![CI](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-2f8f83)](LICENSE)
 
@@ -14,9 +18,9 @@ application** that needs no DAW. Windows is the main platform; macOS and Linux
 builds come out of the same CI.
 
 > [!NOTE]
-> Boréal is in development. No version has been released yet, the installers
-> are not signed, and the current build still has to be tried in a real DAW and
-> with real ASIO hardware. [Status](#status) has the details.
+> This is an early version. The installer is not signed yet, and Boréal still
+> has to be tried in more DAWs and with more sound cards. [Status](#status) has
+> the details.
 
 ## What's inside
 
@@ -60,25 +64,20 @@ Your project keeps a full copy, so it sounds the same on another computer.
 
 ## Install
 
-There is no release yet, so for now the builds come from GitHub Actions. You
-need to be signed in to GitHub.
+### Windows
 
-1. Open the [latest CI runs](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml)
-   and pick a successful one.
-2. Under **Artifacts**, download the one for your system:
+1. **[Download the installer](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Setup.exe)** and open it.
+2. If Windows shows a warning, choose **More info**, then **Run anyway**. The
+   installer is not signed yet.
+3. Open **Boréal** from the Start menu to play right away, or rescan the
+   plugins in your DAW.
 
-   | Artifact | Contents |
-   |---|---|
-   | `boreal-windows-installer` | Windows installer: both plugins and the application |
-   | `boreal-windows` | the same, to copy by hand |
-   | `boreal-macos` | plugins and application, not signed by Apple |
-   | `boreal-linux` | plugins and application |
+### macOS and Linux
 
-3. On Windows, unzip the file and run the installer. It is not signed, so
-   Windows shows a warning: choose **More info**, then **Run anyway**.
-4. Rescan the plugins in your DAW, or open **Boréal** from the Start menu.
+There is no installer yet. You can [build from source](#build-from-source), or
+sign in to GitHub and take the `boreal-macos` or `boreal-linux` artifact of a
+successful [CI run](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml).
 
-GitHub deletes old artifacts. If none is left, [build from source](#build-from-source).
 The [manual](docs/manual.md#installing-by-hand) covers installing by hand.
 
 ## First sound
@@ -158,7 +157,7 @@ English.
 | **Works** | three amps, six pedals, the cabinet and its movable microphone, factory presets, the tuner, L'atelier, the standalone application |
 | **Tested** | automated tests on Windows, macOS and Linux, plus the CLAP and VST3 validators |
 | **Still to try** | the current build in a real DAW, and with real audio hardware and ASIO. An earlier version was checked in REAPER |
-| **Planned** | a fourth amp, more pedals, delay and reverb, saving your own presets, a signed first release |
+| **Planned** | a fourth amp, more pedals, delay and reverb, saving your own presets, a signed installer, an installer for macOS |
 
 Boréal itself adds less than 1 ms of latency, which it reports to the host. A
 pedal from L'atelier that saturates adds a little more.

@@ -1,6 +1,6 @@
 # Boréal
 
-[English version](README.md)
+**[Télécharger pour Windows](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Setup.exe)** · [Comment l'installer](#installation) · [English version](README.md)
 
 ![La fenêtre de Boréal](docs/images/window.webp)
 
@@ -37,42 +37,32 @@ avec aucun fabricant.
 - Ce qui n'y est pas encore : les autres pédales, un quatrième ampli, le delay,
   la reverb et les presets qu'on enregistre soi-même.
 - Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
-- Aucune version n'est encore publiée, et rien n'est encore signé.
+- C'est une première version, et rien n'est encore signé.
 
 ## Installation
 
 ### Windows : l'installeur
 
-L'installeur `Boreal-Setup-<version>.exe` est en français et en anglais. Il
-met les plugins dans les dossiers standards et ajoute un désinstalleur. La
-langue choisie au premier écran devient celle de l'interface. Il installe
-aussi l'application, avec un raccourci dans le menu Démarrer.
+1. **[Téléchargez l'installeur](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Setup.exe)** et ouvrez-le. Il est en français et en
+   anglais ; la langue choisie au premier écran devient celle de l'interface.
+2. Si Windows affiche un avertissement, cliquez sur « Informations
+   complémentaires », puis sur « Exécuter quand même » : l'installeur n'est pas
+   encore signé (voir la
+   [politique de signature](#politique-de-signature-du-code--code-signing-policy)).
+3. Ouvrez **Boréal** dans le menu Démarrer pour jouer tout de suite.
 
-Tant qu'aucune version n'est publiée, il se trouve dans les artefacts de la
-CI :
-
-1. Connectez-vous à GitHub et ouvrez l'onglet **Actions** du dépôt, puis
-   **CI**.
-2. Ouvrez la dernière exécution réussie et téléchargez l'artefact
-   `boreal-windows-installer`. La CI ne tourne que sur les pull requests, sur
-   `main` et à la demande, et GitHub efface les vieux artefacts : si vous
-   n'en trouvez pas, [compilez depuis les sources](#compiler-depuis-les-sources).
-3. Décompressez-le et lancez l'installeur. Il demande les droits
-   d'administrateur. Fermez d'abord votre logiciel : s'il tient encore les
-   plugins ouverts, l'installeur propose de le fermer.
-
-Ces installeurs de développement ne sont **pas signés** : Windows affiche un
-avertissement. Cliquez sur « Informations complémentaires », puis sur
-« Exécuter quand même ». Les versions publiées seront signées quand la
-signature sera en place (voir la
-[politique de signature](#politique-de-signature-du-code--code-signing-policy)).
+L'installeur met l'application et les plugins en place, et ajoute un
+désinstalleur. Il demande les droits d'administrateur. Fermez d'abord votre
+logiciel de musique : s'il tient encore les plugins ouverts, l'installeur
+propose de le fermer.
 
 Relancez ensuite la recherche de plugins dans votre logiciel.
 
 ### Windows : à la main
 
-Téléchargez l'artefact `boreal-windows` au même endroit, décompressez-le,
-puis copiez :
+Connectez-vous à GitHub, ouvrez une exécution réussie de la
+[CI](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml) et
+téléchargez l'artefact `boreal-windows`. Décompressez-le, puis copiez :
 
 - `Boreal.vst3` tel quel (c'est un dossier) dans
   `C:\Program Files\Common Files\VST3` ;

@@ -170,10 +170,13 @@ jobs:
           $name = 'Boreal-Setup-${{ steps.version.outputs.version }}.exe'
           $file = if ($env:SIGNED -eq 'true') { "signed/$name" } else { "target/installer/$name" }
           if (-not (Test-Path $file)) { throw "Missing $file" }
+          # The same name in every release: the README and the website link to
+          # releases/latest/download/Boreal-Setup.exe.
+          Copy-Item $file Boreal-Setup.exe
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:GITHUB_REF_NAME --draft --title "Boréal $env:GITHUB_REF_NAME" --generate-notes
+            gh release create $env:GITHUB_REF_NAME --draft --title "Boréal $env:GITHUB_REF_NAME" --notes-file .github/RELEASE_NOTES.md --generate-notes
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
           }
-          gh release upload $env:GITHUB_REF_NAME $file --clobber
+          gh release upload $env:GITHUB_REF_NAME Boreal-Setup.exe --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
