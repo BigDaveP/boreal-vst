@@ -118,6 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The application needs ALSA to link (libasound2-dev).
       # The editor (baseview, egui_glow) needs nothing to link: it loads
       # X11, XCB, Xcursor and GL with dlopen, and the plugin's ELF needs only
       # libc, libm and libgcc_s (checked with `readelf -d`, building with
@@ -162,6 +163,19 @@ jobs:
             cargo xtask bundle-universal boreal-plugin --release
           else
             cargo xtask bundle boreal-plugin --release
+          fi
+
+      # Boréal without a host. On Windows with ASIO, whose SDK (GPL v3) cpal
+      # downloads; its bindings are made with the LLVM of the runner.
+      - name: Application
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export LIBCLANG_PATH="C:/Program Files/LLVM/bin"
+            cargo build -p boreal-app --release --features asio
+            cp target/release/Boreal.exe target/bundled/
+          else
+            cargo build -p boreal-app --release
+            cp target/release/Boreal target/bundled/Boreal
           fi
           ls -la target/bundled
 

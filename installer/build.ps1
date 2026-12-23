@@ -3,7 +3,8 @@
 #
 #   powershell -File installer\build.ps1 -Version 0.1.0
 #
-# Needs target\bundled\Boreal.vst3 and Boreal.clap (cargo xtask bundle boreal-plugin --release)
+# Needs target\bundled\Boreal.vst3 and Boreal.clap (cargo xtask bundle boreal-plugin --release),
+# target\bundled\Boreal.exe (cargo build -p boreal-app --release --features asio, then copied there)
 # and Inno Setup 6 (preinstalled on windows-latest; installed with Chocolatey otherwise).
 param(
     [Parameter(Mandatory = $true)][string]$Version
@@ -15,7 +16,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
     throw "Version '$Version' is not numeric (x.y.z): Inno Setup's version information needs numbers only."
 }
 $root = Split-Path -Parent $PSScriptRoot
-foreach ($required in 'LICENSE', 'target\bundled\Boreal.vst3', 'target\bundled\Boreal.clap', 'installer\assets\boreal.ico') {
+foreach ($required in 'LICENSE', 'target\bundled\Boreal.vst3', 'target\bundled\Boreal.clap', 'target\bundled\Boreal.exe', 'installer\assets\boreal.ico') {
     if (-not (Test-Path (Join-Path $root $required))) {
         throw "Missing ${required}: the installer cannot be built without it."
     }

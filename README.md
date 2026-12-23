@@ -1,8 +1,8 @@
 # Boréal
 
 Boréal est un simulateur d'ampli et de pédales pour guitare électrique, en
-plugin **VST3** et **CLAP**. On branche sa guitare dans la carte son, on met
-Boréal sur la piste, et ça sonne.
+plugin **VST3** et **CLAP**, et en **application** qui joue sans logiciel de
+musique. On branche sa guitare dans la carte son, on ouvre Boréal, et ça sonne.
 
 La chaîne d'un nouveau projet, toute en mono (la sortie est stéréo, le même
 signal des deux côtés) :
@@ -29,8 +29,9 @@ l'interface de base.
   marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
   les amplis FORGE et RAMPART (un clic sur le nom passe de l'un à l'autre),
   le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits), les
-  premiers presets (les flèches de la barre du haut) et la fenêtre qui les
-  montre.
+  premiers presets (les flèches de la barre du haut), la fenêtre qui les
+  montre, [L'atelier](#latelier) pour faire ses propres pédales, et
+  l'[application](#lapplication).
 - Ce qui n'y est pas encore : les autres pédales, les autres amplis, le rack
   d'effets et les presets qu'on enregistre soi-même.
 - Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
@@ -42,7 +43,8 @@ l'interface de base.
 
 L'installeur `Boreal-Setup-<version>.exe` est en français et en anglais. Il
 met les plugins dans les dossiers standards et ajoute un désinstalleur. La
-langue choisie au premier écran devient celle de l'interface.
+langue choisie au premier écran devient celle de l'interface. Il installe
+aussi l'application, avec un raccourci dans le menu Démarrer.
 
 Tant qu'aucune version n'est publiée, il se trouve dans les artefacts de la
 CI :
@@ -114,6 +116,9 @@ pilote : ASIO**. Le pilote appartient au logiciel, pas au plugin. En bas des
 réglages, Boréal affiche la fréquence et la taille de bloc de l'hôte, et sa
 propre latence.
 
+L'application a son propre choix de pilote : voir
+[plus bas](#lapplication).
+
 ### Piste
 
 Branchez la guitare dans une entrée de la carte son, choisissez cette entrée
@@ -164,6 +169,34 @@ pédales sur leurs tablettes et, à droite, la pédale choisie en gros.
   chaîne, ou de la chaîne vers les tablettes pour la retirer.
 - La recherche prend le nom ou la sorte de pédale. L'étoile ajoute aux
   favorites, communes à tous les projets.
+
+### L'atelier
+
+**L'atelier**, à côté d'**Ajouter une pédale**, sert à faire ses pédales. On
+part d'un boîtier vide ou d'une pédale de Boréal, et on change son circuit
+pendant qu'on joue.
+
+- Un clic sur une pièce ouvre ses réglages : sa courbe, ses valeurs, et le
+  bouton de la façade qui la tourne. **+** en ajoute une sur le fil ; on la
+  glisse pour la déplacer.
+- **Écouter sans** saute la pièce. **Ctrl+Z** et **Ctrl+Maj+Z** défont et
+  refont.
+- **Nom et apparence** change le nom, la sorte, la couleur et les boutons.
+- **Mettre sur le pédalier** la branche dans la chaîne. Huit pédales de
+  L'atelier jouent à la fois. Le projet en garde une copie : il sonne pareil
+  sur un autre ordinateur, même si la pédale change ou disparaît ensuite.
+
+Les pédales sont enregistrées à mesure dans le dossier `atelier`, à côté du
+[fichier de réglages](#le-fichier-de-réglages).
+
+Deux liens avec L'atelier du site, au choix :
+
+- **Ton compte** : tape le code que donne « Ajouter un appareil » sur le site,
+  et les mêmes pédales sont aux deux endroits.
+- **Établi du site** : colle la clé d'un établi, et la pédale change ici, sur
+  le site et chez l'assistant IA qui y travaille, en même temps.
+
+Sans code ni clé, rien ne quitte l'ordinateur.
 
 ### Accordeur TN-1
 
@@ -246,6 +279,24 @@ Tant que vous n'avez pas choisi de taille, la fenêtre s'ouvre à 100 %, ou à
 Les réglages décrivent votre machine, pas le son : ils ne font pas partie du
 projet de l'hôte.
 
+## L'application
+
+`Boreal.exe` ouvre la même fenêtre que le plugin, L'atelier compris, et joue
+directement sur la carte son. À la première ouverture, elle demande où est la
+guitare ; aucun micro n'est ouvert avant ce choix. Le bouton en haut à gauche
+rouvre la feuille **Carte de son** et affiche la latence.
+
+| Réglage | |
+|---|---|
+| **Pilote** | sous Windows, **ASIO** donne le délai le plus court ; WASAPI marche avec toutes les cartes |
+| **Guitare** | l'entrée où elle est branchée ; **Niveau** bouge quand on joue |
+| **Prises** | la paire d'entrées, si la carte en a plus de deux |
+| **Sortie**, **Fréquence** | où et comment le son sort |
+| **Tampon** | plus petit, le délai est plus court ; si le son coupe, prends plus grand |
+
+L'application retrouve à l'ouverture ce qu'on jouait à la fermeture. Si la
+carte est débranchée, le son reprend quand elle revient.
+
 ## Calibration
 
 Boréal ramène le niveau de votre carte son à sa référence interne : un coup
@@ -290,10 +341,15 @@ Il faut [Rust](https://rustup.rs). La version du compilateur est fixée dans
 rustup toolchain install                    # la version fixée
 cargo test --workspace --release            # les tests
 cargo xtask bundle boreal-plugin --release  # les plugins
+cargo run -p boreal-app --release           # l'application
 ```
 
 `Boreal.vst3` et `Boreal.clap` arrivent dans `target/bundled/`. Sous Linux,
 installez d'abord les paquets listés dans `.github/workflows/ci.yml`.
+
+Sous Windows, `--features asio` ajoute les pilotes ASIO à l'application. La
+compilation télécharge alors le SDK de Steinberg, offert sous GPL v3, et
+demande LLVM.
 
 Pour construire l'installeur Windows, voir
 [installer/README.md](installer/README.md).
@@ -342,18 +398,25 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
   développement ne le sont pas.
 - **Rôles** : [BigDaveP](https://github.com/BigDaveP) est l'auteur, le
   relecteur et l'approbateur. Chaque signature est approuvée à la main.
-- **Confidentialité** : Boréal ne transmet aucune donnée et ne se connecte à
-  rien. Ses réglages restent dans un fichier sur votre ordinateur.
+- **Confidentialité** : Boréal ne transmet rien sans que vous le demandiez.
+  Il se connecte seulement au site de Boréal, et seulement si vous y reliez
+  L'atelier avec un code ou une clé ; il y envoie alors vos pédales, jamais
+  votre son. Le reste demeure dans des fichiers sur votre ordinateur.
 
 *In English: this policy is not active yet and nothing is signed today. Only
 the Windows installer of published releases will be signed; it is built by
 GitHub Actions from this repository. BigDaveP is the author, reviewer and
-approver, and approves every signature by hand. Privacy: Boréal transfers no
-data and connects to nothing.*
+approver, and approves every signature by hand. Privacy: this program
+will not transfer any information to other networked systems unless
+specifically requested by the user. It only connects to Boréal's website, once
+you link the workshop to it with a code or a key, and then sends your pedals,
+never your sound.*
 
 ## Licence
 
 GPL-3.0-or-later (voir [LICENSE](LICENSE)).
+
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
 Les réponses impulsionnelles, les enregistrements de guitare DI et les polices
 viennent de sources libres (IR de jesterdyne, notes de FreePats, Archivo) ;

@@ -2,9 +2,10 @@
 
 Inno Setup 6, assistant en **français et en anglais** (la langue se choisit au premier écran).
 
+- Installe l'application `Boreal.exe` dans `C:\Program Files\Boreal\`, avec un raccourci « Boréal » dans le menu Démarrer (composant « Boréal seul, sans logiciel de musique », coché par défaut).
 - Installe `Boreal.vst3` dans `C:\Program Files\Common Files\VST3\` et `Boreal.clap` dans `C:\Program Files\Common Files\CLAP\` (composants « VST3 (Ableton Live) » et « CLAP (SoundCraft) », cochés par défaut), plus la licence et le désinstalleur dans `C:\Program Files\Boreal\`.
 - Écrit `C:\ProgramData\Boreal\install.toml` (`language = "fr"` ou `"en"`), que le plugin lit pour choisir sa langue au premier lancement (`boreal-gui`, `i18n::resolve_lang`).
-- Le désinstalleur retire les plugins et `install.toml`, **jamais** `%APPDATA%\Boreal\settings.toml` (la calibration de l'utilisateur).
+- Le désinstalleur retire les plugins et `install.toml`, **jamais** `%APPDATA%\Boreal\settings.toml` (la calibration de l'utilisateur) ni ce qui est à côté : ses pédales, sa dernière session, sa carte de son.
 - `AppId` fixe : une version plus récente installée par-dessus remplace l'ancienne.
 
 ## Fichiers
@@ -21,8 +22,12 @@ Inno Setup 6, assistant en **français et en anglais** (la langue se choisit au 
 
 ```powershell
 cargo xtask bundle boreal-plugin --release
+cargo build -p boreal-app --release --features asio
+Copy-Item target\release\Boreal.exe target\bundled\
 .\installer\build.ps1 -Version 0.1.0
 ```
+
+`--features asio` télécharge le SDK ASIO de Steinberg (GPL v3) et demande LLVM (`LIBCLANG_PATH`). Sans lui, l'application offre seulement WASAPI.
 
 La version doit être numérique (`x.y.z`) : les informations de version du `.exe` n'acceptent que des nombres. La CI prend celle de `Cargo.toml`.
 

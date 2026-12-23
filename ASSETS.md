@@ -113,3 +113,15 @@ commit they came from was not recorded.
 
 Drawn by us (`tools/art/`), rasterised by `cargo xtask art`; never edited by
 hand. CI regenerates them and fails if they differ from the committed files.
+
+## Workshop images (`crates/boreal-gui/assets/atelier/`)
+
+Drawn by us, with the same kit as the images above, for the workshop (L'atelier)
+of Boréal's website, and copied here as WebP: the parts of a circuit, the bare
+and painted cases, their lamps and knobs, and the faces of the pedals made of
+blocks. GPL-3.0-or-later like the rest of the project.
+
+`Archivo-Printed.ttf` is a subset of Archivo (`wght` 800, `wdth` 125) made from
+the variable font listed above, for the names printed on the cases. Under the
+same SIL Open Font License 1.1 (`tools/art/fonts/OFL-archivo.txt`). sha256
+`e39a697bbe9184cef9b9f88eee60466b79c289499f52865ca5ec6b774eccac71`.

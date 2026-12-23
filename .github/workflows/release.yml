@@ -89,6 +89,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "bundle failed ($LASTEXITCODE)" }
           Get-ChildItem target/bundled
 
+      # With ASIO, whose SDK (GPL v3) cpal downloads; its bindings are made
+      # with the LLVM of the runner.
+      - name: Application
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        run: |
+          cargo build -p boreal-app --release --features asio
+          if ($LASTEXITCODE -ne 0) { throw "the application did not build ($LASTEXITCODE)" }
+          Copy-Item target/release/Boreal.exe target/bundled/
+
       - name: Build the installer
         run: ./installer/build.ps1 -Version '${{ steps.version.outputs.version }}'
 

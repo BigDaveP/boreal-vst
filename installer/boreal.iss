@@ -16,7 +16,7 @@ AppPublisherURL=https://github.com/BigDaveP/boreal-vst
 AppSupportURL=https://github.com/BigDaveP/boreal-vst/issues
 AppCopyright=Copyright (C) 2026 BigDaveP
 DefaultDirName={autopf}\Boreal
-; The plugins go to the shared plugin folders; {app} only holds the uninstaller.
+; The plugins go to the shared plugin folders; {app} holds the application and the uninstaller.
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -55,9 +55,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [CustomMessages]
+english.App=Boréal on its own, without a music program
 english.TypeFull=Full installation
 english.TypeCustom=Custom installation
 english.RescanHint=To finish, rescan your plugins in Ableton Live (VST3) and in SoundCraft (CLAP).
+french.App=Boréal seul, sans logiciel de musique
 french.TypeFull=Installation complète
 french.TypeCustom=Installation personnalisée
 french.RescanHint=Pour terminer, relancez la recherche de plugiciels dans Ableton Live (VST3) et dans SoundCraft (CLAP).
@@ -67,6 +69,7 @@ Name: "full"; Description: "{cm:TypeFull}"
 Name: "custom"; Description: "{cm:TypeCustom}"; Flags: iscustom
 
 [Components]
+Name: "app"; Description: "{cm:App}"; Types: full custom
 Name: "vst3"; Description: "VST3 (Ableton Live)"; Types: full custom
 Name: "clap"; Description: "CLAP (SoundCraft)"; Types: full custom
 
@@ -74,11 +77,15 @@ Name: "clap"; Description: "CLAP (SoundCraft)"; Types: full custom
 ; Boreal.vst3 is a bundle folder; Boreal.clap is a single file.
 Source: "..\target\bundled\Boreal.vst3\*"; DestDir: "{commoncf64}\VST3\Boreal.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\target\bundled\Boreal.clap"; DestDir: "{commoncf64}\CLAP"; Components: clap; Flags: ignoreversion
+Source: "..\target\bundled\Boreal.exe"; DestDir: "{app}"; Components: app; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\Boréal"; Filename: "{app}\Boreal.exe"; Components: app
 
 [UninstallDelete]
 ; Written by [Code], so the uninstaller does not know it. %APPDATA%\Boreal\settings.toml (the
-; user's calibration) is deliberately not listed anywhere: an uninstall never touches it.
+; user's calibration) and the files beside it (their pedals, the last session) are deliberately not listed anywhere: an uninstall never touches it.
 Type: files; Name: "{commonappdata}\Boreal\install.toml"
 Type: dirifempty; Name: "{commonappdata}\Boreal"
 

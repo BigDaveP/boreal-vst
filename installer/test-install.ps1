@@ -25,6 +25,8 @@ $uninstallKeys = @(
 )
 $vst3 = Join-Path $env:CommonProgramW6432 'VST3\Boreal.vst3'
 $clap = Join-Path $env:CommonProgramW6432 'CLAP\Boreal.clap'
+$app = Join-Path $env:ProgramW6432 'Boreal\Boreal.exe'
+$shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Bor$([char]0xE9)al.lnk"
 $installToml = Join-Path $env:ProgramData 'Boreal\install.toml'
 $settings = Join-Path $env:APPDATA 'Boreal\settings.toml'
 $settingsText = "# sentinel written by the installer test`r`nmarker = `"keep me`"`r`n"
@@ -69,7 +71,7 @@ function Uninstall {
     Run $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
     # The uninstaller hands over to a copy of itself: wait until the plugins are gone.
     $deadline = (Get-Date).AddSeconds(60)
-    while ((Test-Path $vst3) -or (Test-Path $clap) -or (Test-Path $installToml) -or @(Entries).Count -gt 0) {
+    while ((Test-Path $vst3) -or (Test-Path $clap) -or (Test-Path $app) -or (Test-Path $installToml) -or @(Entries).Count -gt 0) {
         if ((Get-Date) -gt $deadline) { break }
         Start-Sleep -Milliseconds 500
     }
@@ -78,6 +80,8 @@ function Uninstall {
 function Assert-Clean {
     Assert (-not (Test-Path $vst3)) 'no VST3 on the machine'
     Assert (-not (Test-Path $clap)) 'no CLAP on the machine'
+    Assert (-not (Test-Path $app)) 'no application on the machine'
+    Assert (-not (Test-Path $shortcut)) 'no shortcut in the Start menu'
     Assert (-not (Test-Path $installToml)) 'no install.toml on the machine'
     Assert (@(Entries).Count -eq 0) 'no uninstall entry'
 }
@@ -94,6 +98,8 @@ function Assert-Plugins {
     Assert ($n -eq $vst3FileCount) "all $vst3FileCount files of the VST3 bundle are installed (found $n)"
     Assert (Test-Path $clap -PathType Leaf) "the CLAP is at $clap"
     Assert ((Get-Item $clap).Length -gt 0) 'the CLAP is not empty'
+    Assert (Test-Path $app -PathType Leaf) "the application is at $app"
+    Assert (Test-Path $shortcut -PathType Leaf) 'the application is in the Start menu'
 }
 
 function Test-Language([string]$Lang, [string]$Code) {
@@ -136,6 +142,7 @@ try {
     Assert (Test-Path $vst3 -PathType Container) 'the VST3 is installed'
     Assert ((@(Get-ChildItem -Recurse -File $vst3).Count) -eq $vst3FileCount) 'the whole VST3 bundle is installed'
     Assert (-not (Test-Path $clap)) 'the CLAP is not installed'
+    Assert (-not (Test-Path $app)) 'the application is not installed'
     Assert-Language 'en'
     Uninstall
     Assert-Clean

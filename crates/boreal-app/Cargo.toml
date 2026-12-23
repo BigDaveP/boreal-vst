@@ -28,3 +28,7 @@ toml = "1.2"
 # the cards as their owner knows them, and shares them.
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "0.18.2", features = ["pulseaudio"] }
+
+# The icon and the name that Windows shows.
+[build-dependencies]
+winresource = "0.1"
