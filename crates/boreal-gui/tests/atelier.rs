@@ -52,7 +52,13 @@ fn rig(name: &str, lang: Lang) -> Rig {
         .with_size(vec2(1200.0, 870.0))
         .with_step_dt(1.0 / 60.0);
     #[cfg(feature = "snapshots")]
-    let builder = builder.wgpu();
+    // Only the images need a renderer: eight of them at once are slow, and
+    // Mesa's crashed once on GitHub.
+    let builder = if name == "shots" {
+        builder.wgpu()
+    } else {
+        builder
+    };
     let mut h = builder.build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
     h.run_steps(2);
     h.state_mut().open_atelier(None);

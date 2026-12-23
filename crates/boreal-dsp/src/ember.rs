@@ -64,7 +64,7 @@ pub struct Ember {
     level: Smoother,
     hp: Biquad,
     pre_lp: OnePole,
-    adaa_x1: f32,
+    adaa: TanhAdaa,
     lp: Biquad,
     last_tone: f32,
     os: Oversampler,
@@ -102,6 +102,30 @@ pub fn tanh_adaa(x: f32, x1: f32) -> f32 {
 
 /// Cutoff of the clipping stage's gain roll-off: 1 / (2 pi (R_fixed + R_drive) C),
 /// about 61 kHz at DRIVE 0 down to 5.7 kHz at DRIVE 10.
+/// [`tanh_adaa`] over a signal, to the bit: each `ln_cosh` serves two samples.
+#[derive(Default)]
+struct TanhAdaa {
+    x1: f32,
+    /// `ln_cosh(x1)`, once it has been needed.
+    lc1: Option<f64>,
+}
+
+impl TanhAdaa {
+    #[inline]
+    fn tick(&mut self, x: f32) -> f32 {
+        let x1 = std::mem::replace(&mut self.x1, x);
+        let lc1 = self.lc1.take();
+        if (x - x1).abs() < 1e-4 {
+            return tanh_adaa(x, x1);
+        }
+        let (x, x1) = (f64::from(x), f64::from(x1));
+        let lc = ln_cosh(x);
+        let lc1 = lc1.unwrap_or_else(|| ln_cosh(x1));
+        self.lc1 = Some(lc);
+        ((lc - lc1) / (x - x1)) as f32
+    }
+}
+
 fn preclip_fc(drive: f32) -> f32 {
     let r = R_FIXED + R_DRIVE_MAX * drive / 10.0;
     1.0 / (2.0 * std::f32::consts::PI * r * C_FB)
@@ -126,7 +150,7 @@ impl Ember {
             level: Smoother::new(SMOOTH_MS),
             hp: Biquad::default(),
             pre_lp: OnePole::default(),
-            adaa_x1: 0.0,
+            adaa: TanhAdaa::default(),
             lp: Biquad::default(),
             last_tone: f32::NAN,
             os: Oversampler::new(OVERSAMPLING),
@@ -187,7 +211,7 @@ impl Mono for Ember {
     fn reset(&mut self) {
         self.hp.reset();
         self.pre_lp = OnePole::default();
-        self.adaa_x1 = 0.0;
+        self.adaa = TanhAdaa::default();
         self.lp.reset();
         self.os.reset();
         self.delay.fill(0.0);
@@ -210,12 +234,10 @@ impl Mono for Ember {
                 *w = self.pre_lp.tick(v, preclip_fc(drive), self.sr);
             }
             // The clipper alone runs oversampled.
-            let x1 = &mut self.adaa_x1;
+            let adaa = &mut self.adaa;
             self.os.process(&mut self.wet[..n], |hi| {
                 for v in hi.iter_mut() {
-                    let x = *v;
-                    *v = tanh_adaa(x, *x1);
-                    *x1 = x;
+                    *v = adaa.tick(*v);
                 }
             });
             // Mix with the latency-matched clean path, tone, level.
@@ -339,6 +361,22 @@ mod tests {
             bad.is_empty(),
             "error too high (amp, Hz, RMS dB, peak dB): {bad:?}"
         );
+    }
+
+    /// The clipper gives what `tanh_adaa` gives, to the last bit, whichever
+    /// of its two ways each sample takes.
+    #[test]
+    fn the_clipper_is_tanh_adaa() {
+        let mut clipper = TanhAdaa::default();
+        let mut x1 = 0.0f32;
+        for i in 0..200_000u32 {
+            let t = i as f32 / 192_000.0;
+            let amp = [40.0, 1.0, 1e-3, 1e-6][(i / 1_000 % 4) as usize];
+            let x = amp * (700.0 * t).sin() + 0.3 * amp * (31_000.0 * t).sin();
+            let want = tanh_adaa(x, x1);
+            assert_eq!(clipper.tick(x).to_bits(), want.to_bits(), "sample {i}");
+            x1 = x;
+        }
     }
 
     #[test]
