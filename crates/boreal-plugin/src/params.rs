@@ -6,7 +6,7 @@
 
 use boreal_dsp::amp::forge::FORGE_GEQ_RANGE_DB;
 use boreal_dsp::amp::{
-    AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, RampartSettings,
+    AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings,
 };
 use boreal_dsp::cab::mic::DISTANCE_MAX_CM;
 use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
@@ -68,6 +68,8 @@ fn model_param(default: AmpModel) -> IntParam {
     let default = match default {
         AmpModel::Forge => 1,
         AmpModel::Rampart => 2,
+        // Not in the window yet: its place still plays FORGE.
+        AmpModel::Regent => 3,
     };
     IntParam::new("Amp Model", default, range)
         .with_value_to_string(Arc::new(|n| match n {
@@ -611,6 +613,7 @@ impl BorealParams {
             },
             forge: self.forge_a.settings(),
             rampart: self.rampart_a.settings(),
+            regent: RegentSettings::default(),
             cab: CabSettings {
                 on: self.cab_a.on.value(),
                 level_db: self.cab_a.level.value(),

@@ -80,6 +80,22 @@ impl ToneStackValues {
         c3: 22e-9,
     };
 
+    /// REGENT's stack, which sits before the gain: larger bass and mid caps
+    /// and a small mid pot. At the settings it is meant for (bass 2, mid 4,
+    /// treble 7) it lowers the lows by 17 dB against the highs.
+    ///
+    /// The published schematics disagree on `r4` and `r2` (150k and 1M, or
+    /// 100k and 250k). These are the first pair, not checked on an amp.
+    pub const REGENT: Self = Self {
+        r1: 250e3,
+        r2: 1e6,
+        r3: 10e3,
+        r4: 150e3,
+        c1: 250e-12,
+        c2: 100e-9,
+        c3: 47e-9,
+    };
+
     /// Continuous-time transfer function for pot positions `t` (treble),
     /// `l` (bass), `m` (mid), each 0..1:
     /// `H(s) = (b0 + b1 s + b2 s^2 + b3 s^3) / (a0 + a1 s + a2 s^2 + a3 s^3)`,

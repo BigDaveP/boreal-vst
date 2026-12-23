@@ -59,17 +59,16 @@
 
 use crate::Mono;
 use crate::amp::balance::Balance;
+use crate::amp::geq::{GEQ_HZ, GEQ_RANGE_DB, Geq};
 use crate::amp::output::{Halves, Output, flush};
-use crate::amp::power::Biquad64;
 use crate::amp::{PowerVoice, ToneStack, ToneStackValues, TubeStage};
 use crate::oversample::Oversampler;
 use crate::util::{OnePole, Smoother, db_to_gain};
 
 /// Centre frequencies of the graphic EQ bands, Hz.
-pub const FORGE_GEQ_HZ: [f32; 5] = [80.0, 240.0, 750.0, 2200.0, 6600.0];
+pub const FORGE_GEQ_HZ: [f32; 5] = GEQ_HZ;
 /// Graphic EQ band range, dB (each way).
-pub const FORGE_GEQ_RANGE_DB: f32 = 12.0;
-const GEQ_Q: f32 = 1.4;
+pub const FORGE_GEQ_RANGE_DB: f32 = GEQ_RANGE_DB;
 pub(super) const OVERSAMPLING: usize = 4;
 /// Extra oversampling around the power amp alone (8x in all).
 pub(super) const POWER_OS: usize = 2;
@@ -79,9 +78,6 @@ pub(super) const SMOOTH_MS: f32 = 20.0;
 const POWER_DRIVE_DB: f32 = -6.0;
 /// Level of the effects loop over the preamp's, dB: around -12 dBFS peak.
 const SEND_DB: f32 = -11.0;
-/// Once flat, the EQ keeps running this long (its states ring out) before
-/// it is bypassed, ms.
-const GEQ_TAIL_MS: f32 = 100.0;
 /// Output transformer bandwidth: two real poles at this frequency (-3 dB
 /// at 12.9 kHz, no overshoot). It also keeps a saturated power stage's
 /// edges from ringing in the decimation filter (a hot input stays within
@@ -459,111 +455,6 @@ impl Fade {
                 self.update(pre, balance);
             }
         }
-    }
-}
-
-/// Graphic EQ: five peaking biquads (`f64`, they run at the oversampled
-/// rate) whose gains ramp over 20 ms.
-#[derive(Clone, Debug)]
-struct Geq {
-    rate: f32,
-    bands: [Biquad64; 5],
-    gains: [Smoother; 5],
-    targets: [f32; 5],
-    current: [f32; 5],
-    /// Samples left before the bypass; 0 = bypassed.
-    tail: u32,
-    tail_len: u32,
-}
-
-impl Geq {
-    fn new() -> Self {
-        Self {
-            rate: 48_000.0,
-            bands: [Biquad64::default(); 5],
-            gains: [Smoother::new(SMOOTH_MS); 5],
-            targets: [0.0; 5],
-            current: [f32::NAN; 5],
-            tail: 0,
-            tail_len: 0,
-        }
-    }
-
-    fn set(&mut self, on: bool, db: &[f32; 5]) {
-        for ((t, s), &d) in self.targets.iter_mut().zip(&mut self.gains).zip(db) {
-            *t = if on {
-                d.clamp(-FORGE_GEQ_RANGE_DB, FORGE_GEQ_RANGE_DB)
-            } else {
-                0.0
-            };
-            s.set_target(*t);
-        }
-        if self.targets != [0.0; 5] {
-            self.tail = self.tail_len;
-        }
-    }
-
-    fn prepare(&mut self, rate: f32) {
-        self.rate = rate;
-        self.tail_len = (GEQ_TAIL_MS * 0.001 * rate) as u32;
-        for (s, &t) in self.gains.iter_mut().zip(&self.targets) {
-            s.prepare(rate);
-            s.snap(t);
-        }
-        self.current = [f32::NAN; 5];
-        for i in 0..5 {
-            self.update_band(i, self.targets[i]);
-        }
-        self.reset();
-    }
-
-    fn reset(&mut self) {
-        for b in &mut self.bands {
-            b.reset();
-        }
-        self.tail = if self.targets == [0.0; 5] {
-            0
-        } else {
-            self.tail_len
-        };
-    }
-
-    fn update_band(&mut self, i: usize, db: f32) {
-        if db != self.current[i] {
-            self.current[i] = db;
-            self.bands[i].peak(
-                self.rate as f64,
-                FORGE_GEQ_HZ[i] as f64,
-                GEQ_Q as f64,
-                db as f64,
-            );
-        }
-    }
-
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        if self.tail == 0 {
-            return x;
-        }
-        let mut y = x as f64;
-        let mut flat = true;
-        for i in 0..5 {
-            let g = self.gains[i].next();
-            self.update_band(i, g);
-            y = self.bands[i].tick(y);
-            flat &= g == 0.0;
-        }
-        if flat && self.targets == [0.0; 5] {
-            self.tail -= 1;
-            if self.tail == 0 {
-                for b in &mut self.bands {
-                    b.reset();
-                }
-            }
-        } else {
-            self.tail = self.tail_len;
-        }
-        y as f32
     }
 }
 

@@ -49,7 +49,7 @@
 //! left output after the volume and the tuner mute.
 
 use crate::Mono;
-use crate::amp::{AmpModel, AmpRack, ForgeSettings, RampartSettings};
+use crate::amp::{AmpModel, AmpRack, ForgeSettings, RampartSettings, RegentSettings};
 use crate::board::{BoardOrder, Pedal};
 use crate::cab::{Cab, CabSettings};
 use crate::calibration::{REFERENCE_PEAK_DBFS, calibration_gain};
@@ -93,13 +93,15 @@ pub struct ChainSettings {
     pub clamp: ClampSettings,
     pub ember_on: bool,
     pub ember: EmberSettings,
-    /// Which amp plays. Absent from older settings files, like RAMPART's
-    /// knobs: FORGE.
+    /// Which amp plays. Absent from older settings files, like the
+    /// knobs of the amps that came after it: FORGE.
     #[cfg_attr(feature = "serde", serde(default))]
     pub model: AmpModel,
     pub forge: ForgeSettings,
     #[cfg_attr(feature = "serde", serde(default))]
     pub rampart: RampartSettings,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub regent: RegentSettings,
     pub cab: CabSettings,
     /// The pedals after the amp are in its effects loop; if not, they are on
     /// the microphone's cable. Absent from older settings files: `false`.
@@ -141,6 +143,7 @@ impl Default for ChainSettings {
             model: AmpModel::default(),
             forge: ForgeSettings::default(),
             rampart: RampartSettings::default(),
+            regent: RegentSettings::default(),
             cab: CabSettings::default(),
             fx_loop: true,
             out_db: 0.0,
@@ -568,7 +571,7 @@ impl Chain {
         self.phaser.prepare(sr, s.phaser_on);
         self.flanger.prepare(sr, s.flanger_on);
         self.guests.prepare(sr, max_block);
-        self.amp.set(s.model, &s.forge, &s.rampart);
+        self.amp.set(s.model, &s.forge, &s.rampart, &s.regent);
         self.amp.prepare(sr, max_block);
         self.wait = Delay::new(self.amp.loop_latency());
         for cab in &mut self.cab {
@@ -643,7 +646,7 @@ impl Chain {
         self.settings = *s;
         self.cal.set_target(cal_gain(s.cal_dbfs));
         self.set_pedals(s);
-        self.amp.set(s.model, &s.forge, &s.rampart);
+        self.amp.set(s.model, &s.forge, &s.rampart, &s.regent);
         self.cab.iter_mut().for_each(|c| c.set(&s.cab));
         self.volume.set_target(volume_gain(s.out_db));
         self.mute.set_target(mute_target(s));
