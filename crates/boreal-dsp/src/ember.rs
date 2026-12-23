@@ -90,7 +90,7 @@ fn ln_cosh(x: f64) -> f64 {
 /// most of its digits once |x| reached a few units, which gave -40 dB
 /// error spikes on low notes at moderate DRIVE.
 #[inline]
-fn tanh_adaa(x: f32, x1: f32) -> f32 {
+pub fn tanh_adaa(x: f32, x1: f32) -> f32 {
     let dx = x - x1;
     if dx.abs() < 1e-4 {
         (0.5 * (x + x1)).tanh()
@@ -109,6 +109,11 @@ fn preclip_fc(drive: f32) -> f32 {
 
 fn tone_hz(tone: f32) -> f32 {
     1000.0 * 6.0f32.powf(tone.clamp(0.0, 10.0) / 10.0)
+}
+
+/// A knob within 0..10; the middle for a value that is not a number.
+fn knob(v: f32) -> f32 {
+    if v.is_nan() { 5.0 } else { v.clamp(0.0, 10.0) }
 }
 
 impl Ember {
@@ -134,10 +139,14 @@ impl Ember {
     }
 
     pub fn set(&mut self, s: &EmberSettings) {
-        self.settings = *s;
-        self.drive.set_target(s.drive.clamp(0.0, 10.0));
-        self.tone.set_target(s.tone.clamp(0.0, 10.0));
-        self.level.set_target(s.level.clamp(0.0, 10.0));
+        self.settings = EmberSettings {
+            drive: knob(s.drive),
+            tone: knob(s.tone),
+            level: knob(s.level),
+        };
+        self.drive.set_target(self.settings.drive);
+        self.tone.set_target(self.settings.tone);
+        self.level.set_target(self.settings.level);
     }
 
     fn set_lp(&mut self, tone: f32) {
@@ -165,13 +174,13 @@ impl Mono for Ember {
             sm.prepare(sample_rate);
         }
         let s = self.settings;
-        self.drive.snap(s.drive.clamp(0.0, 10.0));
-        self.tone.snap(s.tone.clamp(0.0, 10.0));
-        self.level.snap(s.level.clamp(0.0, 10.0));
+        self.drive.snap(s.drive);
+        self.tone.snap(s.tone);
+        self.level.snap(s.level);
         self.hp
             .set(BiquadKind::HighPass, sample_rate, HP_HZ, 0.707, 0.0);
         self.last_tone = f32::NAN;
-        self.set_lp(s.tone.clamp(0.0, 10.0));
+        self.set_lp(s.tone);
         self.reset();
     }
 

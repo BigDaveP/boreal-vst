@@ -15,6 +15,8 @@ pub mod tuner;
 pub mod util;
 
 #[cfg(feature = "testkit")]
+pub mod standard;
+#[cfg(feature = "testkit")]
 pub mod testkit;
 
 /// Contract shared by every mono processor.

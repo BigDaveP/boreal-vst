@@ -212,19 +212,34 @@ fn encode_ico(icons: &[(u32, Pixmap)]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Python 3 under whichever name the platform uses (`PYTHON` overrides).
-/// A candidate that runs but fails is not the end: on Windows, `python3` can be
-/// the Microsoft Store stub, which exits with an error instead of running the
-/// script. Every failure is reported if no candidate succeeds.
 fn export(root: &Path, out: &Path) -> Result<(), String> {
-    let script = root.join("tools/art/export.py");
+    python(&root.join("tools/art/export.py"), &[], || {
+        let _ = fs::remove_dir_all(out); // nothing left over from a failed attempt
+        vec![out.into()]
+    })
+    .map(|_| ())
+}
+
+/// Runs a script with Python 3, under whichever name the platform uses
+/// (`PYTHON` overrides). A candidate that runs but fails is not the end: on
+/// Windows, `python3` can be the Microsoft Store stub, which exits with an
+/// error instead of running the script. Every failure is reported if no
+/// candidate succeeds. `args` is called before each attempt; `verdicts` are the
+/// exit codes, besides 0, that are an answer of the script and not a failure.
+pub fn python(
+    script: &Path,
+    verdicts: &[i32],
+    args: impl Fn() -> Vec<PathBuf>,
+) -> Result<i32, String> {
     let mut candidates: Vec<String> = std::env::var("PYTHON").into_iter().collect();
     candidates.extend(["python3".to_string(), "python".to_string()]);
     let mut failures = Vec::new();
     for python in &candidates {
-        let _ = fs::remove_dir_all(out); // nothing left over from a failed attempt
-        match Command::new(python).arg(&script).arg(out).status() {
-            Ok(status) if status.success() => return Ok(()),
+        match Command::new(python).arg(script).args(args()).status() {
+            Ok(status) if status.success() => return Ok(0),
+            Ok(status) if status.code().is_some_and(|c| verdicts.contains(&c)) => {
+                return Ok(status.code().unwrap_or_default());
+            }
             Ok(status) => failures.push(format!("{python} {} failed: {status}", script.display())),
             Err(_) => continue, // not installed under this name
         }
@@ -236,7 +251,7 @@ fn export(root: &Path, out: &Path) -> Result<(), String> {
     }
 }
 
-fn rasterize(name: &str, svg: &[u8], scale: u32) -> Result<Vec<u8>, String> {
+pub fn rasterize(name: &str, svg: &[u8], scale: u32) -> Result<Vec<u8>, String> {
     render(name, svg, scale)?
         .encode_png()
         .map_err(|e| format!("{name}.svg: {e}"))

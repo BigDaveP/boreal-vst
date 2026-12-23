@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "whorl",
+  "version": "1.0.0",
+  "name": "WHORL",
+  "author": {"name": "Boréal"},
+  "licence": "GPL-3.0-or-later",
+  "category": "phaser",
+  "place": "after",
+  "sweeps": true,
+  "about": {"fr": "Deux creux qui tournent.", "en": "Two notches going round."},
+  "knobs": [
+    {"id": "rate", "label": "RATE", "name": {"fr": "Vitesse", "en": "Rate"}, "default": 3},
+    {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 6},
+    {"id": "feedback", "label": "FEEDBACK", "name": {"fr": "Retour", "en": "Feedback"}, "default": 3}
+  ],
+  "face": {"drawing": "whorl"},
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "centre", "label": {"fr": "Centre", "en": "Centre"}, "default": 5}
+    ],
+    "circuit": [
+      {"id": "lfo", "block": "lfo", "rate": {"knob": "rate", "from": 0.05, "to": 5, "taper": "exp"}, "spread": 0.25},
+      {"id": "stages", "block": "phaser", "in": "input", "stages": 4, "freq": {"knob": "centre", "from": 260, "to": 1625, "taper": "exp", "mod": {"by": "lfo", "amount": {"knob": "depth", "from": 0, "to": 2}}}, "feedback": {"knob": "feedback", "from": 0, "to": 0.75}},
+      {"id": "sum", "block": "mix", "in": ["input", "stages"], "levels": [0.79, 0.79]}
+    ]
+  }
+}

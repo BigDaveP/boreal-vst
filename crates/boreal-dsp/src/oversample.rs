@@ -263,8 +263,10 @@ pub struct Oversampler {
     factor: usize,
     stages: Vec<Stage>,
     max_block: usize,
-    /// Two ping-pong buffers of `factor * max_block` samples.
-    scratch: [Vec<f32>; 2],
+    /// Two buffers of `factor * max_block` samples: the block handed to the
+    /// closure, and the other side of the ping-pong between stages.
+    block: Vec<f32>,
+    scratch: Vec<f32>,
     latency: usize,
     group_delay: f64,
 }
@@ -291,7 +293,8 @@ impl Oversampler {
             factor,
             stages,
             max_block: 0,
-            scratch: [Vec::new(), Vec::new()],
+            block: Vec::new(),
+            scratch: Vec::new(),
             latency: 0,
             group_delay: 0.0,
         }
@@ -306,7 +309,8 @@ impl Oversampler {
     pub fn prepare(&mut self, sample_rate: f32, max_block: usize) {
         self.max_block = max_block;
         let len = self.factor * max_block;
-        self.scratch = [vec![0.0; len], vec![0.0; len]];
+        self.block = vec![0.0; len];
+        self.scratch = vec![0.0; len];
         self.reset();
         self.group_delay = self.group_delay_samples(sample_rate as f64, 1_000.0);
         self.latency = self.group_delay.round() as usize;
@@ -366,37 +370,52 @@ impl Oversampler {
     }
 
     fn process_chunk(&mut self, buf: &mut [f32], f: &mut impl FnMut(&mut [f32])) {
-        let n = buf.len();
-        let [s0, s1] = &mut self.scratch;
-        // Upsample: buf -> s0 -> s1 -> s0 ... (stage 1 first).
-        let mut len = n;
-        let mut cur_is_s0 = true;
-        self.stages[0].up.upsample(buf, &mut s0[..2 * len]);
+        let mut hi = std::mem::take(&mut self.block);
+        let len = buf.len() * self.factor;
+        self.upsample(buf, &mut hi[..len]);
+        f(&mut hi[..len]);
+        self.downsample(&mut hi[..len], buf);
+        self.block = hi;
+    }
+
+    /// The first half of [`process`](Self::process) alone, for a processor
+    /// whose oversampled part has several inputs: one oversampler for each.
+    /// `input` is at most `max_block` long, and `hi` `factor` times as long.
+    pub fn upsample(&mut self, input: &[f32], hi: &mut [f32]) {
+        debug_assert_eq!(hi.len(), input.len() * self.factor);
+        // Ping-pong between `hi` and the scratch, so as to end in `hi`.
+        let mut len = input.len();
+        let mut in_hi = self.stages.len() % 2 == 1;
+        let first = if in_hi {
+            &mut *hi
+        } else {
+            &mut self.scratch[..]
+        };
+        self.stages[0].up.upsample(input, &mut first[..2 * len]);
         len *= 2;
         for stage in &mut self.stages[1..] {
-            let (src, dst) = if cur_is_s0 {
-                (&*s0, &mut *s1)
+            let (src, dst) = if in_hi {
+                (&*hi, &mut self.scratch[..])
             } else {
-                (&*s1, &mut *s0)
+                (&self.scratch[..], &mut *hi)
             };
             stage.up.upsample(&src[..len], &mut dst[..2 * len]);
             len *= 2;
-            cur_is_s0 = !cur_is_s0;
+            in_hi = !in_hi;
         }
-        let hi = if cur_is_s0 {
-            &mut s0[..len]
-        } else {
-            &mut s1[..len]
-        };
+    }
 
-        f(hi);
-
-        // Decimate in place, last stage first, then stage 1 into `buf`.
+    /// The second half of [`process`](Self::process) alone, for each output of
+    /// the oversampled part. Uses `hi` as its scratch.
+    pub fn downsample(&mut self, hi: &mut [f32], out: &mut [f32]) {
+        debug_assert_eq!(hi.len(), out.len() * self.factor);
+        let mut len = hi.len();
+        // In place, last stage first, then stage 1 into `out`.
         for stage in self.stages[1..].iter_mut().rev() {
             stage.down.downsample_in_place(&mut hi[..len]);
             len /= 2;
         }
-        self.stages[0].down.downsample(&hi[..len], buf);
+        self.stages[0].down.downsample(&hi[..len], out);
     }
 
     /// Added latency in base-rate samples: the group delay at 1 kHz, rounded.

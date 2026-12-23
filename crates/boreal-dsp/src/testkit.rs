@@ -4,7 +4,7 @@ use crate::Mono;
 use crate::util::{Biquad, BiquadKind};
 use realfft::RealFftPlanner;
 
-fn dbfs_to_amp(dbfs: f32) -> f32 {
+pub(crate) fn dbfs_to_amp(dbfs: f32) -> f32 {
     10.0f32.powf(dbfs / 20.0)
 }
 
