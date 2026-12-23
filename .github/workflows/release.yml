@@ -99,7 +99,10 @@ jobs:
           # does not search; it unpacks the SDK in the temporary folder.
           $sdk = "$($env:TEMP -replace '\\', '/')/asio_sdk"
           $env:CXXFLAGS = "-I$sdk"
-          $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk"
+          # The headers of Visual Studio may want a newer clang than the
+          # runner's; the bindings only read declarations, so they can do
+          # without the check.
+          $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
           cargo build -p boreal-app --release --features asio
           if ($LASTEXITCODE -ne 0) { throw "the application did not build ($LASTEXITCODE)" }
           Copy-Item target/release/Boreal.exe target/bundled/

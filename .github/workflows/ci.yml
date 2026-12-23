@@ -82,7 +82,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Snapshot tests
-        run: cargo test -p boreal-gui --features snapshots
+        # One at a time: Mesa's software renderer crashes now and then when
+        # several tests open theirs together.
+        run: cargo test -p boreal-gui --features snapshots -- --test-threads=1
 
       # On a mismatch, egui_kittest writes the new image and the difference
       # next to the reference.
@@ -174,7 +176,11 @@ jobs:
             # The SDK's headers name each other from its root, which asio-sys
             # does not search; it unpacks the SDK in the temporary folder.
             sdk="$(cygpath -m "$TEMP")/asio_sdk"
-            export CXXFLAGS="-I$sdk" BINDGEN_EXTRA_CLANG_ARGS="-I$sdk"
+            # The headers of Visual Studio may want a newer clang than the
+            # runner's; the bindings only read declarations, so they can do
+            # without the check.
+            export CXXFLAGS="-I$sdk"
+            export BINDGEN_EXTRA_CLANG_ARGS="-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
             cargo build -p boreal-app --release --features asio
             cp target/release/Boreal.exe target/bundled/
           else
