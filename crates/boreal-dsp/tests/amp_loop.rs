@@ -1,7 +1,9 @@
 //! The amp opened at its effects loop: same sound, later by `loop_latency()`.
 
 use boreal_dsp::Mono;
-use boreal_dsp::amp::{AmpModel, AmpRack, ForgeChannelSettings, ForgeSettings, RampartSettings};
+use boreal_dsp::amp::{
+    AmpModel, AmpRack, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings,
+};
 use boreal_dsp::testkit::*;
 
 #[global_allocator]
@@ -15,12 +17,14 @@ const BLOCK: usize = 64;
 #[derive(Clone, Copy, Debug)]
 struct Sound(AmpModel, u8);
 
-const SOUNDS: [Sound; 5] = [
+const SOUNDS: [Sound; 7] = [
     Sound(AmpModel::Forge, 1),
     Sound(AmpModel::Forge, 2),
     Sound(AmpModel::Forge, 3),
     Sound(AmpModel::Rampart, 1),
     Sound(AmpModel::Rampart, 2),
+    Sound(AmpModel::Regent, 1),
+    Sound(AmpModel::Regent, 2),
 ];
 
 fn choose(r: &mut AmpRack, Sound(model, channel): Sound) {
@@ -32,7 +36,11 @@ fn choose(r: &mut AmpRack, Sound(model, channel): Sound) {
         lead: channel == 2,
         ..RampartSettings::default()
     };
-    r.set(model, &forge, &rampart);
+    let regent = RegentSettings {
+        lead: channel == 2,
+        ..RegentSettings::default()
+    };
+    r.set(model, &forge, &rampart, &regent);
 }
 
 fn rack(sr: f32, sound: Sound) -> AmpRack {
@@ -186,11 +194,16 @@ fn open_amp_change_has_no_volume_burst() {
     let [f, r] = [AmpModel::Forge, AmpModel::Rampart];
     for (from, to) in [(f, r), (r, f)] {
         let mut rack = AmpRack::new();
-        rack.set(from, &forge, &rampart);
+        rack.set(from, &forge, &rampart, &RegentSettings::default());
         rack.prepare(SR, 2048);
         let mut y = x.clone();
         for (k, b) in y.chunks_mut(BLOCK).enumerate() {
-            rack.set(if k < at { from } else { to }, &forge, &rampart);
+            rack.set(
+                if k < at { from } else { to },
+                &forge,
+                &rampart,
+                &RegentSettings::default(),
+            );
             rack.process_preamp(b);
             rack.process_power(0, b);
         }

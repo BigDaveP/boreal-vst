@@ -98,6 +98,12 @@ entrée → V1 → égaliseur → VOLUME → V2 → [LEAD DRIVE → V3 → V4 �
 
 **Ce qu'on doit entendre** : comme les graves traversent toute la saturation, **BASS se règle bas (1 à 3)** et on redonne du corps avec l'EQ. BASS à 8 doit devenir mou et flou : c'est le comportement de la référence, pas un défaut. TREBLE agit autant sur le gain que sur la brillance.
 
+**Construit le 23 décembre 2026** (`regent.rs`) :
+- pente 150 kΩ et basses 1 MΩ, la paire du calcul du §4.4. Le schéma n'a pas pu être relu : c'est un choix, pas une vérification ;
+- les graves baissent aussi de 6 dB sous 600 Hz à l'entrée de V3 (E). Sans ça, un riff en drop D sortait plus sombre et plus gros que FORGE et RAMPART sans pédale ;
+- le repliement se tient à 4x avec moins de gain par étage et un passe-bas après chacun : −64 dB au pire, tout à 10, à 48 kHz ;
+- MASTER est avant V5 et la boucle d'effets : il change donc le niveau envoyé aux pédales, pas celui de la puissance.
+
 **Boutons** : VOLUME, TREBLE, BASS, MIDDLE, MASTER ; mode RHYTHM/LEAD, LEAD DRIVE, LEAD MASTER ; PRESENCE ; tirettes BRIGHT, SHIFT, DEEP ; EQ 5 bandes et son interrupteur.
 
 ### 4.3 SOVEREIGN

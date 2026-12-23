@@ -8,17 +8,21 @@
 mod balance;
 pub mod cascade;
 pub mod forge;
+pub mod geq;
 mod output;
 pub mod power;
 pub mod rack;
 pub mod rampart;
+pub mod regent;
 pub mod tonestack;
 pub mod tube;
 
 pub use cascade::{Cascade, Stage};
 pub use forge::{FORGE_GEQ_HZ, Forge, ForgeChannelSettings, ForgeSettings};
+pub use geq::{GEQ_HZ, GEQ_RANGE_DB};
 pub use power::{PowerAmp, PowerVoice};
 pub use rack::{AmpModel, AmpRack};
 pub use rampart::{Rampart, RampartSettings};
+pub use regent::{Regent, RegentSettings};
 pub use tonestack::{ToneStack, ToneStackValues};
 pub use tube::TubeStage;

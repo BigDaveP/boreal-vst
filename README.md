@@ -324,7 +324,7 @@ cargo run -p boreal-render --release -- tune --input assets/di/notes/E2.wav
 cargo run -p boreal-render --release -- bench --block 32 --seconds 20
 ```
 
-Les réglages de départ sont `clean`, `crunch`, `metal` (FORGE) et `rampart`, dans
+Les réglages de départ sont `clean`, `crunch`, `metal` (FORGE), `rampart` et `regent`, dans
 `crates/boreal-render/settings/`. `render-all` calibre chaque fichier sur sa
 propre crête, comme la calibration des réglages ; avec `render`,
 `--cal <dBFS>` remplace le `cal_dbfs` du réglage. La CI Windows publie les
