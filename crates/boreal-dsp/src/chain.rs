@@ -36,6 +36,11 @@
 //! delayed by its own latency: `latency()` never changes with the
 //! switches, only with the sample rate.
 //!
+//! Pedals from outside ([`crate::guest`]) take seats, `Pedal::Guest`: built
+//! elsewhere, they come in by the chain's [`Door`] while it plays. They are
+//! the one thing that changes `latency()`: one that saturates adds a few
+//! samples, which the host hears of the next time it prepares the plugin.
+//!
 //! The tuner analyses every block, on or off (rule R45). Turning it on mutes
 //! the output with a 5 ms fade, unless `tuner_thru` lets the sound through
 //! (the tuner pedal's BYPASS output, rule R42).
@@ -50,12 +55,14 @@ use crate::cab::{Cab, CabSettings};
 use crate::calibration::{REFERENCE_PEAK_DBFS, calibration_gain};
 use crate::clamp::{Clamp, ClampSettings};
 use crate::ember::{Ember, EmberSettings};
+use crate::guest::{Door, GUESTS, GuestSettings, Guests};
 use crate::meter::RmsMeter;
 use crate::modulation::{
     Chorus, ChorusSettings, Flanger, FlangerSettings, Phaser, PhaserSettings, Stereo,
 };
 use crate::tuner::{Reading, Tuner};
 use crate::util::{Smoother, db_to_gain};
+use std::sync::Arc;
 
 /// Output volume range, dB.
 pub const OUT_RANGE_DB: (f32, f32) = (-60.0, 12.0);
@@ -116,6 +123,9 @@ pub struct ChainSettings {
     pub flanger_on: bool,
     #[cfg_attr(feature = "serde", serde(default))]
     pub flanger: FlangerSettings,
+    /// The pedals from outside, by seat.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub guests: [GuestSettings; GUESTS],
 }
 
 impl Default for ChainSettings {
@@ -142,6 +152,7 @@ impl Default for ChainSettings {
             phaser: PhaserSettings::default(),
             flanger_on: true,
             flanger: FlangerSettings::default(),
+            guests: [GuestSettings::default(); GUESTS],
         }
     }
 }
@@ -450,6 +461,7 @@ pub struct Chain {
     chorus: Switched<Chorus>,
     phaser: Switched<Phaser>,
     flanger: Switched<Flanger>,
+    guests: Guests,
     order: Reorder,
     amp: AmpRack,
     /// The path `amp` and `cab` last played, and whether they still hold
@@ -497,8 +509,20 @@ fn mute_target(s: &ChainSettings) -> f32 {
 }
 
 impl Chain {
+    /// With nobody at the door.
     pub fn new() -> Self {
-        let mut c = Self {
+        Self::with_door(Arc::default())
+    }
+
+    /// The pedals from outside come in by `door`.
+    pub fn with_door(door: Arc<Door>) -> Self {
+        let mut c = Self::build(door);
+        c.prepare(48_000.0, 64);
+        c
+    }
+
+    fn build(door: Arc<Door>) -> Self {
+        Self {
             max_block: 0,
             settings: ChainSettings::default(),
             cal: Smoother::new(SMOOTH_MS),
@@ -508,6 +532,7 @@ impl Chain {
             chorus: Switched::new(Chorus::new()),
             phaser: Switched::new(Phaser::new()),
             flanger: Switched::new(Flanger::new()),
+            guests: Guests::new(door, FADE_MS),
             order: Reorder::new(),
             amp: AmpRack::new(),
             looped: false,
@@ -520,9 +545,7 @@ impl Chain {
             out_meter: RmsMeter::new(),
             buf: Vec::new(),
             dry: Vec::new(),
-        };
-        c.prepare(48_000.0, 64);
-        c
+        }
     }
 
     /// Off the audio thread: allocates everything for `sr` and blocks of up
@@ -544,6 +567,7 @@ impl Chain {
         self.chorus.prepare(sr, s.chorus_on);
         self.phaser.prepare(sr, s.phaser_on);
         self.flanger.prepare(sr, s.flanger_on);
+        self.guests.prepare(sr, max_block);
         self.amp.set(s.model, &s.forge, &s.rampart);
         self.amp.prepare(sr, max_block);
         self.wait = Delay::new(self.amp.loop_latency());
@@ -588,6 +612,7 @@ impl Chain {
         self.phaser.mix.set_target(Bypass::target(s.phaser_on));
         self.flanger.pedal.set(&s.flanger);
         self.flanger.mix.set_target(Bypass::target(s.flanger_on));
+        self.guests.set(&s.guests);
     }
 
     fn reset_pedals(&mut self) {
@@ -597,6 +622,7 @@ impl Chain {
         self.chorus.reset(s.chorus_on);
         self.phaser.reset(s.phaser_on);
         self.flanger.reset(s.flanger_on);
+        self.guests.reset();
     }
 
     /// The order has just changed, and nothing is heard: the pedals start
@@ -650,6 +676,7 @@ impl Chain {
     /// three slices should be the same length; only the shortest is used).
     pub fn process(&mut self, input: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
         let n = input.len().min(out_l.len()).min(out_r.len());
+        self.guests.welcome();
         let mut start = 0;
         while start < n {
             let end = start + self.order.span((n - start).min(self.max_block));
@@ -693,6 +720,7 @@ impl Chain {
                 Pedal::Chorus => self.chorus.process_mono(buf),
                 Pedal::Phaser => self.phaser.process_mono(buf),
                 Pedal::Flanger => self.flanger.process_mono(buf),
+                Pedal::Guest(k) => self.guests.process(k.into(), &mut [buf], dry),
             }
         }
         if !order.holds(Pedal::Ember) {
@@ -720,6 +748,7 @@ impl Chain {
                 Pedal::Chorus => self.chorus.process(out_l, out_r),
                 Pedal::Phaser => self.phaser.process(out_l, out_r),
                 Pedal::Flanger => self.flanger.process(out_l, out_r),
+                Pedal::Guest(k) => self.guests.process(k.into(), &mut [out_l, out_r], dry),
             }
         }
         if looped {
@@ -748,9 +777,15 @@ impl Chain {
     }
 
     /// Added latency in samples at the `prepare` rate: EMBER's and FORGE's
-    /// oversamplers. Constant for a given rate, whatever the switches.
+    /// oversamplers, and those of the pedals from outside that are on the
+    /// board. For a given rate and board, constant whatever the switches.
     pub fn latency(&self) -> usize {
-        self.ember.latency() + self.amp.latency() + self.amp.loop_latency() + self.cab[0].latency()
+        let board = self.order.now.board;
+        let guests = board.before().chain(board.after()).map(|p| match p {
+            Pedal::Guest(k) => self.guests.latency(k.into()),
+            _ => 0,
+        });
+        guests.sum::<usize>() + self.ember.latency() + self.amp.latency() + self.amp.loop_latency() + self.cab[0].latency()
     }
 
     /// The tuner's latest reading, on or off; `None` while it hears no clear

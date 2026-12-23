@@ -7,6 +7,7 @@ pub mod calibration;
 pub mod chain;
 pub mod clamp;
 pub mod ember;
+pub mod guest;
 pub mod meter;
 pub mod modulation;
 pub mod oversample;

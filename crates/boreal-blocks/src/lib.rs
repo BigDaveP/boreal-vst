@@ -7,9 +7,11 @@
 mod curve;
 mod engine;
 mod format;
+mod pair;
 
 pub use curve::{Curve, DOMAIN};
 pub use engine::{BlockPedal, MAX_OUT, TICK};
+pub use pair::BlockPair;
 pub use format::{
     Amount, BLOCKS, Base, BlockSpec, Control, Error, Kind, Modulation, Node, ParamSpec, Pedal,
     Shape, Source, Taper, VERSION, Value, Wave, limits,

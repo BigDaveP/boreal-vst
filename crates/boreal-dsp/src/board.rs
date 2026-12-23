@@ -5,21 +5,25 @@
 //! is the part of it that makes sound. The tuner is not here: it always
 //! listens to the guitar, whatever the board.
 
+use crate::guest::GUESTS;
+
 /// A pedal the chain can run. The values are internal: nothing saves them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[repr(u8)]
 pub enum Pedal {
-    Clamp = 1,
-    Ember = 2,
-    Chorus = 3,
-    Phaser = 4,
-    Flanger = 5,
+    Clamp,
+    Ember,
+    Chorus,
+    Phaser,
+    Flanger,
+    /// The pedal in this seat ([`crate::guest`]), from 0.
+    Guest(u8),
 }
 
 impl Pedal {
-    pub const ALL: [Pedal; 5] = [
+    /// The chain's own.
+    pub const OWN: [Pedal; 5] = [
         Pedal::Clamp,
         Pedal::Ember,
         Pedal::Chorus,
@@ -27,8 +31,25 @@ impl Pedal {
         Pedal::Flanger,
     ];
 
+    /// 1 to 13; 0 for a seat that does not exist.
+    fn code(self) -> u64 {
+        match self {
+            Pedal::Clamp => 1,
+            Pedal::Ember => 2,
+            Pedal::Chorus => 3,
+            Pedal::Phaser => 4,
+            Pedal::Flanger => 5,
+            Pedal::Guest(k) if usize::from(k) < GUESTS => 6 + u64::from(k),
+            Pedal::Guest(_) => 0,
+        }
+    }
+
     fn from_code(code: u64) -> Option<Self> {
-        Self::ALL.into_iter().find(|&p| p as u64 == code)
+        match code {
+            1..=5 => Some(Self::OWN[code as usize - 1]),
+            6.. if code < 6 + GUESTS as u64 => Some(Pedal::Guest(code as u8 - 6)),
+            _ => None,
+        }
     }
 }
 
@@ -59,9 +80,10 @@ impl BoardOrder {
                 push(AMP);
             }
             for &p in part {
-                if seen & (1 << p as u8) == 0 {
-                    seen |= 1 << p as u8;
-                    push(p as u64);
+                let code = p.code();
+                if code != 0 && seen & (1 << code) == 0 {
+                    seen |= 1 << code;
+                    push(code);
                 }
             }
         }
@@ -178,6 +200,11 @@ mod tests {
         (o.before().collect(), o.after().collect())
     }
 
+    fn all() -> Vec<Pedal> {
+        let guests = (0..GUESTS as u8).map(Guest);
+        Pedal::OWN.into_iter().chain(guests).collect()
+    }
+
     #[test]
     fn order_round_trips() {
         for (before, after) in [
@@ -185,8 +212,8 @@ mod tests {
             (vec![Clamp, Ember], vec![]),
             (vec![], vec![Chorus]),
             (vec![Ember, Phaser, Clamp], vec![Flanger, Chorus]),
-            (Pedal::ALL.to_vec(), vec![]),
-            (vec![], Pedal::ALL.to_vec()),
+            (all(), vec![]),
+            (vec![], all()),
         ] {
             let o = BoardOrder::new(&before, &after);
             assert_eq!(parts(o), (before, after));
@@ -199,6 +226,8 @@ mod tests {
         let o = BoardOrder::new(&[Ember, Ember, Clamp], &[Clamp, Chorus]);
         assert_eq!(parts(o), (vec![Ember, Clamp], vec![Chorus]));
         assert!(o.holds(Chorus) && !o.holds(Flanger));
+        let o = BoardOrder::new(&[Guest(7), Guest(200), Guest(0)], &[Guest(7)]);
+        assert_eq!(parts(o), (vec![Guest(7), Guest(0)], vec![]));
     }
 
     #[test]
@@ -207,7 +236,7 @@ mod tests {
         for _ in 0..20_000 {
             bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             let (b, a) = parts(BoardOrder::from_bits(bits));
-            assert!(b.len() + a.len() <= Pedal::ALL.len());
+            assert!(b.len() + a.len() <= all().len());
         }
     }
 }
