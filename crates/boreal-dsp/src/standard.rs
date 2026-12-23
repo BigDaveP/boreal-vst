@@ -577,18 +577,24 @@ pub fn check(sheet: &Sheet, make: Make) -> Report {
     let ten: Vec<f32> = dry.iter().cycle().take(10 * sr as usize).copied().collect();
     let mut load = 0.0f32;
     for k in [&shipped[..], &high[..]] {
-        // The best of three: the others were disturbed by the machine.
-        let best = (0..3)
-            .map(|_| {
-                let mut p = ready(make, sr, k);
-                let (mut l, mut r) = (ten.clone(), ten.clone());
+        // Second by second, the best of five passes: the others were disturbed
+        // by the machine, which seldom slows the same second five times.
+        let mut best = [f32::MAX; 10];
+        for _ in 0..5 {
+            let mut p = ready(make, sr, k);
+            let (mut l, mut r) = (ten.clone(), ten.clone());
+            let second = sr as usize;
+            let sides = l.chunks_mut(second).zip(r.chunks_mut(second));
+            for ((l, r), best) in sides.zip(&mut best) {
                 let start = std::time::Instant::now();
                 for (l, r) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
                     p.process(l, r);
                 }
-                start.elapsed().as_secs_f32() * 10.0
-            })
-            .fold(f32::MAX, f32::min);
+                *best = best.min(start.elapsed().as_secs_f32());
+            }
+        }
+        // Seconds of work for ten seconds of sound, in percent.
+        let best = best.iter().sum::<f32>() * 10.0;
         load = load.max(best);
     }
     if cfg!(debug_assertions) {
