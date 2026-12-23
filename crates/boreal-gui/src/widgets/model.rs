@@ -8,9 +8,13 @@ pub const PARAM: &str = "a_model";
 /// Places in the parameter's range, the amps to come included.
 pub const MODELS: usize = 4;
 
-/// The amps there are, by their object in the manifest and their name: model
-/// 1, then model 2.
-pub const AMPS: &[(&str, &str)] = &[("forge_a", "FORGE"), ("rampart_a", "RAMPART")];
+/// The amps there are, by their object in the manifest and their name, model
+/// 1 first.
+pub const AMPS: &[(&str, &str)] = &[
+    ("forge_a", "FORGE"),
+    ("rampart_a", "RAMPART"),
+    ("regent_a", "REGENT"),
+];
 
 /// The model (1..) from its parameter's normalized value; an empty place is
 /// FORGE, as in the chain.

@@ -62,7 +62,11 @@ pub const VIEWS: &[&str] = &[
 pub const PEDALS_OFF: &[&str] = &["rime", "whorl", "wake"];
 
 /// The amps that a new project does not play: they take FORGE's place.
-pub const AMPS_OFF: &[&str] = &["rampart_a"];
+pub const AMPS_OFF: &[&str] = &["rampart_a", "regent_a"];
+
+/// REGENT's knobs that pull out, by the word under them: a lamp shows them
+/// out, a click on the word moves them.
+const PULLS: [&str; 3] = ["bright", "shift", "deep"];
 
 /// Every object the window draws: [`OBJECTS`], [`VIEWS`], [`PEDALS_OFF`],
 /// then [`AMPS_OFF`].
@@ -192,7 +196,7 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("forge_a", "750") => "a_forge_geq_750",
         ("forge_a", "2.2K") => "a_forge_geq_2200",
         ("forge_a", "6.6K") => "a_forge_geq_6600",
-        ("forge_a" | "rampart_a", "name") => model::PARAM,
+        ("forge_a" | "rampart_a" | "regent_a", "name") => model::PARAM,
         ("rampart_a", "channel") => "a_rampart_channel",
         ("rampart_a", "RHYTHM PRE") => "a_rampart_rhythm_pre",
         ("rampart_a", "RHYTHM POST") => "a_rampart_rhythm_post",
@@ -205,6 +209,24 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("rampart_a", "HIGH") => "a_rampart_high",
         ("rampart_a", "RES") => "a_rampart_resonance",
         ("rampart_a", "PRES") => "a_rampart_presence",
+        ("regent_a", "mode") => "a_regent_lead_on",
+        ("regent_a", "VOLUME") => "a_regent_volume",
+        ("regent_a", "TREBLE") => "a_regent_treble",
+        ("regent_a", "BASS") => "a_regent_bass",
+        ("regent_a", "MIDDLE") => "a_regent_middle",
+        ("regent_a", "MASTER") => "a_regent_master",
+        ("regent_a", "LEAD DRIVE") => "a_regent_lead_drive",
+        ("regent_a", "LEAD MASTER") => "a_regent_lead_master",
+        ("regent_a", "PRES") => "a_regent_presence",
+        ("regent_a", "bright") => "a_regent_bright",
+        ("regent_a", "shift") => "a_regent_shift",
+        ("regent_a", "deep") => "a_regent_deep",
+        ("regent_a", "eq") => "a_regent_geq_on",
+        ("regent_a", "80") => "a_regent_geq_80",
+        ("regent_a", "240") => "a_regent_geq_240",
+        ("regent_a", "750") => "a_regent_geq_750",
+        ("regent_a", "2.2K") => "a_regent_geq_2200",
+        ("regent_a", "6.6K") => "a_regent_geq_6600",
         _ => return None,
     })
 }
@@ -367,6 +389,20 @@ impl Placed<'_> {
             })
             .collect();
         ChannelButtons { buttons }.show(self.scene.ui, self.scene.bridge);
+    }
+
+    /// The knobs that pull out: a click on the word under one moves it.
+    pub fn pulls(&self) {
+        for lamp in &self.object.lamps {
+            let name = lamp.name.as_str();
+            if !PULLS.contains(&name) {
+                continue;
+            }
+            if let (Some(param), Some(rect)) = (param(self.name, name, 1), self.hit(name)) {
+                let id = self.id("pull", name);
+                Switch { id, param, rect }.show(self.scene.ui, self.scene.bridge);
+            }
+        }
     }
 
     /// Shadow, then body.
@@ -592,6 +628,12 @@ mod tests {
             ("rampart_a", "channel"),
             ("rampart_a", "crunch"),
             ("rampart_a", "bright"),
+            ("regent_a", "name"),
+            ("regent_a", "mode"),
+            ("regent_a", "eq"),
+            ("regent_a", "bright"),
+            ("regent_a", "shift"),
+            ("regent_a", "deep"),
         ] {
             assert!(param(name, hit, 1).is_some(), "{name}: {hit}");
             assert!(manifest.objects[name].hits.iter().any(|h| h.name == hit));

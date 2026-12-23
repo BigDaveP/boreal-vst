@@ -27,7 +27,7 @@ l'interface de base.
 
 - Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
   marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
-  les amplis FORGE et RAMPART (un clic sur le nom passe de l'un à l'autre),
+  les amplis FORGE, RAMPART et REGENT (un clic sur le nom passe au suivant),
   le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits), les
   premiers presets (les flèches de la barre du haut), la fenêtre qui les
   montre, [L'atelier](#latelier) pour faire ses propres pédales, et

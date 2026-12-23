@@ -1,6 +1,6 @@
 //! The stage: the cabinet, and the amp beside it.
 
-use super::{Placed, Scene, cab, cables};
+use super::{PULLS, Placed, Scene, cab, cables};
 use crate::layout::Floor;
 use crate::widgets::{channel, is_on, model};
 
@@ -16,6 +16,7 @@ pub fn paint(scene: &Scene, floor: &Floor) {
         scene.ui.ctx().request_repaint();
     }
     amp.channel_buttons();
+    amp.pulls();
     head(&amp, true);
 }
 
@@ -23,7 +24,7 @@ pub fn paint(scene: &Scene, floor: &Floor) {
 pub fn head(amp: &Placed, live: bool) {
     let scene = amp.scene;
     let ch = channel::selected(scene.bridge.normalized(channel::PARAM));
-    let lead = is_on(scene.bridge.normalized("a_rampart_channel"));
+    let lead = ["channel", "mode"].iter().any(|t| is_on(amp.value(t, 1)));
     amp.body();
     // The amp is powered: the jewel and the tube glow are always lit.
     amp.lamps(|name| match name {
@@ -32,6 +33,7 @@ pub fn head(amp: &Placed, live: bool) {
         "chan_1" => ch == 1,
         "chan_2" => ch == 2,
         "chan_3" => ch == 3,
+        pull if PULLS.contains(&pull) => is_on(amp.value(pull, 1)),
         _ => true,
     });
     if live {

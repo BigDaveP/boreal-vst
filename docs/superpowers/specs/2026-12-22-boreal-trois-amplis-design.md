@@ -212,7 +212,7 @@ Noms neutres, sans groupe ni chanson. Provenance : **publié** (réglages écrit
 | 02 | DROP C MACHINE | RAMPART | estimé |
 | 03 | DROP A WEIGHT | RAMPART | estimé |
 | 04 | THRASH GALLOP | REGENT | publié, sauf l'EQ |
-| 05 | THRASH DOWNPICK | REGENT | publié, sauf l'EQ |
+| 05 | DOWNPICK | REGENT | publié, sauf l'EQ |
 | 06 | PROG RHYTHM | REGENT | secondaire |
 | 07 | PROG LEAD | REGENT | estimé |
 | 08 | GROOVE BITE | REGENT | estimé |
@@ -231,6 +231,8 @@ Points de départ connus (boutons de 0 à 10, EQ en dB) :
 | 08 | LEAD DRIVE 7,5 · TREBLE 6,5 · BASS 2,5 · PRESENCE 4,5 · MIDDLE plus haut que 3,5 : ce guitariste dit monter ses médiums |
 | 09 | GAIN 7,5 · BASS 5 · MIDDLE 6 · TREBLE 7 · PRESENCE 6 · MASTER 5,5 |
 | 10 | PRESENCE 4,5 · BASS 0 · MIDDLE 10 · TREBLE 3, relevé sur un ampli à deux volumes : GAIN est à trouver |
+
+L'écran du haut tient 14 caractères : le 05 s'appelle DOWNPICK. Les EQ des presets 04 à 08 et tout le 07 sont des réglages de départ, faits à la mesure et pas encore à l'oreille.
 
 Dans les feuilles de studio des presets 04 et 05, les colonnes ne sont pas nommées. L'ordre des boutons est déduit de celui de l'ampli.
 

@@ -750,6 +750,12 @@ fn the_name_changes_the_amp() {
     e.push(("a_rampart_channel", 1.0, 1.0));
     e.push(("a_rampart_crunch", 0.0, 1.0));
     e.push(("a_rampart_bright", 0.0, 0.0));
+    e.push(("a_regent_lead_on", 1.0, 1.0));
+    e.push(("a_regent_geq_on", 1.0, 1.0));
+    e.push(("a_regent_bright", 0.0, 0.0));
+    e.push(("a_regent_shift", 0.0, 0.0));
+    e.push(("a_regent_deep", 0.0, 0.0));
+    e.push(("a_regent_lead_master", 0.5, 0.5));
     let mut r = rig_with(&e);
     r.click(hit_at("forge_a", "name"));
     assert!((r.value("a_model") - 1.0 / 3.0).abs() < 1e-6);
@@ -772,6 +778,23 @@ fn the_name_changes_the_amp() {
     assert_eq!(r.value("a_forge_channel"), 0.0, "FORGE is untouched");
 
     r.click(hit_at("rampart_a", "name"));
+    assert!((r.value("a_model") - 2.0 / 3.0).abs() < 1e-6);
+    // REGENT's switches, and the words under the knobs that pull.
+    for (hit, id) in [
+        ("mode", "a_regent_lead_on"),
+        ("eq", "a_regent_geq_on"),
+        ("bright", "a_regent_bright"),
+        ("shift", "a_regent_shift"),
+        ("deep", "a_regent_deep"),
+    ] {
+        let before = r.value(id);
+        r.click(hit_at("regent_a", hit));
+        assert_eq!(r.value(id), 1.0 - before, "{id}");
+    }
+    assert_eq!(r.value("a_rampart_bright"), 1.0, "RAMPART is untouched");
+    assert_eq!(r.knob_frame(knob_at("regent_a", "LEAD MASTER")), 64); // round(0.5 · 127)
+
+    r.click(hit_at("regent_a", "name"));
     assert_eq!(r.value("a_model"), 0.0);
     assert_eq!(r.knob_frame(knob_at("forge_a", "GAIN")), 13);
 }

@@ -222,18 +222,20 @@ fn controls_do_not_overlap() {
     }
 }
 
-/// RAMPART stands where FORGE does, with its jack in the same place, and
+/// Every amp stands where FORGE does, with its jack in the same place, and
 /// its own controls are apart too.
 #[test]
 fn every_amp_takes_the_same_place() {
     let objects = &Manifest::embedded().objects;
-    assert_eq!(placed("rampart_a"), placed("forge_a"));
-    assert_eq!(objects["rampart_a"].input, objects["forge_a"].input);
-    let c = controls("rampart_a");
-    assert!(c.len() >= 13, "{c:?}");
-    for (i, (la, a)) in c.iter().enumerate() {
-        for (lb, b) in &c[i + 1..] {
-            assert!(!a.intersects(*b), "{la} {a:?} and {lb} {b:?}");
+    for name in views::AMPS_OFF {
+        assert_eq!(placed(name), placed("forge_a"));
+        assert_eq!(objects[*name].input, objects["forge_a"].input);
+        let c = controls(name);
+        assert!(c.len() >= 13, "{c:?}");
+        for (i, (la, a)) in c.iter().enumerate() {
+            for (lb, b) in &c[i + 1..] {
+                assert!(!a.intersects(*b), "{la} {a:?} and {lb} {b:?}");
+            }
         }
     }
 }
@@ -243,7 +245,7 @@ fn every_amp_takes_the_same_place() {
 #[test]
 fn cable_clears_the_controls() {
     let mut zones = Vec::new();
-    for name in ["tn1", "clamp", "ember", "forge_a", "rampart_a"] {
+    for name in ["tn1", "clamp", "ember", "forge_a", "rampart_a", "regent_a"] {
         for (label, r) in controls(name) {
             // The plugs are in the TN-1's jacks, and enter the sides of the
             // two treadles.
@@ -472,6 +474,23 @@ fn snapshot_window_75() {
 }
 
 #[cfg(feature = "snapshots")]
+fn snapshot_amp(entries: &[(&'static str, f32, f32)], name: &str) {
+    let boreal = BorealUi::new(
+        Box::new(FakeBridge::new(entries)),
+        Arc::new(Shared::default()),
+        UserSettings::default(),
+    )
+    .with_settings_path(PathBuf::from("unused.toml"));
+    let mut h = Harness::builder()
+        .with_size(vec2(1200.0, 870.0))
+        .with_pixels_per_point(1.0)
+        .wgpu()
+        .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
+    h.run_steps(2);
+    h.snapshot(name);
+}
+
+#[cfg(feature = "snapshots")]
 #[test]
 fn snapshot_rampart() {
     let entries = [
@@ -490,19 +509,37 @@ fn snapshot_rampart() {
         ("a_rampart_resonance", 0.5, 0.5),
         ("a_rampart_presence", 0.5, 0.5),
     ];
-    let boreal = BorealUi::new(
-        Box::new(FakeBridge::new(&entries)),
-        Arc::new(Shared::default()),
-        UserSettings::default(),
-    )
-    .with_settings_path(PathBuf::from("unused.toml"));
-    let mut h = Harness::builder()
-        .with_size(vec2(1200.0, 870.0))
-        .with_pixels_per_point(1.0)
-        .wgpu()
-        .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal);
-    h.run_steps(2);
-    h.snapshot("snapshot_rampart");
+    snapshot_amp(&entries, "snapshot_rampart");
+}
+
+/// REGENT with two of its knobs out.
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_regent() {
+    let entries = [
+        ("a_model", 2.0 / 3.0, 0.0),
+        ("a_mic_x", 0.32, 0.32),
+        ("a_mic_y", 0.32, 0.32),
+        ("a_regent_lead_on", 1.0, 1.0),
+        ("a_regent_volume", 0.7, 0.7),
+        ("a_regent_treble", 0.7, 0.7),
+        ("a_regent_bass", 0.2, 0.2),
+        ("a_regent_middle", 0.4, 0.4),
+        ("a_regent_master", 0.4, 0.4),
+        ("a_regent_lead_drive", 0.65, 0.65),
+        ("a_regent_lead_master", 0.5, 0.5),
+        ("a_regent_presence", 0.5, 0.5),
+        ("a_regent_bright", 0.0, 0.0),
+        ("a_regent_shift", 1.0, 0.0),
+        ("a_regent_deep", 1.0, 0.0),
+        ("a_regent_geq_on", 1.0, 1.0),
+        ("a_regent_geq_80", 0.71, 0.71),
+        ("a_regent_geq_240", 0.5, 0.5),
+        ("a_regent_geq_750", 0.29, 0.29),
+        ("a_regent_geq_2200", 0.6, 0.6),
+        ("a_regent_geq_6600", 0.71, 0.71),
+    ];
+    snapshot_amp(&entries, "snapshot_regent");
 }
 
 #[cfg(feature = "snapshots")]

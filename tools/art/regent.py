@@ -104,15 +104,14 @@ def joints(x, y, w, h):
     return ''.join(g)
 
 
-def pull_word(cx, cy, word, out):
-    """The word under a knob that pulls: dim, or lit when the knob is out."""
-    return silk(cx, cy, word, 6, '#bee8f0' if out else 'var(--ink-300)', weight=800)
-
-
-def pulled(cx, cy, r):
-    """The shaft and the wider shadow of a knob that is out."""
-    return (f'<circle cx="{f(cx)}" cy="{f(cy + 3)}" r="{f(r + 2.5)}" fill="#000" opacity=".55" filter="url(#glow)"/>'
-            f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r + 1.6)}" fill="none" stroke="url(#chromeLin)" stroke-width="1.8"/>')
+def pull(cx, cy, word, out):
+    """What shows that the knob at (cx, cy) pulls: a word under it, dim; when the knob is out, the word lights up and
+    the knob, drawn over this, has its shaft around it and a wider shadow."""
+    drawn = silk(cx, cy + 24, word, 6, '#bee8f0' if out else 'var(--ink-300)', weight=800)
+    if out:
+        drawn += (f'<circle cx="{f(cx)}" cy="{f(cy + 3)}" r="{f(R + 2.5)}" fill="#000" opacity=".55" filter="url(#glow)"/>'
+                  f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(R + 1.6)}" fill="none" stroke="url(#chromeLin)" stroke-width="1.8"/>')
+    return drawn
 
 
 DEFS = ('<radialGradient id="regentGlow" cx=".55" cy="1" r=".75"><stop offset="0" stop-color="#5f98a6" stop-opacity=".75"/>'
@@ -123,9 +122,9 @@ DEFS = ('<radialGradient id="regentGlow" cx=".55" cy="1" r=".75"><stop offset="0
         f'<stop offset=".5" stop-color="{BARK}"/><stop offset="1" stop-color="#b7b9b4"/></linearGradient>')
 
 # name, x in the panel, position, name for the export, word of the pull switch
-KNOBS = (('VOLUME', 113, .7, None, 'BRIGHT'), ('TREBLE', 151, .7, None, 'SHIFT'), ('BASS', 189, .2, None, None),
-         ('MIDDLE', 227, .4, None, None), ('MASTER', 265, .4, None, 'DEEP'), ('DRIVE', 311, .65, 'LEAD DRIVE', None),
-         ('MASTER', 349, .5, 'LEAD MASTER', None), ('PRES', 391, .5, None, None))
+KNOBS = (('VOLUME', 113, .7, None, 'BRIGHT'), ('TREBLE', 150.5, .7, None, 'SHIFT'), ('BASS', 188, .2, None, None),
+         ('MIDDLE', 225.5, .4, None, None), ('MASTER', 263, .4, None, 'DEEP'), ('DRIVE', 310, .65, 'LEAD DRIVE', None),
+         ('MASTER', 347.5, .5, 'LEAD MASTER', None), ('PRES', 391, .5, None, None))
 SLIDERS = (.71, .5, .29, .6, .71)
 
 
@@ -155,14 +154,12 @@ def amp_regent(x, y, w, h, tag='A', on=True, lead=True, out=()):
     g.append(minitoggle(px + 76, ky, lead, label='MODE') + silk(px + 76, label_y, 'LEAD', 6, ink)
              + silk(px + 76, under, 'RHYTHM', 6, ink))
     for name, kx, v, key, word in KNOBS:
-        if word in out:
-            g.append(pulled(px + kx, ky, R))
+        if word:
+            g.append(pull(px + kx, ky, word, word in out))
         g.append(knob(px + kx, ky, R, v, 'cream', tick='var(--ink-200)', label=name, label_color=ink, label_y=label_y,
                       tick_gap=2, key=key, label_size=6))
-        if word:
-            g.append(pull_word(px + kx, under, word, word in out))
     # the lead mode's two knobs: a rule over them, its lamp and name in the middle
-    x0, x1, mid, hy = px + 294, px + 366, px + 330, py + 10
+    x0, x1, mid, hy = px + 292, px + 366, px + 329, py + 10
     g.append(f'<path d="M{x0} {f(hy + 4)} v-4 H{f(mid - 21)} M{f(mid + 21)} {f(hy)} H{x1} v4" fill="none" stroke="#7d8793" stroke-width=".8"/>')
     g.append(channel_lamp(mid - 14, hy, 'LEAD', lead) + silk(mid + 5, hy + 2.6, 'LEAD', 7.5, ink, weight=800))
     g.append(minitoggle(px + 421, ky, True, label='EQ') + silk(px + 421, label_y, 'EQ', 6, ink))

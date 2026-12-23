@@ -109,13 +109,15 @@ def test_controls_scale_with_their_object(manifest):
     assert set(strips_of('wake').values()) == {'knob_skirt_black_r11_59'}
     rampart = strips_of('rampart_a')
     assert set(rampart.values()) == {'knob_black_r15'} and len(rampart) == 9, 'PRE and POST have a name for each channel'
-    assert len(strips) == 10
+    regent = strips_of('regent_a')
+    assert set(regent.values()) == {'knob_cream_r13_8'} and len(regent) == 8, 'MASTER and LEAD MASTER are two knobs'
+    assert len(strips) == 11
     # an image of the 2x strip fits in deflate's 32 KB window with the one before, which is nearly the same:
     # above that, the file is six times larger; only WHORL's big knob is worth it
     large = {name for name, s in strips.items() if 2 * s['cell'][0] * 2 * s['cell'][1] * 4 > 32768}
     assert large == {'knob_skirt_cream_r24_55'}
     # whole pixels, so that a filmstrip or a lamp is as sharp in every place
-    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a', 'rampart_a'):
+    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a', 'rampart_a', 'regent_a'):
         o = objects[name]
         for part in o.get('knobs', []) + o.get('lamps', []) + o.get('toggles', []):
             assert part['cx'] == int(part['cx']) and part['cy'] == int(part['cy']), (name, part)
@@ -276,6 +278,21 @@ def test_rampart_takes_the_place_of_forge(manifest):
     assert {t['name'] for t in o['toggles']} == {'channel', 'crunch', 'bright'}
     for amp in (o, forge):
         assert [h['name'] for h in amp['hits']].count('name') == 1
+
+
+def test_regent_takes_the_place_of_forge(manifest):
+    assert rect(manifest, 'regent_a') == rect(manifest, 'forge_a')
+    o, forge = manifest['objects']['regent_a'], manifest['objects']['forge_a']
+    assert o['input'] == forge['input'], 'the cable does not move'
+    assert len({k['cy'] for k in o['knobs']}) == 1, 'one row'
+    assert {lamp['name'] for lamp in o['lamps']} == {'jewel', 'lead', 'bright', 'shift', 'deep'}
+    assert {t['name'] for t in o['toggles']} == {'mode', 'eq'}
+    assert [s['label'] for s in o['sliders']] == [s['label'] for s in forge['sliders']]
+    centres = {k['label']: (k['cx'], k['cy']) for k in o['knobs']}
+    pulls = {lamp['name']: (lamp['cx'], lamp['cy']) for lamp in o['lamps']}
+    for name, knob in (('bright', 'VOLUME'), ('shift', 'TREBLE'), ('deep', 'MASTER')):
+        assert pulls[name] == centres[knob], 'the shaft is behind its knob'
+    assert {'bright', 'shift', 'deep', 'name'} <= {h['name'] for h in o['hits']}
 
 
 def test_forge_rows_have_even_steps(manifest):

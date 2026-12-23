@@ -6,7 +6,8 @@
 
 use boreal_dsp::amp::forge::FORGE_GEQ_RANGE_DB;
 use boreal_dsp::amp::{
-    AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings,
+    AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, GEQ_HZ, GEQ_RANGE_DB,
+    RampartSettings, RegentSettings,
 };
 use boreal_dsp::cab::mic::DISTANCE_MAX_CM;
 use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
@@ -57,9 +58,22 @@ fn place(name: &str, default: f32) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
+/// An amp's lead channel when on, its rhythm channel when off.
+fn lead_param(name: &str, default: bool) -> BoolParam {
+    BoolParam::new(name, default)
+        .with_value_to_string(Arc::new(|lead| {
+            if lead { "Lead" } else { "Rhythm" }.to_owned()
+        }))
+        .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
+            "lead" => Some(true),
+            "rhythm" => Some(false),
+            _ => None,
+        }))
+}
+
 /// The amp's model. Hosts store automation as a fraction of the range, so the
-/// range already has the places of the two amps to come: adding them will
-/// not move the others. An empty place plays FORGE.
+/// range already has the place of the amp to come: adding it will not
+/// move the others. An empty place plays FORGE.
 fn model_param(default: AmpModel) -> IntParam {
     let range = IntRange::Linear {
         min: 1,
@@ -68,18 +82,19 @@ fn model_param(default: AmpModel) -> IntParam {
     let default = match default {
         AmpModel::Forge => 1,
         AmpModel::Rampart => 2,
-        // Not in the window yet: its place still plays FORGE.
         AmpModel::Regent => 3,
     };
     IntParam::new("Amp Model", default, range)
         .with_value_to_string(Arc::new(|n| match n {
             1 => "FORGE".to_owned(),
             2 => "RAMPART".to_owned(),
+            3 => "REGENT".to_owned(),
             n => n.to_string(),
         }))
         .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
             "FORGE" => Some(1),
             "RAMPART" => Some(2),
+            "REGENT" => Some(3),
             n => n.parse().ok().filter(|n| (1..=MODELS as i32).contains(n)),
         }))
 }
@@ -125,6 +140,8 @@ pub struct BorealParams {
     pub forge_a: ForgeParams,
     #[nested(group = "RAMPART A")]
     pub rampart_a: RampartParams,
+    #[nested(group = "REGENT A")]
+    pub regent_a: RegentParams,
     #[nested(group = "CAB A")]
     pub cab_a: CabParams,
 }
@@ -295,6 +312,47 @@ pub struct RampartParams {
 }
 
 #[derive(Params)]
+pub struct RegentParams {
+    /// Lead when on, rhythm when off.
+    #[id = "a_regent_lead_on"]
+    pub lead: BoolParam,
+    #[id = "a_regent_volume"]
+    pub volume: FloatParam,
+    #[id = "a_regent_treble"]
+    pub treble: FloatParam,
+    #[id = "a_regent_bass"]
+    pub bass: FloatParam,
+    #[id = "a_regent_middle"]
+    pub middle: FloatParam,
+    #[id = "a_regent_master"]
+    pub master: FloatParam,
+    #[id = "a_regent_lead_drive"]
+    pub lead_drive: FloatParam,
+    #[id = "a_regent_lead_master"]
+    pub lead_master: FloatParam,
+    #[id = "a_regent_presence"]
+    pub presence: FloatParam,
+    #[id = "a_regent_bright"]
+    pub bright: BoolParam,
+    #[id = "a_regent_shift"]
+    pub shift: BoolParam,
+    #[id = "a_regent_deep"]
+    pub deep: BoolParam,
+    #[id = "a_regent_geq_on"]
+    pub geq_on: BoolParam,
+    #[id = "a_regent_geq_80"]
+    pub geq_80: FloatParam,
+    #[id = "a_regent_geq_240"]
+    pub geq_240: FloatParam,
+    #[id = "a_regent_geq_750"]
+    pub geq_750: FloatParam,
+    #[id = "a_regent_geq_2200"]
+    pub geq_2200: FloatParam,
+    #[id = "a_regent_geq_6600"]
+    pub geq_6600: FloatParam,
+}
+
+#[derive(Params)]
 pub struct CabParams {
     #[id = "a_cab_on"]
     pub on: BoolParam,
@@ -332,6 +390,7 @@ impl BorealParams {
             model_a: model_param(d.model),
             forge_a: ForgeParams::new(&d.forge),
             rampart_a: RampartParams::new(&d.rampart),
+            regent_a: RegentParams::new(&d.regent),
             cab_a: CabParams::new(&d.cab),
         }
     }
@@ -523,15 +582,7 @@ impl ForgeParams {
 impl RampartParams {
     fn new(d: &RampartSettings) -> Self {
         Self {
-            lead: BoolParam::new("RAMPART Channel", d.lead)
-                .with_value_to_string(Arc::new(|lead| {
-                    if lead { "Lead" } else { "Rhythm" }.to_owned()
-                }))
-                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
-                    "lead" => Some(true),
-                    "rhythm" => Some(false),
-                    _ => None,
-                })),
+            lead: lead_param("RAMPART Channel", d.lead),
             rhythm_pre: knob("RAMPART Rhythm Pre", d.rhythm_pre),
             rhythm_post: knob("RAMPART Rhythm Post", d.rhythm_post),
             crunch: BoolParam::new("RAMPART Crunch", d.crunch),
@@ -560,6 +611,60 @@ impl RampartParams {
             high: self.high.value(),
             resonance: self.resonance.value(),
             presence: self.presence.value(),
+        }
+    }
+}
+
+impl RegentParams {
+    fn new(d: &RegentSettings) -> Self {
+        let geq = |i: usize| {
+            let name = format!("REGENT GEQ {} Hz", GEQ_HZ[i]);
+            db(&name, d.geq_db[i], (-GEQ_RANGE_DB, GEQ_RANGE_DB))
+        };
+        Self {
+            lead: lead_param("REGENT Mode", d.lead),
+            volume: knob("REGENT Volume", d.volume),
+            treble: knob("REGENT Treble", d.treble),
+            bass: knob("REGENT Bass", d.bass),
+            middle: knob("REGENT Middle", d.middle),
+            master: knob("REGENT Master", d.master),
+            lead_drive: knob("REGENT Lead Drive", d.lead_drive),
+            lead_master: knob("REGENT Lead Master", d.lead_master),
+            presence: knob("REGENT Presence", d.presence),
+            bright: BoolParam::new("REGENT Bright", d.bright),
+            shift: BoolParam::new("REGENT Shift", d.shift),
+            deep: BoolParam::new("REGENT Deep", d.deep),
+            geq_on: BoolParam::new("REGENT GEQ On", d.geq_on),
+            geq_80: geq(0),
+            geq_240: geq(1),
+            geq_750: geq(2),
+            geq_2200: geq(3),
+            geq_6600: geq(4),
+        }
+    }
+
+    fn settings(&self) -> RegentSettings {
+        RegentSettings {
+            lead: self.lead.value(),
+            volume: self.volume.value(),
+            treble: self.treble.value(),
+            bass: self.bass.value(),
+            middle: self.middle.value(),
+            master: self.master.value(),
+            lead_drive: self.lead_drive.value(),
+            lead_master: self.lead_master.value(),
+            presence: self.presence.value(),
+            bright: self.bright.value(),
+            shift: self.shift.value(),
+            deep: self.deep.value(),
+            geq_on: self.geq_on.value(),
+            geq_db: [
+                self.geq_80.value(),
+                self.geq_240.value(),
+                self.geq_750.value(),
+                self.geq_2200.value(),
+                self.geq_6600.value(),
+            ],
         }
     }
 }
@@ -609,11 +714,12 @@ impl BorealParams {
             },
             model: match self.model_a.value() {
                 2 => AmpModel::Rampart,
+                3 => AmpModel::Regent,
                 _ => AmpModel::Forge,
             },
             forge: self.forge_a.settings(),
             rampart: self.rampart_a.settings(),
-            regent: RegentSettings::default(),
+            regent: self.regent_a.settings(),
             cab: CabSettings {
                 on: self.cab_a.on.value(),
                 level_db: self.cab_a.level.value(),
@@ -730,6 +836,24 @@ mod tests {
             "a_rampart_high",
             "a_rampart_resonance",
             "a_rampart_presence",
+            "a_regent_lead_on",
+            "a_regent_volume",
+            "a_regent_treble",
+            "a_regent_bass",
+            "a_regent_middle",
+            "a_regent_master",
+            "a_regent_lead_drive",
+            "a_regent_lead_master",
+            "a_regent_presence",
+            "a_regent_bright",
+            "a_regent_shift",
+            "a_regent_deep",
+            "a_regent_geq_on",
+            "a_regent_geq_80",
+            "a_regent_geq_240",
+            "a_regent_geq_750",
+            "a_regent_geq_2200",
+            "a_regent_geq_6600",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -769,7 +893,7 @@ mod tests {
         for (n, name, model) in [
             (1, "FORGE", AmpModel::Forge),
             (2, "RAMPART", AmpModel::Rampart),
-            (3, "3", AmpModel::Forge),
+            (3, "REGENT", AmpModel::Regent),
             (4, "4", AmpModel::Forge),
         ] {
             let v = boreal_gui::widgets::model::normalized(n);

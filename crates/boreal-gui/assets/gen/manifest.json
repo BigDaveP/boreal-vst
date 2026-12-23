@@ -28,6 +28,13 @@
       ],
       "frames": 128
     },
+    "knob_cream_r13_8": {
+      "cell": [
+        42,
+        42
+      ],
+      "frames": 128
+    },
     "knob_skirt_black_r11_59": {
       "cell": [
         34,
@@ -223,6 +230,34 @@
     "rampart_rhythm_on": {
       "h": 54,
       "w": 54
+    },
+    "regent_a": {
+      "h": 216,
+      "w": 658
+    },
+    "regent_bright_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_bright_on": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_deep_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_deep_on": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_shift_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_shift_on": {
+      "h": 72,
+      "w": 72
     },
     "rime_body": {
       "h": 265,
@@ -1143,6 +1178,213 @@
           "label": "BRIGHT",
           "name": "bright",
           "up": "toggle_small_up"
+        }
+      ],
+      "x": 512,
+      "y": 632
+    },
+    "regent_a": {
+      "hits": [
+        {
+          "name": "mode",
+          "rect": [
+            96.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "bright",
+          "rect": [
+            129.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "shift",
+          "rect": [
+            174.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "deep",
+          "rect": [
+            309.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "eq",
+          "rect": [
+            510.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            24.2,
+            26.4,
+            189.6,
+            55.2
+          ]
+        }
+      ],
+      "image": "regent_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 150,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "VOLUME"
+        },
+        {
+          "cx": 195,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "TREBLE"
+        },
+        {
+          "cx": 240,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "BASS"
+        },
+        {
+          "cx": 285,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "MIDDLE"
+        },
+        {
+          "cx": 330,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "MASTER"
+        },
+        {
+          "cx": 387,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "LEAD DRIVE"
+        },
+        {
+          "cx": 432,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "LEAD MASTER"
+        },
+        {
+          "cx": 484,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "PRES"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 35,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_ice_r7_2_off",
+          "on": "jewel_ice_r7_2_on"
+        },
+        {
+          "cx": 150,
+          "cy": 171,
+          "name": "bright",
+          "off": "regent_bright_off",
+          "on": "regent_bright_on"
+        },
+        {
+          "cx": 195,
+          "cy": 171,
+          "name": "shift",
+          "off": "regent_shift_off",
+          "on": "regent_shift_on"
+        },
+        {
+          "cx": 330,
+          "cy": 171,
+          "name": "deep",
+          "off": "regent_deep_off",
+          "on": "regent_deep_on"
+        },
+        {
+          "cx": 393,
+          "cy": 114,
+          "name": "lead",
+          "off": "rampart_lamp_off",
+          "on": "rampart_lead_on"
+        }
+      ],
+      "sliders": [
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 543,
+          "label": "80",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 559,
+          "label": "240",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 575,
+          "label": "750",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 591,
+          "label": "2.2K",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 607,
+          "label": "6.6K",
+          "top": 118.8
+        }
+      ],
+      "toggles": [
+        {
+          "cx": 106,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "MODE",
+          "name": "mode",
+          "up": "toggle_up"
+        },
+        {
+          "cx": 520,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "EQ",
+          "name": "eq",
+          "up": "toggle_up"
         }
       ],
       "x": 512,

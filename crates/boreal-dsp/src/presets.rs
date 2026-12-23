@@ -6,7 +6,7 @@
 //! Names are final: projects remember which one they started from. They fit
 //! the top bar's display (14 characters).
 
-use crate::amp::{AmpModel, ForgeChannelSettings, ForgeSettings, RampartSettings};
+use crate::amp::{AmpModel, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings};
 use crate::board::{BoardOrder, Pedal};
 use crate::cab::CabSettings;
 use crate::chain::ChainSettings;
@@ -30,6 +30,11 @@ pub fn factory() -> Vec<Preset> {
         ("DROP D CRUSH", drop_d_crush()),
         ("DROP C MACHINE", drop_c_machine()),
         ("DROP A WEIGHT", drop_a_weight()),
+        ("THRASH GALLOP", thrash_gallop()),
+        ("DOWNPICK", downpick()),
+        ("PROG RHYTHM", prog_rhythm()),
+        ("PROG LEAD", prog_lead()),
+        ("GROOVE BITE", groove_bite()),
         ("GLASS CLEAN", glass_clean()),
     ]
     .map(|(name, settings)| Preset { name, settings })
@@ -122,6 +127,98 @@ fn drop_a_weight() -> ChainSettings {
             },
         )
     }
+}
+
+/// REGENT behind CLAMP, with no pedal pushing it: its tone stack already
+/// keeps the lows out of the gain. `level_db` puts it at the others' volume.
+fn regent(regent: RegentSettings, thresh_db: f32, decay_ms: f32, level_db: f32) -> ChainSettings {
+    ChainSettings {
+        clamp_on: true,
+        clamp: ClampSettings {
+            thresh_db,
+            decay_ms,
+        },
+        model: AmpModel::Regent,
+        regent,
+        cab: cab(level_db),
+        ..ChainSettings::default()
+    }
+}
+
+fn thrash_gallop() -> ChainSettings {
+    let amp = RegentSettings {
+        volume: 9.5,
+        treble: 7.0,
+        bass: 2.0,
+        middle: 4.0,
+        master: 4.0,
+        lead_drive: 5.0,
+        lead_master: 3.75,
+        presence: 4.5,
+        geq_db: [5.0, 0.0, -6.0, 2.5, 5.0],
+        ..RegentSettings::default()
+    };
+    regent(amp, -45.0, 90.0, 7.8)
+}
+
+fn downpick() -> ChainSettings {
+    let amp = RegentSettings {
+        volume: 9.0,
+        treble: 7.0,
+        bass: 1.75,
+        middle: 4.0,
+        master: 4.5,
+        lead_drive: 7.0,
+        lead_master: 5.0,
+        presence: 4.5,
+        geq_db: [6.0, 0.0, -7.0, 3.0, 6.0],
+        ..RegentSettings::default()
+    };
+    regent(amp, -45.0, 80.0, -1.8)
+}
+
+fn prog_rhythm() -> ChainSettings {
+    let amp = RegentSettings {
+        volume: 7.5,
+        treble: 6.0,
+        bass: 5.0,
+        middle: 4.0,
+        lead_drive: 8.0,
+        presence: 3.0,
+        geq_db: [5.0, -4.0, -7.0, 5.0, 6.0],
+        ..RegentSettings::default()
+    };
+    regent(amp, -45.0, 120.0, 1.4)
+}
+
+/// The mids forward and the notes left to ring.
+fn prog_lead() -> ChainSettings {
+    let amp = RegentSettings {
+        volume: 7.5,
+        treble: 6.5,
+        bass: 2.0,
+        middle: 6.0,
+        lead_drive: 8.0,
+        presence: 4.0,
+        shift: true,
+        geq_db: [1.0, 1.0, 1.5, 1.0, 0.0],
+        ..RegentSettings::default()
+    };
+    regent(amp, -55.0, 250.0, 0.0)
+}
+
+fn groove_bite() -> ChainSettings {
+    let amp = RegentSettings {
+        volume: 7.5,
+        treble: 6.5,
+        bass: 2.5,
+        middle: 6.0,
+        lead_drive: 7.5,
+        presence: 4.5,
+        geq_db: [4.0, 0.0, -2.0, 3.0, 5.0],
+        ..RegentSettings::default()
+    };
+    regent(amp, -42.0, 80.0, 0.0)
 }
 
 fn glass_clean() -> ChainSettings {

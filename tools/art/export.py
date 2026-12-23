@@ -33,6 +33,7 @@ import gear2
 import kit
 import installer_art
 import rampart
+import regent
 import settings_art
 import tn1
 import window3
@@ -164,7 +165,7 @@ class Export:
 
 
 class Capture:
-    """Replaces the drawing functions of gear2 (and window3 and rampart, which imported them) for the duration of one
+    """Replaces the drawing functions of gear2 (and of the modules that imported them) for the duration of one
     object, drawn in its own units and placed at `at` in the window at `scale` (window3.placed). What it
     records is in window pixels relative to `origin`, the object's top-left corner in the window."""
 
@@ -296,6 +297,16 @@ class Capture:
             self.zone(name, cx - 7, cy - 7.5, 14, 15)  # they stand 16 apart
             return ''
 
+        # REGENT's knobs that pull: the word and the shaft are a lamp, behind the knob; the word is the switch
+        pull_drawn = regent.pull
+
+        def pull(cx, cy, word, out):
+            name = word.lower()
+            cx, cy = self.snap(cx, cy)
+            lamp(name, ex.on_off(f'regent_{name}', 30, scale, lambda lit: pull_drawn(0, 0, word, lit)), cx, cy)
+            self.zone(name, cx - 17, cy + 16.2, 34, 11)
+            return ''
+
         def tube_glow(x, y, w, h, on=True):
             self.glows.append((x, y, w, h))
             return ''
@@ -303,8 +314,8 @@ class Capture:
         for name, fn in (('row', self.row), ('knob', knob), ('led', led), ('footswitch', footswitch), ('jewel', jewel),
                          ('chan_buttons', chan_buttons), ('eq_sliders', eq_sliders), ('minitoggle', minitoggle),
                          ('tube_glow', tube_glow), ('ice_jewel', ice_jewel), ('channel_lamp', rampart_lamp),
-                         ('small_toggle', small_toggle)):
-            for mod in (gear2, window3, rampart):
+                         ('small_toggle', small_toggle), ('pull', pull)):
+            for mod in (gear2, window3, rampart, regent):
                 if not hasattr(mod, name):
                     continue
                 self.saved.append((mod, name, getattr(mod, name)))
@@ -529,6 +540,14 @@ def stage(ex):
     ex.region('rampart_a', x, y, w, h, window3.placed(body_without_drop(amp), head_at, k))
     cap.zone('name', *rampart.NAME_PLATE)
     ex.objects['rampart_a'] = cap.manifest('rampart_a', x, y, input=amp_input)
+
+    # REGENT, likewise.
+    with Capture(ex, origin=(x, y), at=head_at, scale=k) as cap:
+        amp, jack = regent.amp_regent(0, 0, hw, hh)
+    assert jack == window3.amp_input(0, 0, hw, hh)
+    ex.region('regent_a', x, y, w, h, window3.placed(body_without_drop(amp), head_at, k))
+    cap.zone('name', *regent.NAME)
+    ex.objects['regent_a'] = cap.manifest('regent_a', x, y, input=amp_input)
 
 
 # ---------- TN-1, open ----------
