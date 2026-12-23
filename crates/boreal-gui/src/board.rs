@@ -420,6 +420,14 @@ impl Board {
             .find_map(|s| s.guest.as_mut())
     }
 
+    /// `pedal` goes by the name `new`, where it is.
+    pub fn rename(&mut self, pedal: &str, new: &str) {
+        let all = self.before.iter_mut().chain(&mut self.after);
+        for slot in all.filter(|s| s.pedal == pedal) {
+            slot.pedal = new.to_owned();
+        }
+    }
+
     /// The seat a guest would take; `None` when all are taken.
     pub fn free_seat(&self) -> Option<usize> {
         (0..GUESTS).find(|s| self.guests().all(|(_, g)| g.seat != *s))

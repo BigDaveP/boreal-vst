@@ -2,6 +2,7 @@
 //! the floor and its pedals, the stage with FORGE and its cabinet, the
 //! cables over them and the microphone, and the top bar over everything.
 
+pub mod atelier;
 pub mod browser;
 pub mod cab;
 pub mod cables;
@@ -102,25 +103,35 @@ pub struct Painted {
     pub bar: topbar::Done,
     pub floor: floor::Done,
     pub browser: Option<browser::Action>,
+    pub atelier: Option<atelier::Action>,
 }
 
-/// The whole window, back to front: the board and the amp, or the browser
+/// What takes the place of the floor and the amp.
+pub enum Page<'a> {
+    Floor,
+    Browser(&'a mut browser::Browser, &'a browser::Look<'a>),
+    Atelier(&'a mut crate::atelier::Atelier, &'a atelier::Look<'a>),
+}
+
+/// The whole window, back to front: the board and the amp, or the `page`
 /// in their place, then the top bar with `vfd_text` on its display.
 pub fn paint(
     scene: &Scene,
     meters: Meters,
     vfd_text: &str,
     look: &floor::Look,
-    browser: Option<(&mut browser::Browser, &browser::Look)>,
+    page: Page,
 ) -> Painted {
     let mut painted = Painted::default();
-    if let Some((browser, look)) = browser {
-        painted.browser = browser::show(scene, browser, look);
-    } else {
-        painted.floor = floor::paint_pedals(scene, look);
-        stage::paint(scene, look.floor);
-        floor::paint_cables(scene, look.floor);
-        cab::paint_mic(scene);
+    match page {
+        Page::Browser(browser, look) => painted.browser = browser::show(scene, browser, look),
+        Page::Atelier(atelier, look) => painted.atelier = atelier::show(scene, atelier, look),
+        Page::Floor => {
+            painted.floor = floor::paint_pedals(scene, look);
+            stage::paint(scene, look.floor);
+            floor::paint_cables(scene, look.floor);
+            cab::paint_mic(scene);
+        }
     }
     painted.bar = topbar::paint(scene, meters, vfd_text, look.lights.reading.as_ref());
     painted

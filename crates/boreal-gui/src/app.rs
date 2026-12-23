@@ -1,7 +1,10 @@
 //! The window: [`BorealUi`] draws it and runs without a host; [`BorealApp`]
 //! connects it to nice-plug-egui.
 
+mod atelier;
+
 use crate::assets::{Assets, Manifest, texture_scale_for};
+use crate::atelier::Atelier;
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::board::{ATELIER, Board, GUEST_KNOBS, GUEST_PARAMS, Guest, Place, SharedBoard};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
@@ -18,7 +21,7 @@ use crate::tuner_logic::{Lights, Press, TunerOutput, TunerPanel, a4_whole_hz, ne
 use crate::views::browser::{self, Browser};
 use crate::views::settings::{Action, Panel, Row, SaveError, Wizard};
 use crate::views::tuner::{Click, Look};
-use crate::views::{self, Meters, Scene};
+use crate::views::{self, Meters, Page, Scene};
 use crate::widgets::{is_on, set_once};
 use crate::{WINDOW_SIZE, WindowThread};
 use boreal_atelier::Workshop;
@@ -200,6 +203,9 @@ pub struct BorealUi {
     favorites: Favorites,
     /// The pedal browser, when it is open.
     browser: Option<Browser>,
+    /// L'atelier, and whether it is shown.
+    atelier: Atelier,
+    at_work: bool,
     drag: Option<Drag>,
 }
 
@@ -262,6 +268,8 @@ impl BorealUi {
             trial: None,
             favorites: Favorites::default(),
             browser: None,
+            atelier: Atelier::default(),
+            at_work: false,
             drag: None,
         };
         boreal.tell_audio();
@@ -346,9 +354,6 @@ impl BorealUi {
         self.browser = None;
         self.board.try_out(None);
     }
-
-    /// Opens L'atelier with `pedal`, or on its first page.
-    fn open_atelier(&mut self, _pedal: Option<&'static str>) {}
 
     pub fn favorites(&self) -> &Favorites {
         &self.favorites
@@ -465,12 +470,12 @@ impl BorealUi {
 
     /// `T` opens or closes the tuner, unless a text field has the focus;
     /// Escape puts back the pedal in hand, or else closes the tuner, the
-    /// settings panel, then the pedal browser, once its search is empty. A key is taken
-    /// from the input only when it acts.
+    /// settings panel, then the pedal browser, once its search is empty, or
+    /// L'atelier. A key is taken from the input only when it acts.
     fn keys(&mut self, ctx: &egui::Context) {
         let open = &self.shared.tuner_open;
         let over = open.load(Ordering::Relaxed) || self.panel_open;
-        let closes = over || self.browser.is_some() || self.drag.is_some();
+        let closes = over || self.browser.is_some() || self.at_work || self.drag.is_some();
         let typing = ctx.text_edit_focused();
         let (toggle, close) = ctx.input_mut(|i| {
             (
@@ -478,6 +483,17 @@ impl BorealUi {
                 closes && i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
+        let work = !over && !typing && self.at_work;
+        let steps = ctx.input_mut(|i| {
+            let ctrl = Modifiers::COMMAND;
+            // The longer one first: the other one matches it too.
+            let forward = work
+                && (i.consume_key(ctrl | Modifiers::SHIFT, Key::Z) || i.consume_key(ctrl, Key::Y));
+            (work && i.consume_key(ctrl, Key::Z), forward)
+        });
+        if let (true, Some(open)) = (steps.0 || steps.1, &mut self.atelier.open) {
+            open.step(steps.0, self.last_time);
+        }
         if toggle {
             open.fetch_xor(true, Ordering::Relaxed);
         }
@@ -488,6 +504,8 @@ impl BorealUi {
                 open.store(false, Ordering::Relaxed);
             } else if self.panel_open {
                 self.panel_open = false;
+            } else if self.at_work {
+                self.atelier_back();
             } else if let Some(browser) = &mut self.browser {
                 if browser.query.is_empty() {
                     self.close_browser();
@@ -813,6 +831,9 @@ impl BorealUi {
     /// the browser, or the one in hand where it would land.
     fn shown_board(&self) -> Board {
         let saved = self.board.read();
+        if self.at_work {
+            return self.board_at_work(&saved);
+        }
         let Some(Drag { pedal, target }) = self.drag else {
             let browser = self.browser.as_ref();
             return browser.map_or_else(|| saved.clone(), |b| b.shown(&saved));
@@ -876,6 +897,7 @@ impl BorealUi {
     /// Lets the browser's trial be heard, or the board again.
     fn hear(&mut self) {
         let trial = match &self.browser {
+            _ if self.at_work => self.trial_at_work(),
             Some(browser) if self.drag.is_none() => browser.trial(&self.board.read()),
             _ => None,
         };
@@ -1005,6 +1027,7 @@ impl BorealUi {
         self.shared.tuner_open.store(false, Ordering::Relaxed);
         self.panel_open = false;
         self.drag = None;
+        self.end_atelier();
         self.close_browser();
         self.pending_scale = None;
         self.shared.cancel_measure();
@@ -1098,12 +1121,18 @@ impl BorealUi {
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
         self.step_catalog(Instant::now());
+        self.step_atelier(now);
         self.step_drag(&ctx, &self.shown_board());
         self.hear();
         let shown = self.shown_board();
         let saved = self.board.read().clone();
         let (floor, line) = (Floor::new(&shown), Line::new(&shown));
         let mut browser = self.browser.take();
+        let mut atelier = std::mem::take(&mut self.atelier);
+        let (account, seen) = match (self.at_work, &atelier.link) {
+            (true, link) => (self.account(), link.as_ref().map(|b| b.seen())),
+            _ => Default::default(),
+        };
         let mut painted = views::Painted::default();
         if let Some(assets) = &self.assets {
             let scene = self.scene(ui, &painter, assets, &shown, window.min);
@@ -1127,14 +1156,31 @@ impl BorealUi {
                 vu_in: self.vu_in.pos(),
                 vu_out: self.vu_out.pos(),
             };
-            let browsing = browser.as_mut().map(|b| (b, &browsing));
-            painted = views::paint(&scene, meters, &self.vfd, &look, browsing);
+            let mine: Vec<&Entry> = self.catalog.iter().filter(|e| e.guest.is_some()).collect();
+            let working = views::atelier::Look {
+                mine: &mine,
+                saved: &saved,
+                account: &account,
+                seen: seen.as_ref(),
+                now,
+                lang,
+            };
+            let page = match &mut browser {
+                _ if self.at_work => Page::Atelier(&mut atelier, &working),
+                Some(browser) => Page::Browser(browser, &browsing),
+                None => Page::Floor,
+            };
+            painted = views::paint(&scene, meters, &self.vfd, &look, page);
         }
         self.browser = browser;
+        self.atelier = atelier;
         let zoom = self.browser.as_ref().map_or(floor.zoom, |_| line.zoom);
         self.paint_held(ui, &shown, zoom);
         if let Some(action) = painted.browser {
             self.browser_action(action);
+        }
+        if let Some(action) = painted.atelier {
+            self.atelier_action(action);
         }
         if let Some(pedal) = painted.floor.grab {
             self.grab(pedal);

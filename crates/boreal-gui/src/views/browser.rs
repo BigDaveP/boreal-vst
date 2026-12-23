@@ -26,11 +26,11 @@ use std::sync::atomic::Ordering;
 // Design-system tokens (`design/project/tokens.json`, Stage theme).
 pub const INK_100: Color32 = Color32::from_rgb(0xee, 0xf1, 0xf4);
 pub const INK_200: Color32 = Color32::from_rgb(0xa7, 0xb0, 0xbc);
-const INK_300: Color32 = Color32::from_rgb(0x85, 0x90, 0xa0);
-const BG_100: Color32 = Color32::from_rgb(0x0e, 0x13, 0x1a);
-const BG_300: Color32 = Color32::from_rgb(0x1e, 0x25, 0x30);
-const BG_400: Color32 = Color32::from_rgb(0x28, 0x30, 0x3c);
-const LINE_100: Color32 = Color32::from_rgb(0x1f, 0x27, 0x31);
+pub(super) const INK_300: Color32 = Color32::from_rgb(0x85, 0x90, 0xa0);
+pub(super) const BG_100: Color32 = Color32::from_rgb(0x0e, 0x13, 0x1a);
+pub(super) const BG_300: Color32 = Color32::from_rgb(0x1e, 0x25, 0x30);
+pub(super) const BG_400: Color32 = Color32::from_rgb(0x28, 0x30, 0x3c);
+pub(super) const LINE_100: Color32 = Color32::from_rgb(0x1f, 0x27, 0x31);
 pub const LINE_CONTROL: Color32 = Color32::from_rgb(0x6c, 0x78, 0x88);
 
 const W: f32 = 1200.0;
@@ -122,7 +122,7 @@ pub enum Action {
     Workshop(Option<&'static str>),
 }
 
-fn font(size: f32, family: &str) -> FontId {
+pub(super) fn font(size: f32, family: &str) -> FontId {
     FontId::new(size, FontFamily::Name(family.into()))
 }
 
@@ -156,7 +156,7 @@ fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
 }
 
 /// The warm light behind a pedal, `reach` wide and high from its middle.
-fn spot(painter: &Painter, at: Pos2, reach: egui::Vec2) {
+pub(super) fn spot(painter: &Painter, at: Pos2, reach: egui::Vec2) {
     const SIDES: u32 = 48;
     // From the middle outwards.
     const RINGS: [(f32, u8); 4] = [(0.0, 66), (0.35, 44), (0.6, 18), (1.0, 0)];
@@ -179,7 +179,7 @@ fn spot(painter: &Painter, at: Pos2, reach: egui::Vec2) {
 }
 
 /// A click in `rect`, on screen.
-fn click(scene: &Scene, rect: Rect, id: Id, info: impl Fn() -> WidgetInfo) -> Response {
+pub(super) fn click(scene: &Scene, rect: Rect, id: Id, info: impl Fn() -> WidgetInfo) -> Response {
     let r = scene
         .ui
         .interact(rect, id, Sense::click())
@@ -195,7 +195,7 @@ fn click(scene: &Scene, rect: Rect, id: Id, info: impl Fn() -> WidgetInfo) -> Re
 }
 
 /// A part of the window, `rect` on screen, for egui's own widgets.
-fn within(scene: &Scene, name: &str, rect: Rect) -> Ui {
+pub(super) fn within(scene: &Scene, name: &str, rect: Rect) -> Ui {
     let builder = UiBuilder::new()
         .layer_id(scene.ui.layer_id())
         .max_rect(rect);
@@ -203,7 +203,7 @@ fn within(scene: &Scene, name: &str, rect: Rect) -> Ui {
 }
 
 /// Runs `show` with a scene whose painter is `opacity` strong.
-fn faded(scene: &Scene, opacity: f32, show: impl FnOnce(&Scene)) {
+pub(super) fn faded(scene: &Scene, opacity: f32, show: impl FnOnce(&Scene)) {
     let mut painter = scene.painter.clone();
     painter.multiply_opacity(opacity);
     show(&Scene {
@@ -390,7 +390,7 @@ fn search_field(scene: &Scene, browser: &mut Browser, rect: Rect, lang: Lang) {
 }
 
 /// A × at `at`, `size` from its middle to a corner.
-fn cross(scene: &Scene, at: Pos2, id: &str, label: &str, size: f32) -> bool {
+pub(super) fn cross(scene: &Scene, at: Pos2, id: &str, label: &str, size: f32) -> bool {
     let rect = Rect::from_center_size(at, vec2(26.0, 26.0));
     let r = click(scene, rect, Id::unique(("cross", id)), || {
         WidgetInfo::labeled(Role::Button, true, label)
@@ -463,7 +463,7 @@ fn shelves(scene: &Scene, browser: &Browser, look: &Look) -> Option<Action> {
 }
 
 /// A shelf across `grid`, its wall from `y` down.
-fn shelf(painter: &Painter, grid: Rect, y: f32, pitch: f32) {
+pub(super) fn shelf(painter: &Painter, grid: Rect, y: f32, pitch: f32) {
     let floor = y + pitch - PLANK;
     let across = |from: f32, to: f32| Rect::from_x_y_ranges(grid.x_range(), from..=to);
     let rgb = Color32::from_rgb;

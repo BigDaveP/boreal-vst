@@ -928,7 +928,7 @@ mod tests {
             w.values.insert(knob.clone(), 3.0);
             w.bind(0, q, key, Some(&knob));
             assert!((w.at(0, key, 0.0) / now - 1.0).abs() < 0.01, "{key}");
-            assert_eq!(w.knobs_of(0), [knob.clone()]);
+            assert_eq!(w.knobs_of(0), std::slice::from_ref(&knob));
             plays(&w);
             let was = w.at(0, key, 0.0);
             w.slide(0, q, key, now * 1.1);

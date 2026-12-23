@@ -380,7 +380,7 @@ impl Shared {
         // What cannot be written is in force until the program closes.
         let _ = library.merge(&answer, &parcel.said, whole, &s.pseudo);
         let sent = !answer.took.is_empty();
-        Ok(parcel.more || (sent && library.parcel(&s.pseudo, &round.left).put.len() > 0))
+        Ok(parcel.more || (sent && !library.parcel(&s.pseudo, &round.left).put.is_empty()))
     }
 }
 
@@ -625,12 +625,9 @@ fn from_bench(state: &Json, was: Option<&OnBench>) -> Option<OnBench> {
     pedal.insert("id".into(), id.into());
     pedal.insert("sound".into(), state["work"]["sound"].clone());
     for key in ["name", "category", "place", "knobs"] {
-        match face.get(key) {
-            Some(v) => {
-                pedal.insert(key.into(), v.clone());
-            }
-            // A bench of before, which only held Boréal's.
-            None => return None,
+        {
+            let v = face.get(key)?;
+            pedal.insert(key.into(), v.clone());
         }
     }
     work.values = serde_json::from_value(state["work"]["values"].clone()).unwrap_or_default();

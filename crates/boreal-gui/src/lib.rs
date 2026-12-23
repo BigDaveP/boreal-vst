@@ -4,6 +4,7 @@
 pub mod app;
 pub mod art;
 pub mod assets;
+pub mod atelier;
 pub mod ballistics;
 pub mod board;
 pub mod bridge;

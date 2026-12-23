@@ -414,6 +414,7 @@ pub fn say(v: f64, unit: Unit, lang: usize) -> String {
         Hz if v >= 1000.0 => {
             format!("{} kHz", number(v / 1000.0, usize::from(v < 9950.0)))
         }
+        Hz if v < 1.0 => format!("{} Hz", number(v, 2)),
         Hz => format!("{} Hz", number(v, usize::from(v < 20.0))),
         Db => format!("{}{} dB", if v > 0.05 { "+" } else { "" }, number(v, 1)),
         Ms => format!("{} ms", number(v, usize::from(v < 20.0))),
@@ -483,6 +484,7 @@ mod tests {
             (-0.01, Db, "0,0 dB", "0.0 dB"),
             (-6.0, Db, "−6,0 dB", "−6.0 dB"),
             (12.04, Db, "+12,0 dB", "+12.0 dB"),
+            (0.05, Hz, "0,05 Hz", "0.05 Hz"),
             (720.0, Hz, "720 Hz", "720 Hz"),
             (4200.0, Hz, "4,2 kHz", "4.2 kHz"),
             (20_000.0, Hz, "20 kHz", "20 kHz"),
