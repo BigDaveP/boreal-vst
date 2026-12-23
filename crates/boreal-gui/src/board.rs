@@ -506,6 +506,18 @@ impl Board {
         self.insert(slot, place);
     }
 
+    /// Puts `pedal` at `place` whether it is on the board or not; `guest` is
+    /// the pedal itself when it comes from L'atelier. `false`: no seat left.
+    pub fn bring(&mut self, pedal: &str, guest: Option<&Guest>, place: Place) -> bool {
+        match guest.filter(|_| !self.holds(pedal)) {
+            Some(guest) => self.put_guest(pedal, guest.clone(), place),
+            None => {
+                self.put(pedal, place);
+                true
+            }
+        }
+    }
+
     fn insert(&mut self, slot: Slot, place: Place) {
         let first = usize::from(place.part == Part::Before && self.holds(TN1));
         let slots = self.part_mut(place.part);

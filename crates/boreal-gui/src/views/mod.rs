@@ -15,6 +15,7 @@ pub mod tuner;
 pub mod workshop_pedal;
 
 use crate::assets::{self, Assets, Object};
+use crate::board::{Board, Guest};
 use crate::bridge::Bridge;
 use crate::catalog::{self, Entry};
 use crate::shared::Shared;
@@ -84,6 +85,8 @@ pub struct Scene<'a> {
     /// The window's top left corner on screen.
     pub origin: Pos2,
     pub catalog: &'a [Entry],
+    /// The board that is shown.
+    pub board: &'a Board,
 }
 
 /// Positions of the VU needles, 0..1 of their travel.
@@ -225,6 +228,13 @@ impl<'a> Scene<'a> {
     /// The pedal `id` of the catalogue.
     pub fn pedal(&self, id: &str) -> Option<&'a Entry> {
         catalog::entry(self.catalog, id)
+    }
+
+    /// The pedal `id` of L'atelier, and whether it is on its seat: its
+    /// parameters turn it. The board's own version comes first.
+    pub fn guest(&self, id: &str) -> Option<(&'a Guest, bool)> {
+        let seated = self.board.guest(id).map(|g| (g, true));
+        seated.or_else(|| Some((self.pedal(id)?.guest.as_ref()?, false)))
     }
 
     pub fn object(&'a self, name: &'static str) -> Placed<'a> {

@@ -3,7 +3,7 @@
 
 use crate::assets::{Assets, Manifest, texture_scale_for};
 use crate::ballistics::{Needle, VU_STOPS};
-use crate::board::{Board, Place, SharedBoard};
+use crate::board::{ATELIER, Board, GUEST_KNOBS, GUEST_PARAMS, Guest, Place, SharedBoard};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
 use crate::catalog::{self, CATALOG, Entry};
 use crate::favorites::Favorites;
@@ -21,6 +21,7 @@ use crate::views::tuner::{Click, Look};
 use crate::views::{self, Meters, Scene};
 use crate::widgets::{is_on, set_once};
 use crate::{WINDOW_SIZE, WindowThread};
+use boreal_atelier::Workshop;
 use egui::{Area, Color32, Id, Key, Modifiers, Order, ViewportCommand, vec2};
 use nice_plug_core::context::gui::GuiContext;
 use nice_plug_core::params::Params;
@@ -185,12 +186,34 @@ pub struct BorealUi {
     presets: Presets,
     /// The project's board.
     board: Arc<SharedBoard>,
-    catalog: &'static [Entry],
+    /// The pedals of this version.
+    built_in: &'static [Entry],
+    /// All there are to choose from, the player's own among them.
+    catalog: Vec<Entry>,
+    /// What `catalog` was made of.
+    made_of: MadeOf,
+    /// The player's pedals: with the first window.
+    shop: Option<Arc<Workshop>>,
+    looked: Option<Instant>,
+    /// The board heard in place of the project's.
+    trial: Option<Board>,
     favorites: Favorites,
     /// The pedal browser, when it is open.
     browser: Option<Browser>,
     drag: Option<Drag>,
 }
+
+/// What the list of pedals was last made of: the turn of the library, and
+/// the pedals of the project.
+#[derive(Default, PartialEq)]
+struct MadeOf {
+    turn: Option<u64>,
+    seated: Vec<(String, usize)>,
+}
+
+/// How often the player's pedals are read again: another instance may have
+/// changed them.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// A pedal in the player's hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -231,7 +254,12 @@ impl BorealUi {
             pending_scale: None,
             size_check: SizeCheck::Compare,
             board: Arc::default(),
-            catalog: CATALOG,
+            built_in: CATALOG,
+            catalog: CATALOG.to_vec(),
+            made_of: MadeOf::default(),
+            shop: None,
+            looked: None,
+            trial: None,
             favorites: Favorites::default(),
             browser: None,
             drag: None,
@@ -295,7 +323,8 @@ impl BorealUi {
     /// Chooses from `catalog` instead (tests).
     #[doc(hidden)]
     pub fn with_catalog(mut self, catalog: &'static [Entry]) -> Self {
-        self.catalog = catalog;
+        self.built_in = catalog;
+        self.catalog = catalog.to_vec();
         self
     }
 
@@ -317,6 +346,9 @@ impl BorealUi {
         self.browser = None;
         self.board.try_out(None);
     }
+
+    /// Opens L'atelier with `pedal`, or on its first page.
+    fn open_atelier(&mut self, _pedal: Option<&'static str>) {}
 
     pub fn favorites(&self) -> &Favorites {
         &self.favorites
@@ -610,15 +642,85 @@ impl BorealUi {
     /// `pedal`, a parameter: it has no other way to know that there is
     /// something to save. A pedal that joins the board is `on`.
     fn edit_board(&self, pedal: &str, on: bool, change: impl FnOnce(&mut Board)) {
+        let before = self.switch_of(pedal);
         self.board.edit(change);
-        if let Some(switch) = views::param(self.object_of(pedal), "led", 1) {
+        if let Some(switch) = self.switch_of(pedal).or(before) {
             let now = self.bridge.normalized(switch);
             set_once(&self.bridge, switch, if on { 1.0 } else { now });
         }
     }
 
-    fn object_of(&self, pedal: &str) -> &'static str {
-        catalog::entry(self.catalog, pedal).map_or("", |e| e.object)
+    /// The parameter that switches `pedal`; for one of L'atelier, that of
+    /// its seat, or of the one it would take.
+    fn switch_of(&self, pedal: &str) -> Option<&'static str> {
+        let entry = catalog::entry(&self.catalog, pedal)?;
+        if entry.guest.is_none() {
+            return views::param(entry.object, "led", 1);
+        }
+        let board = self.board.read();
+        let seat = board.guest(pedal).map(|g| g.seat);
+        Some(GUEST_PARAMS[seat.or_else(|| board.free_seat())?][0])
+    }
+
+    /// Turns the parameters of the seat that `guest` is about to take to
+    /// where it has its knobs, switched on.
+    fn sit(&self, guest: &Guest) {
+        let Some(seat) = self.board.read().free_seat() else {
+            return;
+        };
+        set_once(&self.bridge, GUEST_PARAMS[seat][0], 1.0);
+        for i in 0..guest.made.knobs.len().min(GUEST_KNOBS) {
+            let v = (guest.value(i) / 10.0) as f32;
+            set_once(&self.bridge, GUEST_PARAMS[seat][1 + i], v);
+        }
+    }
+
+    fn guest_of(&self, pedal: &str) -> Option<Guest> {
+        catalog::entry(&self.catalog, pedal)?.guest.clone()
+    }
+
+    /// The pedals to choose from: those of this version, the player's, and
+    /// those that only the project has.
+    fn step_catalog(&mut self, now: Instant) {
+        let Some(shop) = self.shop.clone() else {
+            return;
+        };
+        let mut library = shop.library();
+        if (self.looked).is_none_or(|t| now.duration_since(t) >= LOOK_EVERY) {
+            self.looked = Some(now);
+            library.refresh();
+        }
+        let board = self.board.read();
+        let seated = board.guests();
+        let seated = seated.map(|(id, g)| (id.to_owned(), Arc::as_ptr(&g.made) as usize));
+        let made_of = MadeOf {
+            turn: Some(library.turn()),
+            seated: seated.collect(),
+        };
+        if made_of == self.made_of {
+            return;
+        }
+        let mut catalog = self.built_in.to_vec();
+        for (id, draft) in library.drafts() {
+            if let Some(guest) = Guest::new(&draft.work) {
+                catalog.push(Entry::workshop(&format!("{ATELIER}{id}"), guest));
+            }
+        }
+        for (id, guest) in board.guests() {
+            if catalog::entry(&catalog, id).is_none() {
+                catalog.push(Entry::workshop(id, guest.clone()));
+            }
+        }
+        drop(board);
+        self.catalog = catalog;
+        self.made_of = made_of;
+    }
+
+    /// Keeps the player's pedals in `dir` instead (tests).
+    #[doc(hidden)]
+    pub fn with_shop(mut self, shop: Arc<Workshop>) -> Self {
+        self.shop = Some(shop);
+        self
     }
 
     /// What a click or a drag in the browser does.
@@ -628,8 +730,13 @@ impl BorealUi {
             Action::Close => self.close_browser(),
             Action::Choose(pedal) => self.choose(pedal),
             Action::Keep(pedal) => {
+                let guest = self.guest_of(pedal);
                 self.edit_board(pedal, true, |board| {
-                    board.put(pedal, board.usual_place(pedal));
+                    let place = match &guest {
+                        Some(guest) => board.usual_place_of(guest),
+                        None => board.usual_place(pedal),
+                    };
+                    board.bring(pedal, guest.as_ref(), place);
                 });
                 self.choose(pedal);
             }
@@ -652,19 +759,30 @@ impl BorealUi {
                 }
             }
             Action::Grab(pedal) => self.grab(pedal),
+            Action::Workshop(pedal) => self.open_atelier(pedal),
         }
     }
 
     /// The pedal `pedal` close up in the browser. One that is not on the
     /// board is tried switched on: its switch acts on nothing else.
     fn choose(&mut self, pedal: &'static str) {
+        let guest = self.guest_of(pedal);
         let Some(browser) = &mut self.browser else {
             return;
         };
+        let again = browser.chosen == Some(pedal);
         browser.chosen = Some(pedal);
         browser.without = false;
-        if !self.board.read().holds(pedal)
-            && let Some(switch) = views::param(self.object_of(pedal), "led", 1)
+        browser.guest = guest.clone();
+        if self.board.read().holds(pedal) {
+            return;
+        }
+        if let Some(guest) = guest {
+            // Chosen again, its knobs stay where the player put them.
+            if !again {
+                self.sit(&guest);
+            }
+        } else if let Some(switch) = self.switch_of(pedal)
             && !is_on(self.bridge.normalized(switch))
         {
             set_once(&self.bridge, switch, 1.0);
@@ -674,6 +792,7 @@ impl BorealUi {
     fn unchoose(&mut self) {
         if let Some(browser) = &mut self.browser {
             browser.chosen = None;
+            browser.guest = None;
             browser.without = false;
         }
     }
@@ -699,9 +818,13 @@ impl BorealUi {
             return browser.map_or_else(|| saved.clone(), |b| b.shown(&saved));
         };
         let mut board = saved.clone();
-        board.take(pedal);
-        if let Some(place) = target {
-            board.put(pedal, place);
+        match target {
+            Some(place) => {
+                board.bring(pedal, self.guest_of(pedal).as_ref(), place);
+            }
+            None => {
+                board.take(pedal);
+            }
         }
         board
     }
@@ -730,7 +853,14 @@ impl BorealUi {
         match target {
             Some(place) => {
                 if from != Some(place) {
-                    self.edit_board(pedal, from.is_none(), |board| board.put(pedal, place));
+                    let guest = self.guest_of(pedal);
+                    let tried = self.browser.as_ref().and_then(|b| b.chosen) == Some(pedal);
+                    if let Some(guest) = guest.as_ref().filter(|_| from.is_none() && !tried) {
+                        self.sit(guest);
+                    }
+                    self.edit_board(pedal, from.is_none(), |board| {
+                        board.bring(pedal, guest.as_ref(), place);
+                    });
                 }
                 if self.browser.is_some() {
                     self.choose(pedal);
@@ -744,22 +874,24 @@ impl BorealUi {
     }
 
     /// Lets the browser's trial be heard, or the board again.
-    fn hear(&self) {
+    fn hear(&mut self) {
         let trial = match &self.browser {
             Some(browser) if self.drag.is_none() => browser.trial(&self.board.read()),
             _ => None,
         };
         let changed = match &trial {
-            Some(board) => board.order() != self.board.order() || !self.board.trying(),
+            Some(_) => trial != self.trial || !self.board.trying(),
             None => self.board.trying(),
         };
         if changed {
             self.board.try_out(trial.as_ref());
         }
+        self.trial = trial;
     }
 
     /// The pedal in hand, over everything, under the pointer.
-    fn paint_held(&self, ctx: &egui::Context, zoom: f32) {
+    fn paint_held(&self, ui: &egui::Ui, board: &Board, zoom: f32) {
+        let ctx = ui.ctx();
         let Some(Drag { pedal, .. }) = self.drag else {
             return;
         };
@@ -770,9 +902,19 @@ impl BorealUi {
         let Some(assets) = &self.assets else { return };
         let layer = egui::LayerId::new(Order::Tooltip, Id::unique("held"));
         let painter = ctx.layer_painter(layer);
-        let object = assets.object(self.object_of(pedal));
+        let Some(entry) = catalog::entry(&self.catalog, pedal) else {
+            return;
+        };
+        let object = assets.object(entry.object);
         let size = layout::PEDAL * zoom;
         let at = at - size / 2.0;
+        if entry.guest.is_some() {
+            let origin = ctx.content_rect().min;
+            let scene = self.scene(ui, &painter, assets, board, origin);
+            let at = at - origin.to_vec2();
+            views::floor::paint(&scene, entry, at, zoom, self.tuner_lights(), false);
+            return;
+        }
         let tint = Color32::WHITE;
         if let Some(shadow) = &object.shadow {
             // As on the floor, a little lower: the pedal is off it.
@@ -784,10 +926,30 @@ impl BorealUi {
         }
         assets.paint_centred_with(&painter, &object.image, at + size / 2.0, zoom, tint);
         for knob in &object.knobs {
-            let v = views::param(self.object_of(pedal), &knob.label, 1)
+            let v = views::param(entry.object, &knob.label, 1)
                 .map_or(0.0, |id| self.bridge.normalized(id));
             let at = at + vec2(knob.cx, knob.cy) * zoom;
             assets.paint_frame(&painter, &knob.filmstrip, at, v, zoom);
+        }
+    }
+
+    fn scene<'a>(
+        &'a self,
+        ui: &'a egui::Ui,
+        painter: &'a egui::Painter,
+        assets: &'a Assets,
+        board: &'a Board,
+        origin: egui::Pos2,
+    ) -> Scene<'a> {
+        Scene {
+            ui,
+            painter,
+            assets,
+            bridge: &self.bridge,
+            shared: &self.shared,
+            origin,
+            catalog: &self.catalog,
+            board,
         }
     }
 
@@ -809,15 +971,8 @@ impl BorealUi {
                 // The layer covers the window, so the wheel too stops there.
                 ui.expand_to_include_rect(window);
                 let painter = ui.painter().with_clip_rect(window);
-                show(&Scene {
-                    ui,
-                    painter: &painter,
-                    assets,
-                    bridge: &self.bridge,
-                    shared: &self.shared,
-                    origin: window.min,
-                    catalog: self.catalog,
-                })
+                let board = self.board.read().clone();
+                show(&self.scene(ui, &painter, assets, &board, window.min))
             });
         Some(shown.inner)
     }
@@ -873,6 +1028,9 @@ impl BorealUi {
         self.reload_settings();
         if let Some(path) = &self.settings_path {
             self.favorites = Favorites::load(&Favorites::beside(path));
+            if self.shop.is_none() {
+                self.shop = Some(Workshop::open(&path.with_file_name("atelier")));
+            }
         }
     }
 
@@ -939,6 +1097,7 @@ impl BorealUi {
         let window = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(window);
         painter.rect_filled(window, 0.0, BG_000);
+        self.step_catalog(Instant::now());
         self.step_drag(&ctx, &self.shown_board());
         self.hear();
         let shown = self.shown_board();
@@ -947,15 +1106,7 @@ impl BorealUi {
         let mut browser = self.browser.take();
         let mut painted = views::Painted::default();
         if let Some(assets) = &self.assets {
-            let scene = Scene {
-                ui,
-                painter: &painter,
-                assets,
-                bridge: &self.bridge,
-                shared: &self.shared,
-                origin: window.min,
-                catalog: self.catalog,
-            };
+            let scene = self.scene(ui, &painter, assets, &shown, window.min);
             let (lights, lang) = (self.tuner_lights(), self.lang());
             let held = self.drag.map(|d| d.pedal);
             let look = views::floor::Look {
@@ -981,7 +1132,7 @@ impl BorealUi {
         }
         self.browser = browser;
         let zoom = self.browser.as_ref().map_or(floor.zoom, |_| line.zoom);
-        self.paint_held(&ctx, zoom);
+        self.paint_held(ui, &shown, zoom);
         if let Some(action) = painted.browser {
             self.browser_action(action);
         }
@@ -990,6 +1141,9 @@ impl BorealUi {
         }
         if painted.floor.browse {
             self.open_browser();
+        }
+        if painted.floor.workshop {
+            self.open_atelier(None);
         }
         // With the panel open, the cog lies under the panel's layer, where
         // a click closes the panel.

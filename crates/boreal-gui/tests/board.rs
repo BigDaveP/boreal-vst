@@ -1,8 +1,9 @@
 //! The board in the window: the floor, the browser, and the pedals moved
 //! from one to the other.
 
+use boreal_atelier::{Made, Work, Workshop};
 use boreal_dsp::board::{BoardOrder, Pedal};
-use boreal_gui::board::{CLAMP, EMBER, RIME, TN1, WAKE, WHORL};
+use boreal_gui::board::{ATELIER, CLAMP, EMBER, GUEST_PARAMS, Guest, RIME, TN1, WAKE, WHORL};
 use boreal_gui::bridge::{Call, FakeBridge};
 use boreal_gui::catalog::{Shelf, hundred};
 use boreal_gui::layout::{Floor, Line};
@@ -71,7 +72,12 @@ const PARAMS: &[(&str, f32, f32)] = &[
 fn rig_with(name: &str, change: impl FnOnce(BorealUi) -> BorealUi) -> Rig {
     let dir = std::env::temp_dir().join(format!("boreal-board-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let bridge = FakeBridge::new(PARAMS);
+    let seats = GUEST_PARAMS.iter().flat_map(|seat| {
+        let knobs = seat[1..].iter().map(|k| (*k, 0.5, 0.5));
+        std::iter::once((seat[0], 0.0, 1.0)).chain(knobs)
+    });
+    let params: Vec<(&str, f32, f32)> = PARAMS.iter().copied().chain(seats).collect();
+    let bridge = FakeBridge::new(&params);
     let board = Arc::new(SharedBoard::default());
     let boreal = BorealUi::new(
         Box::new(bridge.clone()),
@@ -82,6 +88,7 @@ fn rig_with(name: &str, change: impl FnOnce(BorealUi) -> BorealUi) -> Rig {
         },
     )
     .with_settings_path(dir.join("settings.toml"))
+    .with_shop(Workshop::at(&dir.join("atelier"), "http://127.0.0.1:9"))
     .with_board(board.clone());
     let builder = Harness::builder()
         .with_size(vec2(1200.0, 870.0))
@@ -96,6 +103,39 @@ fn rig_with(name: &str, change: impl FnOnce(BorealUi) -> BorealUi) -> Rig {
         board,
         dir,
     }
+}
+
+/// A pedal of the player's: a copy of one of Boréal's, painted.
+fn made(of: &str, name: &str, paint: Option<&str>) -> Work {
+    let made = Made::read(serde_json::from_str(of).unwrap()).unwrap();
+    let mut work = Work::of(&made).copy(|_| false);
+    work.set_name(name);
+    if let Some(paint) = paint {
+        work.set_paint(paint);
+    }
+    work
+}
+
+const ANVIL: &str = include_str!("../../../pedals/anvil/pedal.json");
+const BURR: &str = include_str!("../../../pedals/burr/pedal.json");
+const WHORL_FILE: &str = include_str!("../../../pedals/whorl/pedal.json");
+
+/// The window of a player with three pedals of their own.
+fn workshop_rig(name: &str) -> Rig {
+    let mut r = rig_with(name, |boreal| boreal);
+    let shop = Workshop::at(&r.dir.join("atelier"), "http://127.0.0.1:9");
+    let mut library = shop.library();
+    let put = |l: &mut boreal_atelier::Library, id, work| l.put(id, "vide", work).unwrap();
+    put(&mut library, "one", made(ANVIL, "GIVRE", Some("#24506b")));
+    put(&mut library, "two", made(BURR, "SAPIN 2", None));
+    put(
+        &mut library,
+        "three",
+        made(WHORL_FILE, "BRUME", Some("#e2ddd0")),
+    );
+    drop(library);
+    r.h.run_steps(2);
+    r
 }
 
 fn rig(name: &str) -> Rig {
@@ -131,6 +171,11 @@ impl Rig {
         self.button(at, true);
         self.button(at, false);
         self.h.run_steps(2);
+    }
+
+    fn shelf(&mut self, label: &str) {
+        self.open();
+        self.press(label);
     }
 
     /// Picks up at `from` and holds at `to`.
@@ -190,6 +235,14 @@ impl Rig {
         let line = Line::new(&self.board.read());
         let spot = line.spots.iter().find(|s| s.pedal == pedal).unwrap();
         spot.rect.center()
+    }
+
+    /// Where the first knob of the player's pedal `id` stands, 0..1.
+    fn board_default(&self, id: &str) -> f32 {
+        let shop = Workshop::at(&self.dir.join("atelier"), "http://127.0.0.1:9");
+        let library = shop.library();
+        let draft = library.get(&id[ATELIER.len()..]).unwrap();
+        (Guest::new(&draft.work).unwrap().value(0) / 10.0) as f32
     }
 
     fn before(&self) -> Vec<String> {
@@ -435,6 +488,65 @@ fn a_hundred_pedals() {
 }
 
 /// A pedal of a later version keeps its place, drawn as unknown.
+/// A pedal of the player's is tried, kept, turned and taken off like the
+/// others, by the parameters of its seat.
+#[test]
+fn a_pedal_of_the_workshop_joins_the_board() {
+    let mut r = workshop_rig("workshop");
+    r.shelf("Mes pédales");
+    r.press("GIVRE");
+    let id = format!("{ATELIER}one");
+    assert!(!r.board.read().holds(&id), "only tried");
+    assert!(r.board.trying());
+    assert!(r.board.order().before().any(|p| p == Pedal::Guest(0)));
+    let [on, level, ..] = GUEST_PARAMS[0];
+    assert_eq!(r.value(on), 1.0);
+    let default = r.board_default(&id);
+    assert!((r.value(level) - default).abs() < 1e-6);
+    r.press("Garder sur le pédalier");
+    assert!(!r.board.trying());
+    assert_eq!(r.board.read().guest(&id).unwrap().seat, 0);
+    assert!((r.value(level) - default).abs() < 1e-6);
+    r.press("BRUME");
+    r.press("Garder sur le pédalier");
+    assert_eq!(r.after(), [format!("{ATELIER}three")]);
+    assert_eq!(r.board.read().guest(&r.after()[0]).unwrap().seat, 1);
+    r.press("GIVRE");
+    r.press("Retirer du pédalier");
+    assert!(!r.board.read().holds(&id));
+    r.key(Key::Escape);
+    // On the floor its switch and its knobs work.
+    let at = r.on_floor(&format!("{ATELIER}three"));
+    let [on, rate, ..] = GUEST_PARAMS[1];
+    r.click(at + vec2(0.0, 100.0));
+    assert_eq!(r.value(on), 0.0);
+    let was = r.value(rate);
+    let knob = at + vec2(-35.0, -84.0);
+    r.drag(knob, knob - vec2(0.0, 50.0));
+    assert!(r.value(rate) > was + 0.1, "{was} {}", r.value(rate));
+}
+
+/// A project brings a pedal the player does not have; a ninth one waits.
+#[test]
+fn a_full_board_says_so() {
+    let mut r = workshop_rig("full");
+    r.board.edit(|b| {
+        for i in 0..8 {
+            let guest = Guest::new(&made(BURR, &format!("PROJET {i}"), None)).unwrap();
+            let place = b.usual_place_of(&guest);
+            assert!(b.put_guest(&format!("{ATELIER}p{i}"), guest, place));
+        }
+    });
+    r.h.run_steps(2);
+    r.shelf("Mes pédales");
+    assert!(r.shows("PROJET 3"));
+    r.press("GIVRE");
+    assert!(!r.board.trying());
+    assert!(!r.shows("Garder sur le pédalier"));
+    r.drag(r.at("GIVRE"), pos2(700.0, 146.0));
+    assert!(!r.board.read().holds(&format!("{ATELIER}one")));
+}
+
 #[test]
 fn unknown_pedals_keep_their_place() {
     let mut r = rig("unknown");
@@ -572,6 +684,29 @@ mod snapshots {
         r.bridge.host_set("a_mic_distance", 0.8);
         r.h.run_steps(2);
         r.h.snapshot("snapshot_after_the_mic");
+    }
+
+    #[test]
+    fn snapshot_workshop_pedals() {
+        let mut r = workshop_rig("workshop-floor");
+        for (id, of, name, paint) in [
+            ("one", ANVIL, "GIVRE", Some("#24506b")),
+            ("two", BURR, "SAPIN 2", None),
+            ("three", WHORL_FILE, "BRUME", Some("#e2ddd0")),
+        ] {
+            let guest = Guest::new(&made(of, name, paint)).unwrap();
+            r.board.edit(|b| {
+                let place = b.usual_place_of(&guest);
+                b.put_guest(&format!("{ATELIER}{id}"), guest, place);
+            });
+        }
+        r.bridge.set_normalized(GUEST_PARAMS[0][0], 1.0);
+        r.h.run_steps(2);
+        r.h.snapshot("snapshot_board_workshop");
+        r.shelf("Mes pédales");
+        r.press("GIVRE");
+        r.move_to(pos2(600.0, 780.0));
+        r.h.snapshot("snapshot_browser_workshop");
     }
 
     #[test]

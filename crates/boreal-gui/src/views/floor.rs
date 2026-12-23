@@ -4,16 +4,18 @@
 //! A pedal is moved by its box.
 
 use super::browser::{INK_200, LINE_CONTROL, either, text};
+use super::workshop_pedal::{self, Stands};
 use super::{Placed, Scene, cables, tuner};
 use crate::app::{MEDIUM, SEMI_BOLD};
 use crate::board::{Part, TN1};
+use crate::catalog::Entry;
 use crate::i18n::{Lang, Text, tr};
-use crate::layout::{Floor, Spot};
+use crate::layout::{Floor, PEDAL, Spot};
 use crate::tuner_logic::{Lights, TunerOutput};
 use crate::widgets::{is_on, set_once};
 use egui::{
-    Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, WidgetInfo, accesskit::Role,
-    pos2,
+    Align2, Color32, CursorIcon, Id, Pos2, Rect, Sense, Stroke, StrokeKind, WidgetInfo,
+    accesskit::Role, pos2,
 };
 use std::sync::atomic::Ordering;
 
@@ -29,10 +31,16 @@ pub const ADD: Rect = Rect {
     max: pos2(1182.0, 96.0),
 };
 
+/// The button that opens L'atelier, on its left.
+pub const WORKSHOP: Rect = Rect {
+    min: pos2(930.0, 66.0),
+    max: pos2(1014.0, 96.0),
+};
+
 /// Where the pedals after the amp are plugged in, beside it.
 pub const ROUTING: Rect = Rect {
-    min: pos2(734.0, 66.0),
-    max: pos2(1014.0, 96.0),
+    min: pos2(638.0, 66.0),
+    max: pos2(918.0, 96.0),
 };
 
 /// The board as this frame shows it.
@@ -52,6 +60,8 @@ pub struct Done {
     /// This pedal was picked up.
     pub grab: Option<&'static str>,
     pub browse: bool,
+    /// L'atelier, please.
+    pub workshop: bool,
 }
 
 /// The floor, the cables on it, then the pedals. A click on the TN-1's
@@ -73,17 +83,18 @@ pub fn paint_pedals(scene: &Scene, look: &Look) -> Done {
             unknown(scene, spot, zoom);
             continue;
         };
-        let pedal = scene.object_at(entry.object, spot.rect.min, zoom);
         if entry.id == TN1 {
+            let pedal = scene.object_at(entry.object, spot.rect.min, zoom);
             done.jack = tuner_pedal(scene, &pedal).or(done.jack);
         } else if grabbed(scene, spot.rect, Id::unique(("floor", entry.id))) {
             done.grab = Some(entry.id);
         }
-        paint(&pedal, entry.id, look.lights, true);
+        paint(scene, entry, spot.rect.min, zoom, look.lights, true);
     }
     cables::plugs(scene, spots, zoom, bypass);
     routing(scene, look);
-    done.browse = add_button(scene, look.lang);
+    done.browse = corner_button(scene, ADD, "add_pedal", tr(Text::AddPedal, look.lang));
+    done.workshop = corner_button(scene, WORKSHOP, "workshop", tr(Text::Workshop, look.lang));
     done
 }
 
@@ -117,10 +128,26 @@ fn tuner_pedal(scene: &Scene, tn1: &Placed) -> Option<TunerOutput> {
     jack
 }
 
-/// The pedal `id` as it is now; its knobs and its switch work if `live`.
+/// The pedal `entry` as it is now, its top left corner at `at` in the
+/// window; its knobs and its switch work if `live`.
 /// The TN-1 shows `lights`, as its big view does, while there is a reading
 /// or the tuner is open, and is dark otherwise.
-pub fn paint(pedal: &Placed, id: &str, lights: &Lights, live: bool) {
+pub fn paint(scene: &Scene, entry: &Entry, at: Pos2, zoom: f32, lights: &Lights, live: bool) {
+    let id = entry.id;
+    if let Some((guest, seated)) = scene.guest(id) {
+        let rect = Rect::from_min_size(at + scene.origin.to_vec2(), PEDAL * zoom);
+        if live && seated {
+            workshop_pedal::play(scene, guest, rect);
+        }
+        let stands = if seated {
+            Stands::seated(scene, guest)
+        } else {
+            Stands::kept(guest)
+        };
+        workshop_pedal::paint(scene, &stands, rect);
+        return;
+    }
+    let pedal = scene.object_at(entry.object, at, zoom);
     if live && id != TN1 {
         pedal.pedal_switch();
     }
@@ -185,12 +212,11 @@ fn routing(scene: &Scene, look: &Look) {
     }
 }
 
-fn add_button(scene: &Scene, lang: Lang) -> bool {
-    let label = tr(Text::AddPedal, lang);
-    let rect = ADD.translate(scene.origin.to_vec2());
+fn corner_button(scene: &Scene, rect: Rect, id: &str, label: &str) -> bool {
+    let rect = rect.translate(scene.origin.to_vec2());
     let r = scene
         .ui
-        .interact(rect, Id::unique("add_pedal"), Sense::click())
+        .interact(rect, Id::unique(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let lit = r.hovered() || r.has_focus();

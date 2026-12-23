@@ -92,6 +92,12 @@ pub enum Text {
     NoMatch,
     Close,
     Results,
+    /// L'atelier on the board and in the browser.
+    Workshop,
+    MyPedals,
+    OpenInWorkshop,
+    BoardFull,
+    NothingMade,
 }
 
 impl Text {
@@ -135,6 +141,11 @@ impl Text {
         Text::NoMatch,
         Text::Close,
         Text::Results,
+        Text::Workshop,
+        Text::MyPedals,
+        Text::OpenInWorkshop,
+        Text::BoardFull,
+        Text::NothingMade,
     ];
 }
 
@@ -279,6 +290,19 @@ pub fn tr(t: Text, lang: Lang) -> &'static str {
         (Text::Close, En) => "Close",
         (Text::Results, Fr) => "Résultats",
         (Text::Results, En) => "Results",
+        (Text::Workshop, Fr | En) => "L’atelier",
+        (Text::MyPedals, Fr) => "Mes pédales",
+        (Text::MyPedals, En) => "My pedals",
+        (Text::OpenInWorkshop, Fr) => "Ouvrir dans L’atelier",
+        (Text::OpenInWorkshop, En) => "Open in L’atelier",
+        (Text::BoardFull, Fr) => {
+            "Huit pédales de L’atelier jouent déjà. Retires-en une pour entendre celle-ci."
+        }
+        (Text::BoardFull, En) => {
+            "Eight pedals from L’atelier already play. Take one off to hear this one."
+        }
+        (Text::NothingMade, Fr) => "Les pédales que tu fais dans L’atelier arrivent ici.",
+        (Text::NothingMade, En) => "The pedals you make in L’atelier come here.",
         (Text::Settings, Fr) => "Réglages",
         (Text::Settings, En) => "Settings",
         (Text::Language, Fr) => "Langue",

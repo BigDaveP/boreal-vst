@@ -5,9 +5,9 @@
 //! to the line, along the line, or off it.
 
 use super::settings::EMBER_500;
-use super::{Placed, Scene, cables, floor, glyphs, stage};
+use super::{Scene, cables, floor, glyphs, stage};
 use crate::app::{BG_000, BOLD, MEDIUM, SEMI_BOLD};
-use crate::board::{Board, TN1};
+use crate::board::{Board, Guest, TN1};
 use crate::catalog::{self, Entry, Shelf, Sort};
 use crate::favorites::Favorites;
 use crate::i18n::{Lang, Text, tr};
@@ -60,6 +60,8 @@ pub struct Browser {
     pub query: String,
     /// The pedal close up, by its identifier.
     pub chosen: Option<&'static str>,
+    /// The chosen pedal itself, when it comes from L'atelier.
+    pub guest: Option<Guest>,
     /// It is heard without the chosen pedal.
     pub without: bool,
 }
@@ -70,7 +72,12 @@ impl Browser {
     pub fn shown(&self, saved: &Board) -> Board {
         let mut board = saved.clone();
         if let Some(id) = self.chosen.filter(|id| !saved.holds(id)) {
-            board.put(id, saved.usual_place(id));
+            match &self.guest {
+                Some(guest) => {
+                    board.put_guest(id, guest.clone(), saved.usual_place_of(guest));
+                }
+                None => board.put(id, saved.usual_place(id)),
+            }
         }
         board
     }
@@ -79,6 +86,8 @@ impl Browser {
     pub fn trial(&self, saved: &Board) -> Option<Board> {
         let id = self.chosen.filter(|id| *id != TN1)?;
         match (saved.holds(id), self.without) {
+            // No seat is left for it.
+            (false, false) if !self.shown(saved).holds(id) => None,
             (false, false) => Some(self.shown(saved)),
             (true, true) => {
                 let mut board = saved.clone();
@@ -109,6 +118,8 @@ pub enum Action {
     Remove(&'static str),
     Star(&'static str, bool),
     Grab(&'static str),
+    /// To L'atelier with it, or to its first page.
+    Workshop(Option<&'static str>),
 }
 
 fn font(size: f32, family: &str) -> FontId {
@@ -260,7 +271,7 @@ fn line(scene: &Scene, browser: &Browser, look: &Look) -> Option<Action> {
         };
         let id = Id::unique(("line", entry.id));
         let r = scene.ui.interact(rect, id, sense);
-        r.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, entry.name));
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &*entry.name));
         let r = r.on_hover_cursor(CursorIcon::PointingHand);
         if r.clicked() {
             action = Some(Action::Choose(entry.id));
@@ -270,8 +281,7 @@ fn line(scene: &Scene, browser: &Browser, look: &Look) -> Option<Action> {
         }
         let strength = if chosen && browser.without { 0.4 } else { 1.0 };
         faded(scene, strength, |scene| {
-            let pedal = scene.object_at(entry.object, spot.rect.min, zoom);
-            floor::paint(&pedal, entry.id, look.lights, false);
+            floor::paint(scene, entry, spot.rect.min, zoom, look.lights, false);
         });
         if chosen || r.has_focus() {
             let ring = Stroke::new(2.0, EMBER_500);
@@ -294,6 +304,7 @@ fn head(scene: &Scene, browser: &mut Browser, lang: Lang) {
         _ if searching => tr(Text::Results, lang),
         Shelf::All => tr(Text::AllPedals, lang),
         Shelf::Favorites => tr(Text::Favorites, lang),
+        Shelf::Mine => tr(Text::MyPedals, lang),
         Shelf::Of(category) => category.name(lang),
     };
     let middle = TOP + HEAD / 2.0;
@@ -438,6 +449,8 @@ fn shelves(scene: &Scene, browser: &Browser, look: &Look) -> Option<Action> {
                 let searching = !browser.query.trim().is_empty();
                 let why = if searching {
                     Text::NoMatch
+                } else if browser.shelf == Shelf::Mine {
+                    Text::NothingMade
                 } else {
                     Text::NoFavorite
                 };
@@ -475,7 +488,7 @@ fn on_shelf(
 ) -> Option<Action> {
     let used = look.saved.holds(entry.id);
     let chosen = browser.chosen == Some(entry.id);
-    let (id, name) = (entry.id, entry.name);
+    let (id, name) = (entry.id, &*entry.name);
     let sense = if used {
         Sense::click()
     } else {
@@ -495,8 +508,7 @@ fn on_shelf(
     if look.held != Some(id) {
         faded(scene, if used { 0.38 } else { 1.0 }, |scene| {
             let at = at - scene.origin.to_vec2();
-            let pedal = scene.object_at(entry.object, at, SHELF_ZOOM);
-            floor::paint(&pedal, id, &Lights::default(), false);
+            floor::paint(scene, entry, at, SHELF_ZOOM, &Lights::default(), false);
         });
     }
     let lit = chosen || r.hovered() || r.has_focus();
@@ -524,12 +536,12 @@ fn on_shelf(
 
 fn list(scene: &Scene, browser: &mut Browser, look: &Look) {
     let groups = catalog::groups(scene.catalog);
-    let rows = 2 + groups.iter().map(Vec::len).sum::<usize>();
+    let rows = 3 + groups.iter().map(Vec::len).sum::<usize>();
     let gap = 11.0;
     let room = H - TOP - 24.0 - gap * groups.len() as f32;
     let step = (room / rows as f32).min(28.0);
     let mut y = TOP + 13.0;
-    let all = [Shelf::All, Shelf::Favorites];
+    let all = [Shelf::All, Shelf::Favorites, Shelf::Mine];
     let kinds = groups
         .iter()
         .map(|g| g.iter().map(|c| Shelf::Of(*c)).collect());
@@ -540,6 +552,7 @@ fn list(scene: &Scene, browser: &mut Browser, look: &Look) {
         let of = scene.catalog.iter().filter(|e| match shelf {
             Shelf::All => true,
             Shelf::Favorites => look.favorites.holds(e.id),
+            Shelf::Mine => e.guest.is_some(),
             Shelf::Of(c) => e.category == c,
         });
         of.count()
@@ -572,6 +585,7 @@ fn list_row(
     let name = match shelf {
         Shelf::All => tr(Text::AllPedals, lang),
         Shelf::Favorites => tr(Text::Favorites, lang),
+        Shelf::Mine => tr(Text::MyPedals, lang),
         Shelf::Of(category) => category.name(lang),
     };
     let rect = rect.translate(scene.origin.to_vec2());
@@ -592,6 +606,7 @@ fn list_row(
     match shelf {
         Shelf::Of(category) => glyphs::paint(p, category, left, mark),
         Shelf::Favorites => glyphs::star(p, left + vec2(15.0, 0.0), 7.0, false, mark),
+        Shelf::Mine => glyphs::pedal(p, left + vec2(15.0, 0.0), mark),
         Shelf::All => {
             for x in [10.5, 19.5] {
                 for y in [-4.5, 4.5] {
@@ -638,8 +653,7 @@ fn detail(scene: &Scene, browser: &mut Browser, look: &Look) -> Option<Action> {
         Rect::from_min_size(at, PEDAL).center() + o,
         vec2(142.0, 178.0),
     );
-    let pedal: Placed = scene.object_at(entry.object, at, 1.0);
-    floor::paint(&pedal, entry.id, look.lights, true);
+    floor::paint(scene, entry, at, 1.0, look.lights, true);
 
     let y = TOP + 28.0 + PEDAL.y + 44.0;
     let at = pos2(left + 26.0, y) + o;
@@ -647,7 +661,7 @@ fn detail(scene: &Scene, browser: &mut Browser, look: &Look) -> Option<Action> {
         scene,
         at,
         Align2::LEFT_BOTTOM,
-        entry.name,
+        &entry.name,
         24.0,
         BOLD,
         INK_100,
@@ -683,16 +697,28 @@ fn detail(scene: &Scene, browser: &mut Browser, look: &Look) -> Option<Action> {
         return action;
     }
     let wide = DETAIL_W - 52.0;
+    let kept = look.saved.holds(entry.id);
+    if entry.guest.is_some() {
+        let rect = Rect::from_min_size(pos2(left + 26.0, H - 168.0), vec2(wide, 38.0));
+        let label = tr(Text::OpenInWorkshop, lang);
+        if button(scene, "workshop", rect.translate(o), label, false) {
+            action = Some(Action::Workshop(Some(entry.id)));
+        }
+        if !kept && look.saved.free_seat().is_none() {
+            let at = pos2(left + 26.0, H - 112.0);
+            paragraph(scene, tr(Text::BoardFull, lang), at, INK_200);
+            return action;
+        }
+    }
     let both = Rect::from_min_size(pos2(left + 26.0, H - 118.0), vec2(wide, 38.0));
     with_or_without(scene, browser, both.translate(o), lang);
     let rect = Rect::from_min_size(pos2(left + 26.0, H - 68.0), vec2(wide, 42.0));
-    let kept = look.saved.holds(entry.id);
     let label = if kept {
         Text::RemovePedal
     } else {
         Text::KeepPedal
     };
-    if button(scene, rect.translate(o), tr(label, lang), !kept) {
+    if button(scene, "keep", rect.translate(o), tr(label, lang), !kept) {
         action = Some(if kept {
             Action::Remove(entry.id)
         } else {
@@ -766,8 +792,8 @@ pub fn either(
 }
 
 /// A button; the `main` one is filled.
-fn button(scene: &Scene, rect: Rect, label: &str, main: bool) -> bool {
-    let r = click(scene, rect, Id::unique("keep"), || {
+pub fn button(scene: &Scene, id: &str, rect: Rect, label: &str, main: bool) -> bool {
+    let r = click(scene, rect, Id::unique(id), || {
         WidgetInfo::labeled(Role::Button, true, label)
     });
     let p = scene.painter;

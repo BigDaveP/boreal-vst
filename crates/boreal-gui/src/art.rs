@@ -185,7 +185,12 @@ impl Art {
         let scale = painter.pixels_per_point();
         let min = (rect.min.to_vec2() * scale).round() / scale;
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(id, Rect::from_min_size(min.to_pos2(), rect.size()), uv, tint);
+        painter.image(
+            id,
+            Rect::from_min_size(min.to_pos2(), rect.size()),
+            uv,
+            tint,
+        );
     }
 
     /// The square picture `name`, `side` wide around `center`, turned by

@@ -2,7 +2,7 @@
 //! curve of tone or of time (`GLYPHS` in `tools/art/browser_mockup.py`).
 
 use crate::catalog::Category;
-use egui::{Color32, Painter, Pos2, Shape, Stroke, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::f32::consts::PI;
 
 /// The size of a drawing.
@@ -116,6 +116,15 @@ pub fn paint(painter: &Painter, category: Category, left: Pos2, color: Color32) 
         let points = line.into_iter().map(|p| p + by).collect();
         painter.add(Shape::line(points, Stroke::new(1.5, color)));
     }
+}
+
+/// A pedal in outline: its box, its knob and its switch.
+pub fn pedal(painter: &Painter, at: Pos2, color: Color32) {
+    let line = Stroke::new(1.4, color);
+    let edge = Rect::from_center_size(at, vec2(11.0, 16.0));
+    painter.rect_stroke(edge, 2.0, line, StrokeKind::Middle);
+    painter.circle_stroke(at - vec2(0.0, 3.0), 2.2, line);
+    painter.circle_filled(at + vec2(0.0, 4.0), 1.3, color);
 }
 
 /// A star `r` large, filled or in outline.

@@ -233,7 +233,11 @@ pub fn paint(scene: &Scene, stands: &Stands, rect: Rect) {
             let name = format!("case_{}", paint.image);
             art.paint(scene.painter, &name, rect, white);
             print_box(scene, made, paint, mark, &spots, rect);
-            let cap = if paint.cream { "turn_cream" } else { "turn_black" };
+            let cap = if paint.cream {
+                "turn_cream"
+            } else {
+                "turn_black"
+            };
             (!paint.cream, Some(cap), LAMP, "case")
         }
     };
