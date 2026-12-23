@@ -1,6 +1,7 @@
 //! The generated art: the manifest (where each layer and control sits) and
 //! the PNGs compiled into the plugin, decoded into egui textures at 1x or 2x.
 
+use crate::art::Art;
 use egui::{
     Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, TextureHandle, TextureOptions, Vec2,
     pos2,
@@ -504,6 +505,8 @@ pub struct Assets {
     filmstrips: HashMap<String, Filmstrip>,
     /// The glow of a lit dot, for each size of dot.
     vfd_glows: Vec<(f32, TextureHandle)>,
+    /// The workshop's pictures.
+    pub art: Art,
 }
 
 impl Assets {
@@ -518,6 +521,7 @@ impl Assets {
             images: HashMap::new(),
             filmstrips: HashMap::new(),
             vfd_glows: Vec::new(),
+            art: Art::default(),
         };
         for object in crate::views::all_objects() {
             let object = assets.object(object);

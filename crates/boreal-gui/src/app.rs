@@ -43,7 +43,14 @@ const ARCHIVO_REGULAR: &[u8] = include_bytes!("../assets/gen/fonts/Archivo-Regul
 pub const MEDIUM: &str = "Archivo Medium";
 pub const SEMI_BOLD: &str = "Archivo SemiBold";
 pub const BOLD: &str = "Archivo Bold";
-const WEIGHTS: [(&str, &[u8]); 3] = [
+/// The capitals printed on the workshop's boxes, and nothing else: Archivo
+/// at `wght` 800, `wdth` 125.
+pub const PRINTED: &str = "Archivo Printed";
+const WEIGHTS: [(&str, &[u8]); 4] = [
+    (
+        PRINTED,
+        include_bytes!("../assets/atelier/Archivo-Printed.ttf"),
+    ),
     (
         MEDIUM,
         include_bytes!("../assets/gen/fonts/Archivo-Medium.ttf"),
@@ -75,7 +82,11 @@ pub fn install_fonts(ctx: &egui::Context) {
         let data = Arc::new(egui::FontData::from_static(data));
         fonts.font_data.insert(name.to_owned(), data);
         let family = egui::FontFamily::Name(name.into());
-        fonts.families.insert(family, vec![name.to_owned()]);
+        let mut faces = vec![name.to_owned()];
+        if name == PRINTED {
+            faces.push(BOLD.to_owned());
+        }
+        fonts.families.insert(family, faces);
     }
     ctx.set_fonts(fonts);
 }

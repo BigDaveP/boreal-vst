@@ -2,6 +2,7 @@
 //! the state it shares with the audio thread.
 
 pub mod app;
+pub mod art;
 pub mod assets;
 pub mod ballistics;
 pub mod board;

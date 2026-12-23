@@ -12,6 +12,7 @@ pub mod settings;
 pub mod stage;
 pub mod topbar;
 pub mod tuner;
+pub mod workshop_pedal;
 
 use crate::assets::{self, Assets, Object};
 use crate::bridge::Bridge;
@@ -348,10 +349,14 @@ impl Placed<'_> {
 
     /// Shadow, then body.
     pub fn body(&self) {
+        self.shadow();
+        self.image(&self.object.image, self.at);
+    }
+
+    pub fn shadow(&self) {
         if let Some(shadow) = &self.object.shadow {
             self.image(&shadow.image, self.point(shadow.dx, shadow.dy));
         }
-        self.image(&self.object.image, self.at);
     }
 
     /// Image `name`, its top left corner at `at` on screen.

@@ -18,6 +18,7 @@ toml = "1.2"
 png = "0.18"
 serde_json = "1"
 sys-locale = "0.3"
+image-webp = "0.2.5"
 
 [features]
 # Snapshot tests of the whole window (egui_kittest through wgpu; on Linux,

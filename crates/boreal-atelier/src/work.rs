@@ -299,16 +299,8 @@ impl Work {
     /// A copy to work on: bare metal, under a name that is not `taken`.
     pub fn copy(&self, taken: impl Fn(&str) -> bool) -> Self {
         let mut copy = self.clone();
-        let name = self.name().to_owned();
-        let mut free = name.clone();
-        let mut n = 2;
-        while taken(&free) {
-            let short: String = name.chars().take(7).collect();
-            free = format!("{} {n}", short.trim_end());
-            n += 1;
-        }
+        copy.rename_apart(taken);
         if let Some(o) = copy.pedal.as_object_mut() {
-            o.insert("name".into(), free.into());
             o.insert("about".into(), json!({ "fr": "", "en": "" }));
             o.insert(
                 "face".into(),
@@ -318,6 +310,23 @@ impl Work {
             o.remove("credits");
         }
         copy
+    }
+
+    /// Gives it a name that is not `taken`: its own, or with a number.
+    pub fn rename_apart(&mut self, taken: impl Fn(&str) -> bool) {
+        let name = self.name().to_owned();
+        let bare = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let bare = if bare.ends_with(' ') { bare } else { &name };
+        let short: String = bare.chars().take(7).collect();
+        let mut free = name.clone();
+        let mut n = 2;
+        while taken(&free) {
+            free = format!("{} {n}", short.trim_end());
+            n += 1;
+        }
+        if let Some(o) = self.pedal.as_object_mut() {
+            o.insert("name".into(), free.into());
+        }
     }
 
     pub fn name(&self) -> &str {

@@ -268,6 +268,9 @@ pub const CURVES: [(&str, Both); 6] = [
 
 pub const DRAWN: Both = ["Dessinée", "Drawn"];
 
+/// Boréal's drawings that a pedal can wear.
+pub const DRAWN_FACES: [&str; 5] = ["ember", "anvil", "burr", "whorl", "wake"];
+
 /// The kinds of pedal, by the name a file gives them.
 pub const KINDS: [(&str, Both); 19] = [
     ("compressor", ["Compresseur", "Compressor"]),
