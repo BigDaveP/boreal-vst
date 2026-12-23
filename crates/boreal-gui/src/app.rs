@@ -4,7 +4,8 @@
 mod atelier;
 
 use crate::assets::{Assets, Manifest, texture_scale_for};
-use crate::atelier::Atelier;
+use crate::atelier::{Atelier, Popup};
+use crate::audio::AudioDesk;
 use crate::ballistics::{Needle, VU_STOPS};
 use crate::board::{ATELIER, Board, GUEST_KNOBS, GUEST_PARAMS, Guest, Place, SharedBoard};
 use crate::bridge::{Bridge, NiceBridge, Tracked};
@@ -206,6 +207,11 @@ pub struct BorealUi {
     /// L'atelier, and whether it is shown.
     atelier: Atelier,
     at_work: bool,
+    /// The sound card, when there is no host; whether its sheet is open,
+    /// and the list open on it.
+    audio: Option<Arc<dyn AudioDesk>>,
+    audio_open: bool,
+    audio_list: Option<Popup>,
     drag: Option<Drag>,
 }
 
@@ -270,6 +276,9 @@ impl BorealUi {
             browser: None,
             atelier: Atelier::default(),
             at_work: false,
+            audio: None,
+            audio_open: false,
+            audio_list: None,
             drag: None,
         };
         boreal.tell_audio();
@@ -319,6 +328,12 @@ impl BorealUi {
     /// Shows and changes the project's `board`.
     pub fn with_board(mut self, board: Arc<SharedBoard>) -> Self {
         self.board = board;
+        self
+    }
+
+    /// Lets the player choose the sound card of `desk`.
+    pub fn with_audio(mut self, desk: Arc<dyn AudioDesk>) -> Self {
+        self.audio = Some(desk);
         self
     }
 
@@ -475,7 +490,11 @@ impl BorealUi {
     fn keys(&mut self, ctx: &egui::Context) {
         let open = &self.shared.tuner_open;
         let over = open.load(Ordering::Relaxed) || self.panel_open;
-        let closes = over || self.browser.is_some() || self.at_work || self.drag.is_some();
+        let closes = over
+            || self.audio_open
+            || self.browser.is_some()
+            || self.at_work
+            || self.drag.is_some();
         let typing = ctx.text_edit_focused();
         let (toggle, close) = ctx.input_mut(|i| {
             (
@@ -504,6 +523,10 @@ impl BorealUi {
                 open.store(false, Ordering::Relaxed);
             } else if self.panel_open {
                 self.panel_open = false;
+            } else if self.audio_list.take().is_some() {
+                // The list first, then its sheet.
+            } else if self.audio_open {
+                self.audio_open = false;
             } else if self.at_work {
                 self.atelier_back();
             } else if let Some(browser) = &mut self.browser {
@@ -1026,6 +1049,7 @@ impl BorealUi {
     pub fn editor_closed(&mut self) {
         self.shared.tuner_open.store(false, Ordering::Relaxed);
         self.panel_open = false;
+        self.close_audio();
         self.drag = None;
         self.end_atelier();
         self.close_browser();
@@ -1034,6 +1058,11 @@ impl BorealUi {
         self.end_gestures();
         self.release_textures();
         self.forget_the_note();
+    }
+
+    fn close_audio(&mut self) {
+        self.audio_open = false;
+        self.audio_list = None;
     }
 
     /// The tuner forgets its note and its timers, and what is published is
@@ -1049,6 +1078,8 @@ impl BorealUi {
     pub fn editor_opened(&mut self) {
         self.editor_closed();
         self.reload_settings();
+        // Nothing sounds before the player says where the guitar is.
+        self.audio_open = (self.audio.as_ref()).is_some_and(|a| a.state().needs_the_player());
         if let Some(path) = &self.settings_path {
             self.favorites = Favorites::load(&Favorites::beside(path));
             if self.shop.is_none() {
@@ -1134,6 +1165,9 @@ impl BorealUi {
             _ => Default::default(),
         };
         let mut painted = views::Painted::default();
+        let audio = self.audio.as_ref().map(|desk| desk.state());
+        let card = audio.as_ref();
+        let card = card.map(|a| (a.button(self.lang()), a.needs_the_player()));
         if let Some(assets) = &self.assets {
             let scene = self.scene(ui, &painter, assets, &shown, window.min);
             let (lights, lang) = (self.tuner_lights(), self.lang());
@@ -1143,6 +1177,7 @@ impl BorealUi {
                 held,
                 lights,
                 lang,
+                audio: card.as_ref().map(|(label, alert)| (&**label, *alert)),
             };
             let browsing = browser::Look {
                 line: &line,
@@ -1188,6 +1223,9 @@ impl BorealUi {
         if painted.floor.browse {
             self.open_browser();
         }
+        if painted.floor.audio {
+            self.audio_open = true;
+        }
         if painted.floor.workshop {
             self.open_atelier(None);
         }
@@ -1202,6 +1240,23 @@ impl BorealUi {
         }
         if let Some(output) = painted.floor.jack {
             self.set_tuner_output(output);
+        }
+
+        if let (true, Some(audio)) = (self.audio_open, audio) {
+            let (mut list, peak) = (self.audio_list.take(), self.levels.in_peak);
+            let action = self.over_scene(&ctx, "sound card", |scene| {
+                views::audio::show(scene, &mut list, &audio, peak, self.lang())
+            });
+            self.audio_list = list;
+            match action.flatten() {
+                Some(views::audio::Action::Close) => self.close_audio(),
+                Some(views::audio::Action::Ask(ask)) => {
+                    if let Some(desk) = &self.audio {
+                        desk.ask(ask);
+                    }
+                }
+                None => {}
+            }
         }
 
         // The tuner, open in full over the scene, on a layer of its own so
@@ -1405,6 +1460,7 @@ pub struct BorealApp {
     pub(crate) window_thread: Arc<Mutex<Option<WindowThread>>>,
     board: Arc<SharedBoard>,
     presets: Presets,
+    audio: Option<Arc<dyn AudioDesk>>,
 }
 
 impl BorealApp {
@@ -1426,7 +1482,14 @@ impl BorealApp {
             window_thread: Arc::default(),
             board: Arc::default(),
             presets: Presets::default(),
+            audio: None,
         }
+    }
+
+    /// See [`BorealUi::with_audio`].
+    pub fn with_audio(mut self, desk: Arc<dyn AudioDesk>) -> Self {
+        self.audio = Some(desk);
+        self
     }
 
     /// See [`BorealUi::with_board`].
@@ -1476,6 +1539,7 @@ impl NiceEguiApp for BorealApp {
                     .with_presets(self.presets.clone())
                     .with_scale(self.scale);
                 ui.settings_path = self.settings_path.clone();
+                ui.audio = self.audio.clone();
                 slot.insert(ui)
             }
         };

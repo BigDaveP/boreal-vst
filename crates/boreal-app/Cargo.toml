@@ -1,0 +1,30 @@
+[package]
+name = "boreal-app"
+description = "Boréal on its own, without a host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "Boreal"
+path = "src/main.rs"
+
+[features]
+# ASIO drivers, on Windows. Steinberg offers its SDK under the GPL v3, as
+# Boréal is; cpal downloads it when it builds, which needs LLVM (bindgen).
+asio = ["cpal/asio"]
+
+[dependencies]
+boreal-gui = { path = "../boreal-gui" }
+boreal-plugin = { path = "../boreal-plugin" }
+cpal = "0.18.2"
+nice-plug-core = "0.4.2"
+rtrb = "0.4"
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+
+# What runs the sound of nearly every desktop, PipeWire included: it names
+# the cards as their owner knows them, and shares them.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pulseaudio"] }

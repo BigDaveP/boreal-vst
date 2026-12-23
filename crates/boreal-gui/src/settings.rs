@@ -433,7 +433,7 @@ impl UserSettings {
 }
 
 /// `bytes` to `path`, as [`UserSettings::save_to`] says.
-pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = temp_path(path);
     let result = write_synced(&tmp, bytes).and_then(|()| replace_file(&tmp, path));
     if result.is_err() {

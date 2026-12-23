@@ -9,13 +9,14 @@ use crate::app::{BG_000, BOLD, MEDIUM, SEMI_BOLD};
 use crate::atelier::Popup;
 use crate::i18n::Lang;
 use crate::widgets::knob::EMBER_300;
-use boreal_atelier::Both;
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align2, Area, Color32, CursorIcon, Event, EventFilter, Id, Key, Margin, Order, Pos2, Rect,
-    Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Align2, Area, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Order,
+    Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// What the sound does, on the screens and the sliders.
 pub const SIGNAL: Color32 = Color32::from_rgb(0x5f, 0xf2, 0xc6);
@@ -170,6 +171,13 @@ pub fn edit(
     r
 }
 
+/// `words` on one line of `wide` at most, cut with an ellipsis.
+fn shortened(scene: &Scene, words: &str, font: FontId, wide: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(words.to_owned(), font, Color32::PLACEHOLDER);
+    job.wrap = TextWrapping::truncate_at_width(wide);
+    scene.painter.layout_job(job)
+}
+
 /// A list to choose from: a button with the current one on it, and the
 /// list under it while it is open. The one chosen.
 pub fn choice(
@@ -194,17 +202,9 @@ pub fn choice(
     p.rect_stroke(rect, 4.0, Stroke::new(1.0, edge), StrokeKind::Inside);
     let ink = if lit { INK_100 } else { INK_200 };
     let inside = rect.shrink2(vec2(9.0, 0.0));
-    let clipped = p.with_clip_rect(
-        p.clip_rect()
-            .intersect(Rect::from_min_max(inside.min, inside.max - vec2(14.0, 0.0))),
-    );
-    clipped.text(
-        inside.left_center(),
-        Align2::LEFT_CENTER,
-        shown,
-        font(14.0, MEDIUM),
-        ink,
-    );
+    let words = shortened(scene, shown, font(14.0, MEDIUM), inside.width() - 14.0);
+    let at = inside.left_center() - vec2(0.0, words.size().y / 2.0);
+    p.galley(at, words, ink);
     let tip = inside.right_center() - vec2(4.0, 0.0);
     let arrow = [vec2(-4.0, -2.0), vec2(0.0, 2.0), vec2(4.0, -2.0)].map(|d| tip + d);
     p.add(Shape::line(arrow.into(), Stroke::new(1.5, ink)));
@@ -233,7 +233,10 @@ pub fn choice(
     };
     let place = Rect::from_min_size(pos2(left, top), vec2(wide, high));
     let mut chosen = None;
-    Area::new(id.with("list"))
+    let list = id.with("list");
+    // A click on what it hangs from may have put that in front of it.
+    ctx.move_to_top(egui::LayerId::new(Order::Foreground, list));
+    Area::new(list)
         .order(Order::Foreground)
         .fixed_pos(place.min)
         .constrain(false)
@@ -279,8 +282,10 @@ pub fn choice(
                         } else {
                             (INK_200, MEDIUM)
                         };
-                        let at = row.left_center() + vec2(8.0, 0.0);
-                        text(scene, at, Align2::LEFT_CENTER, option, 14.0, family, ink);
+                        let words =
+                            shortened(scene, option, font(14.0, family), row.width() - 16.0);
+                        let at = row.left_center() + vec2(8.0, -words.size().y / 2.0);
+                        painter.galley(at, words, ink);
                         if r.clicked() {
                             chosen = Some(i);
                         }
@@ -516,7 +521,7 @@ pub fn words(
     scene: &Scene,
     key: &str,
     rect: Rect,
-    options: &[Both],
+    options: &[[&str; 2]],
     l: usize,
     now: usize,
 ) -> Option<usize> {

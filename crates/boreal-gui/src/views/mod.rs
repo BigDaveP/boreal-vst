@@ -3,6 +3,7 @@
 //! cables over them and the microphone, and the top bar over everything.
 
 pub mod atelier;
+pub mod audio;
 pub mod browser;
 pub mod cab;
 pub mod cables;

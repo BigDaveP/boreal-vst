@@ -15,7 +15,7 @@ use crate::tuner_logic::{Lights, TunerOutput};
 use crate::widgets::{is_on, set_once};
 use egui::{
     Align2, Color32, CursorIcon, Id, Pos2, Rect, Sense, Stroke, StrokeKind, WidgetInfo,
-    accesskit::Role, pos2,
+    accesskit::Role, pos2, vec2,
 };
 use std::sync::atomic::Ordering;
 
@@ -37,6 +37,13 @@ pub const WORKSHOP: Rect = Rect {
     max: pos2(1014.0, 96.0),
 };
 
+/// The button that opens the choice of the sound card, on the left: only the
+/// application has it.
+pub const AUDIO: Rect = Rect {
+    min: pos2(18.0, 66.0),
+    max: pos2(168.0, 96.0),
+};
+
 /// Where the pedals after the amp are plugged in, beside it.
 pub const ROUTING: Rect = Rect {
     min: pos2(638.0, 66.0),
@@ -50,6 +57,8 @@ pub struct Look<'a> {
     pub held: Option<&'a str>,
     pub lights: &'a Lights,
     pub lang: Lang,
+    /// The sound card's button, and whether it asks for attention.
+    pub audio: Option<(&'a str, bool)>,
 }
 
 /// What the player did on the floor.
@@ -62,6 +71,8 @@ pub struct Done {
     pub browse: bool,
     /// L'atelier, please.
     pub workshop: bool,
+    /// The choice of the sound card.
+    pub audio: bool,
 }
 
 /// The floor, the cables on it, then the pedals. A click on the TN-1's
@@ -95,6 +106,9 @@ pub fn paint_pedals(scene: &Scene, look: &Look) -> Done {
     routing(scene, look);
     done.browse = corner_button(scene, ADD, "add_pedal", tr(Text::AddPedal, look.lang));
     done.workshop = corner_button(scene, WORKSHOP, "workshop", tr(Text::Workshop, look.lang));
+    if let Some((label, alert)) = look.audio {
+        done.audio = audio_button(scene, label, alert);
+    }
     done
 }
 
@@ -212,8 +226,42 @@ fn routing(scene: &Scene, look: &Look) {
     }
 }
 
+/// The sound card in one line, after a lamp.
+fn audio_button(scene: &Scene, label: &str, alert: bool) -> bool {
+    let p = scene.painter;
+    let font = super::browser::font(14.0, SEMI_BOLD);
+    let words = p.layout_no_wrap(label.to_owned(), font, super::browser::INK_100);
+    let rect = AUDIO.translate(scene.origin.to_vec2());
+    let rect = rect.with_max_x(rect.left() + 40.0 + words.size().x);
+    let clicked = corner(scene, rect, "audio", label);
+    let lamp = if alert {
+        super::settings::METER_CLIP
+    } else {
+        super::atelier::ui::SIGNAL
+    };
+    p.circle_filled(rect.left_center() + vec2(16.0, 0.0), 4.0, lamp);
+    let at = rect.left_center() + vec2(28.0, -words.size().y / 2.0);
+    p.galley(at, words, super::browser::INK_100);
+    clicked
+}
+
 fn corner_button(scene: &Scene, rect: Rect, id: &str, label: &str) -> bool {
     let rect = rect.translate(scene.origin.to_vec2());
+    let clicked = corner(scene, rect, id, label);
+    text(
+        scene,
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        14.0,
+        SEMI_BOLD,
+        super::browser::INK_100,
+    );
+    clicked
+}
+
+/// The box of a button at `rect`, on screen; whether it was clicked.
+fn corner(scene: &Scene, rect: Rect, id: &str, label: &str) -> bool {
     let r = scene
         .ui
         .interact(rect, Id::unique(id), Sense::click())
@@ -233,16 +281,5 @@ fn corner_button(scene: &Scene, rect: Rect, id: &str, label: &str) -> bool {
         LINE_CONTROL
     };
     p.rect_stroke(rect, 5.0, Stroke::new(1.0, edge), StrokeKind::Inside);
-    let ink = super::browser::INK_100;
-    let at = rect.center();
-    text(
-        scene,
-        at,
-        Align2::CENTER_CENTER,
-        label,
-        14.0,
-        SEMI_BOLD,
-        ink,
-    );
     r.clicked()
 }

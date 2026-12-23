@@ -4,6 +4,7 @@
 
 pub mod params;
 pub mod presets;
+pub mod standalone;
 pub mod state;
 
 use boreal_dsp::calibration::CalibrationMeter;

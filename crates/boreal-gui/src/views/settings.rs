@@ -44,7 +44,7 @@ const INK_200: Color32 = Color32::from_rgb(0xa7, 0xb0, 0xbc);
 /// `ember-500`: the measure's progress, the keyboard focus.
 pub const EMBER_500: Color32 = Color32::from_rgb(0xff, 0x7a, 0x1a);
 /// `meter-clip`: also errors.
-const METER_CLIP: Color32 = Color32::from_rgb(0xff, 0x5a, 0x6a);
+pub const METER_CLIP: Color32 = Color32::from_rgb(0xff, 0x5a, 0x6a);
 
 // Layout, in points from the plate's top left corner; the controls' places
 // are the manifest's.

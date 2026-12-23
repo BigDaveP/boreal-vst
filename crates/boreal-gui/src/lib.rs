@@ -5,6 +5,7 @@ pub mod app;
 pub mod art;
 pub mod assets;
 pub mod atelier;
+pub mod audio;
 pub mod ballistics;
 pub mod board;
 pub mod bridge;
@@ -75,6 +76,15 @@ struct Inner {
 }
 
 impl BorealEditor {
+    /// For the application: the window also chooses the sound card. Before
+    /// the window first opens.
+    pub fn with_audio(self, desk: Arc<dyn audio::AudioDesk>) -> Self {
+        let mut slot = self.app.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = slot.take().map(|app| app.with_audio(desk));
+        drop(slot);
+        self
+    }
+
     fn inner(&self) -> Option<&Inner> {
         let inner = self.inner.get_or_init(|| {
             let mut app = self.app.lock().unwrap_or_else(|e| e.into_inner()).take()?;
