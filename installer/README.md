@@ -27,7 +27,7 @@ Copy-Item target\release\Boreal.exe target\bundled\
 .\installer\build.ps1 -Version 0.1.0
 ```
 
-`--features asio` télécharge le SDK ASIO de Steinberg (GPL v3) et demande LLVM (`LIBCLANG_PATH`). Sans lui, l'application offre seulement WASAPI.
+`--features asio` télécharge le SDK ASIO de Steinberg (GPL v3) et demande LLVM (`LIBCLANG_PATH`). Il faut aussi que `CXXFLAGS` et `BINDGEN_EXTRA_CLANG_ARGS` donnent la racine du SDK (`-I<dossier temporaire>/asio_sdk`), comme dans `.github/workflows/ci.yml`. Sans `--features asio`, l'application offre seulement WASAPI.
 
 La version doit être numérique (`x.y.z`) : les informations de version du `.exe` n'acceptent que des nombres. La CI prend celle de `Cargo.toml`.
 

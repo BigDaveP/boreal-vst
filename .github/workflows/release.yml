@@ -95,6 +95,11 @@ jobs:
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
         run: |
+          # The SDK's headers name each other from its root, which asio-sys
+          # does not search; it unpacks the SDK in the temporary folder.
+          $sdk = "$($env:TEMP -replace '\\', '/')/asio_sdk"
+          $env:CXXFLAGS = "-I$sdk"
+          $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk"
           cargo build -p boreal-app --release --features asio
           if ($LASTEXITCODE -ne 0) { throw "the application did not build ($LASTEXITCODE)" }
           Copy-Item target/release/Boreal.exe target/bundled/

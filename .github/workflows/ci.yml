@@ -171,6 +171,10 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             export LIBCLANG_PATH="C:/Program Files/LLVM/bin"
+            # The SDK's headers name each other from its root, which asio-sys
+            # does not search; it unpacks the SDK in the temporary folder.
+            sdk="$(cygpath -m "$TEMP")/asio_sdk"
+            export CXXFLAGS="-I$sdk" BINDGEN_EXTRA_CLANG_ARGS="-I$sdk"
             cargo build -p boreal-app --release --features asio
             cp target/release/Boreal.exe target/bundled/
           else
