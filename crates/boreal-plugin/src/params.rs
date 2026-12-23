@@ -13,9 +13,11 @@ use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
 use boreal_dsp::chain::{ChainSettings, OUT_RANGE_DB};
 use boreal_dsp::clamp::ClampSettings;
 use boreal_dsp::ember::EmberSettings;
+use boreal_dsp::guest::{GUESTS, GuestSettings};
 use boreal_dsp::modulation::{ChorusSettings, FlangerSettings, PhaserSettings};
 use boreal_dsp::presets::INIT;
 use boreal_gui::SharedBoard;
+use boreal_gui::board::GUEST_KNOBS;
 use boreal_gui::widgets::model::MODELS;
 use nice_plug::prelude::*;
 use std::sync::{Arc, RwLock};
@@ -110,6 +112,10 @@ pub struct BorealParams {
     pub whorl: WhorlParams,
     #[nested(group = "WAKE")]
     pub wake: WakeParams,
+    /// The pedals of L'atelier, by their seat on the board: `atelier_on_1`
+    /// to `atelier_k4_8`.
+    #[nested(array, group = "ATELIER")]
+    pub atelier: [AtelierParams; GUESTS],
     /// Which amp plays (see [`model_param`]).
     #[id = "a_model"]
     pub model_a: IntParam,
@@ -179,6 +185,22 @@ pub struct WakeParams {
     pub regen: FloatParam,
     #[id = "wake_mix"]
     pub mix: FloatParam,
+}
+
+/// A seat for a pedal of L'atelier. The host cannot be told the names of
+/// its knobs, which change with the pedal.
+#[derive(Params)]
+pub struct AtelierParams {
+    #[id = "atelier_on"]
+    pub on: BoolParam,
+    #[id = "atelier_k1"]
+    pub k1: FloatParam,
+    #[id = "atelier_k2"]
+    pub k2: FloatParam,
+    #[id = "atelier_k3"]
+    pub k3: FloatParam,
+    #[id = "atelier_k4"]
+    pub k4: FloatParam,
 }
 
 #[derive(Params)]
@@ -304,6 +326,7 @@ impl BorealParams {
             rime: RimeParams::new(d.chorus_on, &d.chorus),
             whorl: WhorlParams::new(d.phaser_on, &d.phaser),
             wake: WakeParams::new(d.flanger_on, &d.flanger),
+            atelier: std::array::from_fn(|i| AtelierParams::new(i + 1, &d.guests[i])),
             model_a: model_param(d.model),
             forge_a: ForgeParams::new(&d.forge),
             rampart_a: RampartParams::new(&d.rampart),
@@ -375,6 +398,23 @@ impl WakeParams {
             regen: knob("WAKE Regen", d.regen),
             mix: knob("WAKE Mix", d.mix),
         }
+    }
+}
+
+impl AtelierParams {
+    fn new(seat: usize, d: &GuestSettings) -> Self {
+        let k = |n: usize| knob(&format!("ATELIER {seat} Knob {n}"), d.values[n - 1]);
+        Self {
+            on: BoolParam::new(format!("ATELIER {seat} On"), d.on),
+            k1: k(1),
+            k2: k(2),
+            k3: k(3),
+            k4: k(4),
+        }
+    }
+
+    fn knobs(&self) -> [f32; GUEST_KNOBS] {
+        [&self.k1, &self.k2, &self.k3, &self.k4].map(|k| k.value())
     }
 }
 
@@ -602,6 +642,10 @@ impl BorealParams {
                 regen: self.wake.regen.value(),
                 mix: self.wake.mix.value(),
             },
+            guests: std::array::from_fn(|i| GuestSettings {
+                on: self.atelier[i].on.value(),
+                values: self.board.guest_values(i, self.atelier[i].knobs()),
+            }),
         }
     }
 }
@@ -692,8 +736,26 @@ mod tests {
                 want.push(format!("a_forge_c{n}_{k}"));
             }
         }
+        for seat in 1..=8 {
+            for k in ["on", "k1", "k2", "k3", "k4"] {
+                want.push(format!("atelier_{k}_{seat}"));
+            }
+        }
         want.sort();
         assert_eq!(ids, want);
+    }
+
+    /// The interface writes the seats' parameters by these names.
+    #[test]
+    fn the_interface_knows_the_seats() {
+        let ids: Vec<String> = BorealParams::default()
+            .param_map()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        for id in boreal_gui::board::GUEST_PARAMS.concat() {
+            assert!(ids.iter().any(|i| i == id), "{id}");
+        }
     }
 
     /// The interface and the parameter agree on where each amp is, and the

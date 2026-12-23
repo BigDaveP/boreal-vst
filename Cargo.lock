@@ -276,6 +276,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "boreal-atelier"
+version = "0.1.0"
+dependencies = [
+ "boreal-blocks",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "boreal-blocks"
 version = "0.1.0"
 dependencies = [
@@ -304,6 +313,8 @@ name = "boreal-gui"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "boreal-atelier",
+ "boreal-blocks",
  "boreal-dsp",
  "dirs",
  "egui",

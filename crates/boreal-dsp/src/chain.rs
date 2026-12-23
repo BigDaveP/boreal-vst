@@ -785,7 +785,11 @@ impl Chain {
             Pedal::Guest(k) => self.guests.latency(k.into()),
             _ => 0,
         });
-        guests.sum::<usize>() + self.ember.latency() + self.amp.latency() + self.amp.loop_latency() + self.cab[0].latency()
+        guests.sum::<usize>()
+            + self.ember.latency()
+            + self.amp.latency()
+            + self.amp.loop_latency()
+            + self.cab[0].latency()
     }
 
     /// The tuner's latest reading, on or off; `None` while it hears no clear

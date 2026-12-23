@@ -6,6 +6,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+boreal-atelier = { path = "../boreal-atelier" }
+boreal-blocks = { path = "../boreal-blocks" }
 boreal-dsp = { path = "../boreal-dsp" }
 nice-plug-core = "0.4.2"
 nice-plug-egui = "0.6.0"

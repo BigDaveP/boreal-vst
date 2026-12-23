@@ -1,0 +1,19 @@
+//! L'atelier without a window: the pedals a player makes, what changing one
+//! does to its file, where they are kept, and the link with the workshop of
+//! the website.
+//!
+//! The website's workshop has the same rules in TypeScript: a pedal goes from
+//! one to the other and back, so both must read and write it the same way.
+
+mod made;
+pub mod parts;
+mod work;
+
+pub use made::{Control, Face, Made, PAINTS, Paint, RAW, Stroke};
+pub use work::{
+    Bound, Curve, Error, KNOBS, LABEL, NAME, TRIM, TRIMS, Taper, Values, Work, number_at, printed,
+    sources, written,
+};
+
+/// A text in French, then in English.
+pub type Both = [&'static str; 2];

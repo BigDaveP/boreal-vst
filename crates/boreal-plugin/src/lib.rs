@@ -52,11 +52,12 @@ impl Boreal {
         let bypass = user.tuner_output == boreal_gui::tuner_logic::TunerOutput::Bypass;
         shared.tuner_bypass.store(bypass, Ordering::Relaxed);
         shared.set_input_channel(user.input_channel);
+        let params = Arc::new(BorealParams::default());
         Self {
-            params: Arc::new(BorealParams::default()),
+            chain: Chain::with_door(params.board.door()),
+            params,
             shared: Arc::new(shared),
             user,
-            chain: Chain::new(),
             cal_meter: CalibrationMeter::new(48_000.0),
             in_peak: PeakMeter::new(48_000.0),
             mono_input: false,
@@ -315,6 +316,46 @@ mod tests {
         assert!(run(true, false).iter().all(|&x| x == 0.0));
         // Closed, BYPASS changes nothing.
         assert_eq!(run(false, true), closed);
+    }
+
+    /// A pedal of L'atelier saved in a project plays as soon as the project
+    /// opens, in a plugin that never saw it; its knobs are the parameters of
+    /// its seat.
+    #[test]
+    fn a_project_plays_its_workshop_pedal() {
+        const N: usize = 256;
+        let run = |circuit: &str, knob: f32| -> f32 {
+            let mut p = Boreal::new(UserSettings::default());
+            let board = format!(
+                r#"{{"before":[{{"pedal":"atelier:x","seat":4,"file":{{
+                    "knobs":[{{"id":"level","label":"LEVEL","default":5}}],
+                    "sound":{{"version":1,"circuit":{circuit}}}}}}}],"after":[]}}"#
+            );
+            let fields = std::collections::BTreeMap::from([("board", board)]);
+            let project = serde_json::json!({ "params": {}, "fields": fields });
+            let mut project = serde_json::from_value(project).unwrap();
+            Boreal::filter_state(&mut project);
+            p.params.deserialize_fields(&project.fields);
+            let k1 = p.params.atelier[4].k1.as_ptr();
+            // SAFETY: test only. `p` outlives `k1`.
+            unsafe { k1._internal_set_normalized_value(knob) };
+            p.prepare(48_000.0, N);
+            let mut peak = 0.0f32;
+            for block in 0..20 {
+                let mut left: Vec<f32> = (0..N)
+                    .map(|i| 0.1 * ((block * N + i) as f32 * 0.03).sin())
+                    .collect();
+                let mut right = vec![0.0; N];
+                p.process_channels(&mut left, &mut right);
+                peak = left.iter().fold(peak, |m, x| m.max(x.abs()));
+            }
+            peak
+        };
+        let level = r#"[{"id":"a","block":"gain","db":{"knob":"level","from":-80,"to":0}}]"#;
+        let (off, full) = (run(level, 0.0), run(level, 1.0));
+        assert!(full > 100.0 * off, "{full} and {off}");
+        // The one the engine refuses lets the guitar through.
+        assert!(run("[]", 0.0) > 100.0 * off);
     }
 
     /// The guitar comes from the chosen input (rule R43): L, R or
