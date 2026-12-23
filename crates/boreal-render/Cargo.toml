@@ -1,0 +1,13 @@
+[package]
+name = "boreal-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+boreal-dsp = { path = "../boreal-dsp", features = ["serde"] }
+hound = "3.5"
+rubato = "5.1"
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"

@@ -1,10 +1,10 @@
 # Tuner
 
-A vintage tuner, front view: the note glowing behind dark glass, flat and sharp lamps on each side, and a cream meter with a needle.
+The **TN-1**, a tuner pedal that heads the board. It always listens and always names the true note (letter, `#`, never a string number).
 
-- **Note** in amber behind the glass, octave beside it. Opens over the rig and **mutes the output** while you tune.
-- **Flat / sharp lamps**: the left arrow lights when you are flat, the right one when you are sharp. In tune: both off, the needle on the aurora centre mark, and the note turns `tune-ok`.
-- **Meter**: ±50 cents, a tick every 5 ¢; the exact offset is printed under the needle.
-- **Tuning** at the top (click to change): E standard, Eb, D standard, Drop D, Drop C, C standard, Drop B, Open G, DADGAD, 7-string B, custom. A4 from 432 to 446 Hz in settings.
-- **Strings**: one dot per string of the tuning; green when that string has been tuned, amber for the one you're playing.
-- Opens with the tuning fork in the top bar or the `T` key.
+- **Live, without opening anything**: the top bar display shows the note and octave (`D2`, `F#3`) with 15 segments for the offset (green centre, amber near, red far), and the small pedal lights like the big one. The last reading holds 1 s, then the display shows `--` and the pedal goes dark.
+- **Big view**: opens from the pedal, the tuning fork, the top bar display or the `T` key. It **mutes the output** while open on the OUTPUT jack; on BYPASS the guitar is still heard.
+- **Modes**: bass ♭3 to ♭0, guitar ♭6 to ♭0, chromatic ♭0. Bass and guitar aim at the nearest string and show its letter. Chromatic ♭2 and ♭1 stay printed but are not selectable.
+- **Display**: 21 LEDs in CENT (5 cents each) or STREAM, flat and sharp arrows, a 7-segment letter. A4 from 432 to 446 Hz.
+
+The preview still shows the earlier needle tuner.

@@ -8,8 +8,10 @@ An effect pedal seen from above, sitting on the pedalboard rails, powered and pa
 | **Compact with treadle** | 100 × 176 | knobs and LED on top, the whole lower half is a hinged plate with a ribbed rubber pad and a thumbscrew | CLAMP (gate) |
 | **Small die-cast box** | 104 × 176 | printed border, 3 knobs in a triangle, chrome 3PDT footswitch on its hex nut | EMBER (boost/overdrive) |
 | **Wide die-cast box** | 160 × 176 | 4 knobs in a row, two mini toggles, hammertone finish | ANVIL (metal distortion) |
-| **Treadle** | 116 to 128 × 214 | rocking plate on two pivot bolts, dotted rubber grip, 7-segment display or chrome toe strip | WARP (whammy), HOWL (wah) |
+| **Treadle** | 116 to 128 × 214 | rocking plate on two pivot bolts, dotted rubber grip, 7-segment display or chrome toe strip | WARP (pitch shifter), HOWL (wah) |
 | **Splitter** | 112 × 176 | one input on the side, A and B outputs on the bottom edge, phase toggle | SPLIT |
+
+The proportions above are design units; the plugin window draws the pedals at 150 %.
 
 ## Hardware details (all of them, on every pedal)
 - **Bevel**: light from the top left, a bright 1px edge, a darker lower right.

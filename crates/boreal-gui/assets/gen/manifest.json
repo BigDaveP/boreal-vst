@@ -1,0 +1,2602 @@
+{
+  "filmstrips": {
+    "knob_black_r15": {
+      "cell": [
+        44,
+        44
+      ],
+      "frames": 128
+    },
+    "knob_chrome_r10_8": {
+      "cell": [
+        36,
+        36
+      ],
+      "frames": 128
+    },
+    "knob_chrome_r14": {
+      "cell": [
+        40,
+        40
+      ],
+      "frames": 128
+    },
+    "knob_chrome_r15": {
+      "cell": [
+        44,
+        44
+      ],
+      "frames": 128
+    },
+    "knob_cream_r13_8": {
+      "cell": [
+        42,
+        42
+      ],
+      "frames": 128
+    },
+    "knob_skirt_black_r11_59": {
+      "cell": [
+        34,
+        34
+      ],
+      "frames": 128
+    },
+    "knob_skirt_black_r17_05": {
+      "cell": [
+        44,
+        44
+      ],
+      "frames": 128
+    },
+    "knob_skirt_cream_r12_27": {
+      "cell": [
+        36,
+        36
+      ],
+      "frames": 128
+    },
+    "knob_skirt_cream_r12_95": {
+      "cell": [
+        36,
+        36
+      ],
+      "frames": 128
+    },
+    "knob_skirt_cream_r17_05": {
+      "cell": [
+        44,
+        44
+      ],
+      "frames": 128
+    },
+    "knob_skirt_cream_r24_55": {
+      "cell": [
+        60,
+        60
+      ],
+      "frames": 128
+    }
+  },
+  "images": {
+    "cab_a": {
+      "h": 404,
+      "w": 412
+    },
+    "cal_marker": {
+      "h": 18,
+      "w": 22
+    },
+    "chan_lamp_1_on": {
+      "h": 54,
+      "w": 54
+    },
+    "chan_lamp_2_on": {
+      "h": 54,
+      "w": 54
+    },
+    "chan_lamp_3_on": {
+      "h": 54,
+      "w": 54
+    },
+    "chan_lamp_off": {
+      "h": 54,
+      "w": 54
+    },
+    "clamp_body": {
+      "h": 265,
+      "w": 150
+    },
+    "clamp_led_off": {
+      "h": 14,
+      "w": 14
+    },
+    "clamp_led_on": {
+      "h": 14,
+      "w": 14
+    },
+    "clamp_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "ember_body": {
+      "h": 265,
+      "w": 150
+    },
+    "ember_led_off": {
+      "h": 16,
+      "w": 16
+    },
+    "ember_led_on": {
+      "h": 16,
+      "w": 16
+    },
+    "ember_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "floor": {
+      "h": 374,
+      "w": 1200
+    },
+    "forge_a": {
+      "h": 216,
+      "w": 658
+    },
+    "forge_glow": {
+      "h": 136,
+      "w": 658
+    },
+    "jack_nut": {
+      "h": 22,
+      "w": 12
+    },
+    "jewel_ice_r7_2_off": {
+      "h": 72,
+      "w": 72
+    },
+    "jewel_ice_r7_2_on": {
+      "h": 72,
+      "w": 72
+    },
+    "jewel_r7_8_off": {
+      "h": 74,
+      "w": 74
+    },
+    "jewel_r7_8_on": {
+      "h": 74,
+      "w": 74
+    },
+    "ladder_amber": {
+      "h": 24,
+      "w": 20
+    },
+    "ladder_green": {
+      "h": 24,
+      "w": 20
+    },
+    "ladder_red": {
+      "h": 24,
+      "w": 20
+    },
+    "latch_down": {
+      "h": 30,
+      "w": 44
+    },
+    "latch_up": {
+      "h": 30,
+      "w": 44
+    },
+    "live_tuner": {
+      "h": 36,
+      "w": 210
+    },
+    "live_tuner_glare": {
+      "h": 12,
+      "w": 202
+    },
+    "mic": {
+      "h": 320,
+      "w": 208
+    },
+    "mic_shadow": {
+      "h": 320,
+      "w": 208
+    },
+    "plug_front": {
+      "h": 34,
+      "w": 34
+    },
+    "plug_l": {
+      "h": 84,
+      "w": 84
+    },
+    "plug_r": {
+      "h": 84,
+      "w": 84
+    },
+    "rampart_a": {
+      "h": 216,
+      "w": 658
+    },
+    "rampart_lamp_off": {
+      "h": 54,
+      "w": 54
+    },
+    "rampart_lead_on": {
+      "h": 54,
+      "w": 54
+    },
+    "rampart_rhythm_on": {
+      "h": 54,
+      "w": 54
+    },
+    "regent_a": {
+      "h": 216,
+      "w": 658
+    },
+    "regent_bright_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_bright_on": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_deep_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_deep_on": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_shift_off": {
+      "h": 72,
+      "w": 72
+    },
+    "regent_shift_on": {
+      "h": 72,
+      "w": 72
+    },
+    "rime_body": {
+      "h": 265,
+      "w": 150
+    },
+    "rime_led_off": {
+      "h": 16,
+      "w": 16
+    },
+    "rime_led_on": {
+      "h": 16,
+      "w": 16
+    },
+    "rime_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "settings_panel": {
+      "h": 504,
+      "w": 520
+    },
+    "settings_shadow": {
+      "h": 612,
+      "w": 628
+    },
+    "settings_vfd_124": {
+      "h": 30,
+      "w": 126
+    },
+    "settings_vfd_124_glare": {
+      "h": 9,
+      "w": 118
+    },
+    "settings_vfd_96": {
+      "h": 32,
+      "w": 98
+    },
+    "settings_vfd_96_glare": {
+      "h": 10,
+      "w": 90
+    },
+    "slider_cap": {
+      "h": 12,
+      "w": 14
+    },
+    "stage": {
+      "h": 440,
+      "w": 1200
+    },
+    "step_left": {
+      "h": 32,
+      "w": 32
+    },
+    "step_right": {
+      "h": 32,
+      "w": 32
+    },
+    "tn1_big": {
+      "h": 778,
+      "w": 468
+    },
+    "tn1_big_check_on": {
+      "h": 30,
+      "w": 30
+    },
+    "tn1_big_flat_arrow_on": {
+      "h": 44,
+      "w": 44
+    },
+    "tn1_big_led_-10_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-1_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-2_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-3_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-4_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-5_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-6_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-7_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-8_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_-9_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_0_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_10_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_1_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_2_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_3_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_4_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_5_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_6_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_7_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_8_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_led_9_on": {
+      "h": 38,
+      "w": 38
+    },
+    "tn1_big_plug_bypass_on": {
+      "h": 478,
+      "w": 270
+    },
+    "tn1_big_plug_output_on": {
+      "h": 600,
+      "w": 270
+    },
+    "tn1_big_seg_a_on": {
+      "h": 44,
+      "w": 44
+    },
+    "tn1_big_seg_b_on": {
+      "h": 46,
+      "w": 46
+    },
+    "tn1_big_seg_c_on": {
+      "h": 46,
+      "w": 46
+    },
+    "tn1_big_seg_d_on": {
+      "h": 44,
+      "w": 44
+    },
+    "tn1_big_seg_e_on": {
+      "h": 46,
+      "w": 46
+    },
+    "tn1_big_seg_f_on": {
+      "h": 46,
+      "w": 46
+    },
+    "tn1_big_seg_g_on": {
+      "h": 44,
+      "w": 44
+    },
+    "tn1_big_shadow": {
+      "h": 834,
+      "w": 496
+    },
+    "tn1_big_sharp_arrow_on": {
+      "h": 44,
+      "w": 44
+    },
+    "tn1_big_sharp_on": {
+      "h": 24,
+      "w": 24
+    },
+    "tn1_body": {
+      "h": 265,
+      "w": 150
+    },
+    "tn1_check_on": {
+      "h": 12,
+      "w": 12
+    },
+    "tn1_flat_arrow_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_led_-10_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-1_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-2_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-3_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-4_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-5_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-6_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-7_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-8_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_-9_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_0_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_10_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_1_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_2_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_3_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_4_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_5_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_6_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_7_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_8_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_led_9_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_seg_a_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_seg_b_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_seg_c_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_seg_d_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_seg_e_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_seg_f_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_seg_g_on": {
+      "h": 16,
+      "w": 16
+    },
+    "tn1_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "tn1_sharp_arrow_on": {
+      "h": 18,
+      "w": 18
+    },
+    "tn1_sharp_on": {
+      "h": 10,
+      "w": 10
+    },
+    "toggle_down": {
+      "h": 46,
+      "w": 30
+    },
+    "toggle_small_down": {
+      "h": 34,
+      "w": 22
+    },
+    "toggle_small_up": {
+      "h": 34,
+      "w": 22
+    },
+    "toggle_up": {
+      "h": 46,
+      "w": 30
+    },
+    "topbar": {
+      "h": 56,
+      "w": 1200
+    },
+    "vfd_glare": {
+      "h": 12,
+      "w": 284
+    },
+    "vu_in": {
+      "h": 34,
+      "w": 76
+    },
+    "vu_lip": {
+      "h": 8,
+      "w": 76
+    },
+    "vu_out": {
+      "h": 34,
+      "w": 76
+    },
+    "wake_body": {
+      "h": 265,
+      "w": 150
+    },
+    "wake_led_off": {
+      "h": 14,
+      "w": 14
+    },
+    "wake_led_on": {
+      "h": 14,
+      "w": 14
+    },
+    "wake_shadow": {
+      "h": 349,
+      "w": 234
+    },
+    "whorl_body": {
+      "h": 265,
+      "w": 150
+    },
+    "whorl_led_off": {
+      "h": 16,
+      "w": 16
+    },
+    "whorl_led_on": {
+      "h": 16,
+      "w": 16
+    },
+    "whorl_shadow": {
+      "h": 349,
+      "w": 234
+    }
+  },
+  "objects": {
+    "cab_a": {
+      "image": "cab_a",
+      "x": 44,
+      "y": 446
+    },
+    "clamp": {
+      "hits": [
+        {
+          "name": "treadle",
+          "rect": [
+            1.36,
+            92.73,
+            147.27,
+            170.45
+          ]
+        }
+      ],
+      "image": "clamp_body",
+      "jacks": {
+        "in": 103,
+        "out": 103
+      },
+      "knobs": [
+        {
+          "cx": 40,
+          "cy": 51,
+          "filmstrip": "knob_skirt_black_r17_05",
+          "label": "THRESH"
+        },
+        {
+          "cx": 110,
+          "cy": 51,
+          "filmstrip": "knob_skirt_black_r17_05",
+          "label": "DECAY"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 37,
+          "name": "led",
+          "off": "clamp_led_off",
+          "on": "clamp_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "clamp_shadow"
+      },
+      "x": 305,
+      "y": 112
+    },
+    "ember": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            13.64,
+            148.64,
+            122.73,
+            107.73
+          ]
+        }
+      ],
+      "image": "ember_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
+      "knobs": [
+        {
+          "cx": 38,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "DRIVE"
+        },
+        {
+          "cx": 112,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "LEVEL"
+        },
+        {
+          "cx": 75,
+          "cy": 76,
+          "filmstrip": "knob_skirt_cream_r12_27",
+          "label": "TONE"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 31,
+          "name": "led",
+          "off": "ember_led_off",
+          "on": "ember_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "ember_shadow"
+      },
+      "x": 524,
+      "y": 112
+    },
+    "floor": {
+      "image": "floor",
+      "x": 0,
+      "y": 56
+    },
+    "forge_a": {
+      "hits": [
+        {
+          "label": "I",
+          "name": "chan_1",
+          "rect": [
+            105.2,
+            168.72,
+            21.6,
+            19.2
+          ]
+        },
+        {
+          "label": "II",
+          "name": "chan_2",
+          "rect": [
+            131.2,
+            168.72,
+            21.6,
+            19.2
+          ]
+        },
+        {
+          "label": "III",
+          "name": "chan_3",
+          "rect": [
+            157.2,
+            168.72,
+            21.6,
+            19.2
+          ]
+        },
+        {
+          "name": "eq",
+          "rect": [
+            504.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            33.8,
+            38.4,
+            194.4,
+            48
+          ]
+        }
+      ],
+      "image": "forge_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 204,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "GAIN"
+        },
+        {
+          "cx": 251,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "BASS"
+        },
+        {
+          "cx": 298,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "MID"
+        },
+        {
+          "cx": 345,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "TREBLE"
+        },
+        {
+          "cx": 392,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "PRES"
+        },
+        {
+          "cx": 439,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r15",
+          "label": "MASTER"
+        },
+        {
+          "cx": 481,
+          "cy": 171,
+          "filmstrip": "knob_chrome_r10_8",
+          "label": "RES"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 39,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_r7_8_off",
+          "on": "jewel_r7_8_on"
+        },
+        {
+          "cx": 116,
+          "cy": 159,
+          "name": "chan_1",
+          "off": "chan_lamp_off",
+          "on": "chan_lamp_1_on"
+        },
+        {
+          "cx": 142,
+          "cy": 159,
+          "name": "chan_2",
+          "off": "chan_lamp_off",
+          "on": "chan_lamp_2_on"
+        },
+        {
+          "cx": 168,
+          "cy": 159,
+          "name": "chan_3",
+          "off": "chan_lamp_off",
+          "on": "chan_lamp_3_on"
+        },
+        {
+          "cx": 329,
+          "cy": 68,
+          "name": "tube_glow",
+          "off": null,
+          "on": "forge_glow"
+        }
+      ],
+      "sliders": [
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 538,
+          "label": "80",
+          "top": 133.44
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 554,
+          "label": "240",
+          "top": 133.44
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 570,
+          "label": "750",
+          "top": 133.44
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 586,
+          "label": "2.2K",
+          "top": 133.44
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 602,
+          "label": "6.6K",
+          "top": 133.44
+        }
+      ],
+      "toggles": [
+        {
+          "cx": 514,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "EQ",
+          "name": "eq",
+          "up": "toggle_up"
+        }
+      ],
+      "x": 512,
+      "y": 632
+    },
+    "live_tuner": {
+      "hits": [
+        {
+          "name": "open",
+          "rect": [
+            1,
+            1,
+            208,
+            34
+          ]
+        }
+      ],
+      "image": "live_tuner",
+      "overlays": [
+        {
+          "image": "live_tuner_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "strip": {
+        "count": 15,
+        "h": 10,
+        "step": 8.6,
+        "w": 4.6,
+        "x": 72,
+        "y": 13
+      },
+      "vfd": {
+        "cell_w": 19.6,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 2.2,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          8.2
+        ],
+        "rect": [
+          1,
+          1,
+          208,
+          34
+        ]
+      },
+      "x": 551,
+      "y": 10
+    },
+    "mic": {
+      "image": "mic",
+      "sprites": [
+        "mic_shadow"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    "patch": {
+      "image": "plug_front",
+      "sprites": [
+        "plug_l",
+        "plug_r",
+        "jack_nut"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    "rampart_a": {
+      "hits": [
+        {
+          "name": "channel",
+          "rect": [
+            96.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "crunch",
+          "rect": [
+            230.6,
+            153,
+            16.8,
+            18
+          ]
+        },
+        {
+          "name": "bright",
+          "rect": [
+            230.6,
+            172,
+            16.8,
+            18
+          ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            31.4,
+            34.8,
+            189.6,
+            38.4
+          ]
+        }
+      ],
+      "image": "rampart_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 151,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RHYTHM PRE"
+        },
+        {
+          "cx": 198,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RHYTHM POST"
+        },
+        {
+          "cx": 286,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LEAD PRE"
+        },
+        {
+          "cx": 333,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LEAD POST"
+        },
+        {
+          "cx": 389,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "LOW"
+        },
+        {
+          "cx": 436,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "MID"
+        },
+        {
+          "cx": 483,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "HIGH"
+        },
+        {
+          "cx": 529,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "RES"
+        },
+        {
+          "cx": 576,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "PRES"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 35,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_ice_r7_2_off",
+          "on": "jewel_ice_r7_2_on"
+        },
+        {
+          "cx": 171,
+          "cy": 114,
+          "name": "rhythm",
+          "off": "rampart_lamp_off",
+          "on": "rampart_rhythm_on"
+        },
+        {
+          "cx": 292,
+          "cy": 114,
+          "name": "lead",
+          "off": "rampart_lamp_off",
+          "on": "rampart_lead_on"
+        }
+      ],
+      "toggles": [
+        {
+          "cx": 106,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "CHANNEL",
+          "name": "channel",
+          "up": "toggle_up"
+        },
+        {
+          "cx": 239,
+          "cy": 162,
+          "down": "toggle_small_down",
+          "label": "CRUNCH",
+          "name": "crunch",
+          "up": "toggle_small_up"
+        },
+        {
+          "cx": 239,
+          "cy": 181,
+          "down": "toggle_small_down",
+          "label": "BRIGHT",
+          "name": "bright",
+          "up": "toggle_small_up"
+        }
+      ],
+      "x": 512,
+      "y": 632
+    },
+    "regent_a": {
+      "hits": [
+        {
+          "name": "mode",
+          "rect": [
+            96.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "bright",
+          "rect": [
+            129.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "shift",
+          "rect": [
+            174.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "deep",
+          "rect": [
+            309.6,
+            190.44,
+            40.8,
+            13.2
+          ]
+        },
+        {
+          "name": "eq",
+          "rect": [
+            510.4,
+            155.4,
+            19.2,
+            31.2
+          ]
+        },
+        {
+          "name": "name",
+          "rect": [
+            24.2,
+            26.4,
+            189.6,
+            55.2
+          ]
+        }
+      ],
+      "image": "regent_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 150,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "VOLUME"
+        },
+        {
+          "cx": 195,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "TREBLE"
+        },
+        {
+          "cx": 240,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "BASS"
+        },
+        {
+          "cx": 285,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "MIDDLE"
+        },
+        {
+          "cx": 330,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "MASTER"
+        },
+        {
+          "cx": 387,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "LEAD DRIVE"
+        },
+        {
+          "cx": 432,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "LEAD MASTER"
+        },
+        {
+          "cx": 484,
+          "cy": 171,
+          "filmstrip": "knob_cream_r13_8",
+          "label": "PRES"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 35,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_ice_r7_2_off",
+          "on": "jewel_ice_r7_2_on"
+        },
+        {
+          "cx": 150,
+          "cy": 171,
+          "name": "bright",
+          "off": "regent_bright_off",
+          "on": "regent_bright_on"
+        },
+        {
+          "cx": 195,
+          "cy": 171,
+          "name": "shift",
+          "off": "regent_shift_off",
+          "on": "regent_shift_on"
+        },
+        {
+          "cx": 330,
+          "cy": 171,
+          "name": "deep",
+          "off": "regent_deep_off",
+          "on": "regent_deep_on"
+        },
+        {
+          "cx": 393,
+          "cy": 114,
+          "name": "lead",
+          "off": "rampart_lamp_off",
+          "on": "rampart_lead_on"
+        }
+      ],
+      "sliders": [
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 543,
+          "label": "80",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 559,
+          "label": "240",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 575,
+          "label": "750",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 591,
+          "label": "2.2K",
+          "top": 118.8
+        },
+        {
+          "bottom": 187.2,
+          "cap": "slider_cap",
+          "cx": 607,
+          "label": "6.6K",
+          "top": 118.8
+        }
+      ],
+      "toggles": [
+        {
+          "cx": 106,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "MODE",
+          "name": "mode",
+          "up": "toggle_up"
+        },
+        {
+          "cx": 520,
+          "cy": 171,
+          "down": "toggle_down",
+          "label": "EQ",
+          "name": "eq",
+          "up": "toggle_up"
+        }
+      ],
+      "x": 512,
+      "y": 632
+    },
+    "rime": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            47.73,
+            201.82,
+            54.55,
+            54.55
+          ]
+        }
+      ],
+      "image": "rime_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
+      "knobs": [
+        {
+          "cx": 38,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "RATE"
+        },
+        {
+          "cx": 112,
+          "cy": 48,
+          "filmstrip": "knob_skirt_cream_r17_05",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 75,
+          "cy": 80,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "MIX"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 193,
+          "name": "led",
+          "off": "rime_led_off",
+          "on": "rime_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "rime_shadow"
+      },
+      "x": 743,
+      "y": 112
+    },
+    "settings_panel": {
+      "hits": [
+        {
+          "name": "ladder",
+          "rect": [
+            28,
+            130,
+            318,
+            12
+          ]
+        },
+        {
+          "name": "measure",
+          "rect": [
+            22,
+            166,
+            132,
+            30
+          ]
+        },
+        {
+          "name": "cancel",
+          "rect": [
+            162,
+            166,
+            100,
+            30
+          ]
+        },
+        {
+          "name": "input_left",
+          "rect": [
+            200,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "input_right",
+          "rect": [
+            272,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "input_sum",
+          "rect": [
+            344,
+            236,
+            68,
+            26
+          ]
+        },
+        {
+          "name": "scale_75",
+          "rect": [
+            200,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_100",
+          "rect": [
+            254,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_125",
+          "rect": [
+            308,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "scale_150",
+          "rect": [
+            362,
+            384,
+            50,
+            26
+          ]
+        },
+        {
+          "name": "lang_fr",
+          "rect": [
+            200,
+            432,
+            104,
+            26
+          ]
+        },
+        {
+          "name": "lang_en",
+          "rect": [
+            308,
+            432,
+            104,
+            26
+          ]
+        },
+        {
+          "name": "a4_down",
+          "rect": [
+            200,
+            284,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "a4_up",
+          "rect": [
+            330,
+            284,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "vu_down",
+          "rect": [
+            200,
+            328,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "vu_up",
+          "rect": [
+            330,
+            328,
+            28,
+            28
+          ]
+        }
+      ],
+      "image": "settings_panel",
+      "shadow": {
+        "dx": -54,
+        "dy": -54,
+        "image": "settings_shadow"
+      },
+      "sprites": [
+        "latch_up",
+        "latch_down",
+        "step_left",
+        "step_right",
+        "ladder_green",
+        "ladder_amber",
+        "ladder_red",
+        "cal_marker"
+      ],
+      "x": 664,
+      "y": 64
+    },
+    "settings_vfd_a4": {
+      "image": "settings_vfd_96",
+      "overlays": [
+        {
+          "image": "settings_vfd_96_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 14.7,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.5,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          8.65
+        ],
+        "rect": [
+          1,
+          1,
+          96,
+          30
+        ]
+      },
+      "x": 894,
+      "y": 346
+    },
+    "settings_vfd_cal": {
+      "image": "settings_vfd_124",
+      "overlays": [
+        {
+          "image": "settings_vfd_124_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 17.5,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.9,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          6.25
+        ],
+        "rect": [
+          1,
+          1,
+          124,
+          28
+        ]
+      },
+      "x": 1031,
+      "y": 185
+    },
+    "settings_vfd_vu": {
+      "image": "settings_vfd_96",
+      "overlays": [
+        {
+          "image": "settings_vfd_96_glare",
+          "x": 4,
+          "y": 4
+        }
+      ],
+      "vfd": {
+        "cell_w": 14.7,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 1.5,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          13,
+          8.65
+        ],
+        "rect": [
+          1,
+          1,
+          96,
+          30
+        ]
+      },
+      "x": 894,
+      "y": 390
+    },
+    "stage": {
+      "image": "stage",
+      "x": 0,
+      "y": 430
+    },
+    "tn1": {
+      "hits": [
+        {
+          "name": "jack_output",
+          "rect": [
+            150,
+            86.25,
+            34.09,
+            37.5
+          ]
+        },
+        {
+          "name": "jack_bypass",
+          "rect": [
+            150,
+            127.84,
+            34.09,
+            37.5
+          ]
+        },
+        {
+          "name": "pedal",
+          "rect": [
+            0,
+            0,
+            150,
+            265
+          ]
+        }
+      ],
+      "image": "tn1_body",
+      "jacks": {
+        "bypass": 145,
+        "in": 103,
+        "out": 103
+      },
+      "lamps": [
+        {
+          "cx": 68,
+          "cy": 14,
+          "name": "check",
+          "off": null,
+          "on": "tn1_check_on"
+        },
+        {
+          "cx": 47,
+          "cy": 16,
+          "name": "flat_arrow",
+          "off": null,
+          "on": "tn1_flat_arrow_on"
+        },
+        {
+          "cx": 103,
+          "cy": 16,
+          "name": "sharp_arrow",
+          "off": null,
+          "on": "tn1_sharp_arrow_on"
+        },
+        {
+          "cx": 16,
+          "cy": 45,
+          "name": "led_-10",
+          "off": null,
+          "on": "tn1_led_-10_on"
+        },
+        {
+          "cx": 22,
+          "cy": 43,
+          "name": "led_-9",
+          "off": null,
+          "on": "tn1_led_-9_on"
+        },
+        {
+          "cx": 27,
+          "cy": 41,
+          "name": "led_-8",
+          "off": null,
+          "on": "tn1_led_-8_on"
+        },
+        {
+          "cx": 33,
+          "cy": 39,
+          "name": "led_-7",
+          "off": null,
+          "on": "tn1_led_-7_on"
+        },
+        {
+          "cx": 39,
+          "cy": 38,
+          "name": "led_-6",
+          "off": null,
+          "on": "tn1_led_-6_on"
+        },
+        {
+          "cx": 45,
+          "cy": 37,
+          "name": "led_-5",
+          "off": null,
+          "on": "tn1_led_-5_on"
+        },
+        {
+          "cx": 51,
+          "cy": 36,
+          "name": "led_-4",
+          "off": null,
+          "on": "tn1_led_-4_on"
+        },
+        {
+          "cx": 57,
+          "cy": 35,
+          "name": "led_-3",
+          "off": null,
+          "on": "tn1_led_-3_on"
+        },
+        {
+          "cx": 63,
+          "cy": 34,
+          "name": "led_-2",
+          "off": null,
+          "on": "tn1_led_-2_on"
+        },
+        {
+          "cx": 69,
+          "cy": 34,
+          "name": "led_-1",
+          "off": null,
+          "on": "tn1_led_-1_on"
+        },
+        {
+          "cx": 75,
+          "cy": 34,
+          "name": "led_0",
+          "off": null,
+          "on": "tn1_led_0_on"
+        },
+        {
+          "cx": 81,
+          "cy": 34,
+          "name": "led_1",
+          "off": null,
+          "on": "tn1_led_1_on"
+        },
+        {
+          "cx": 87,
+          "cy": 34,
+          "name": "led_2",
+          "off": null,
+          "on": "tn1_led_2_on"
+        },
+        {
+          "cx": 93,
+          "cy": 35,
+          "name": "led_3",
+          "off": null,
+          "on": "tn1_led_3_on"
+        },
+        {
+          "cx": 99,
+          "cy": 36,
+          "name": "led_4",
+          "off": null,
+          "on": "tn1_led_4_on"
+        },
+        {
+          "cx": 105,
+          "cy": 37,
+          "name": "led_5",
+          "off": null,
+          "on": "tn1_led_5_on"
+        },
+        {
+          "cx": 111,
+          "cy": 38,
+          "name": "led_6",
+          "off": null,
+          "on": "tn1_led_6_on"
+        },
+        {
+          "cx": 117,
+          "cy": 39,
+          "name": "led_7",
+          "off": null,
+          "on": "tn1_led_7_on"
+        },
+        {
+          "cx": 123,
+          "cy": 41,
+          "name": "led_8",
+          "off": null,
+          "on": "tn1_led_8_on"
+        },
+        {
+          "cx": 128,
+          "cy": 43,
+          "name": "led_9",
+          "off": null,
+          "on": "tn1_led_9_on"
+        },
+        {
+          "cx": 134,
+          "cy": 45,
+          "name": "led_10",
+          "off": null,
+          "on": "tn1_led_10_on"
+        },
+        {
+          "cx": 77,
+          "cy": 53,
+          "name": "seg_a",
+          "off": null,
+          "on": "tn1_seg_a_on"
+        },
+        {
+          "cx": 81,
+          "cy": 58,
+          "name": "seg_b",
+          "off": null,
+          "on": "tn1_seg_b_on"
+        },
+        {
+          "cx": 80,
+          "cy": 68,
+          "name": "seg_c",
+          "off": null,
+          "on": "tn1_seg_c_on"
+        },
+        {
+          "cx": 75,
+          "cy": 73,
+          "name": "seg_d",
+          "off": null,
+          "on": "tn1_seg_d_on"
+        },
+        {
+          "cx": 71,
+          "cy": 68,
+          "name": "seg_e",
+          "off": null,
+          "on": "tn1_seg_e_on"
+        },
+        {
+          "cx": 72,
+          "cy": 58,
+          "name": "seg_f",
+          "off": null,
+          "on": "tn1_seg_f_on"
+        },
+        {
+          "cx": 76,
+          "cy": 63,
+          "name": "seg_g",
+          "off": null,
+          "on": "tn1_seg_g_on"
+        },
+        {
+          "cx": 88,
+          "cy": 72,
+          "name": "sharp",
+          "off": null,
+          "on": "tn1_sharp_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "tn1_shadow"
+      },
+      "x": 86,
+      "y": 112
+    },
+    "tn1_big": {
+      "hits": [
+        {
+          "name": "stream_cent",
+          "rect": [
+            82,
+            190,
+            60,
+            22
+          ]
+        },
+        {
+          "name": "mode",
+          "rect": [
+            298,
+            190,
+            60,
+            22
+          ]
+        },
+        {
+          "name": "pitch_down",
+          "rect": [
+            98,
+            229,
+            28,
+            24
+          ]
+        },
+        {
+          "name": "pitch_up",
+          "rect": [
+            314,
+            229,
+            28,
+            24
+          ]
+        },
+        {
+          "name": "jack_output",
+          "rect": [
+            440,
+            253,
+            100,
+            110
+          ]
+        },
+        {
+          "name": "jack_bypass",
+          "rect": [
+            440,
+            375,
+            100,
+            110
+          ]
+        },
+        {
+          "name": "pedal",
+          "rect": [
+            4,
+            272,
+            432,
+            500
+          ]
+        }
+      ],
+      "image": "tn1_big",
+      "lamps": [
+        {
+          "cx": 198,
+          "cy": 41,
+          "name": "check",
+          "off": null,
+          "on": "tn1_big_check_on"
+        },
+        {
+          "cx": 138,
+          "cy": 46,
+          "name": "flat_arrow",
+          "off": null,
+          "on": "tn1_big_flat_arrow_on"
+        },
+        {
+          "cx": 302,
+          "cy": 46,
+          "name": "sharp_arrow",
+          "off": null,
+          "on": "tn1_big_sharp_arrow_on"
+        },
+        {
+          "cx": 47,
+          "cy": 133,
+          "name": "led_-10",
+          "off": null,
+          "on": "tn1_big_led_-10_on"
+        },
+        {
+          "cx": 64,
+          "cy": 126,
+          "name": "led_-9",
+          "off": null,
+          "on": "tn1_big_led_-9_on"
+        },
+        {
+          "cx": 81,
+          "cy": 121,
+          "name": "led_-8",
+          "off": null,
+          "on": "tn1_big_led_-8_on"
+        },
+        {
+          "cx": 98,
+          "cy": 116,
+          "name": "led_-7",
+          "off": null,
+          "on": "tn1_big_led_-7_on"
+        },
+        {
+          "cx": 115,
+          "cy": 111,
+          "name": "led_-6",
+          "off": null,
+          "on": "tn1_big_led_-6_on"
+        },
+        {
+          "cx": 132,
+          "cy": 107,
+          "name": "led_-5",
+          "off": null,
+          "on": "tn1_big_led_-5_on"
+        },
+        {
+          "cx": 149,
+          "cy": 104,
+          "name": "led_-4",
+          "off": null,
+          "on": "tn1_big_led_-4_on"
+        },
+        {
+          "cx": 167,
+          "cy": 102,
+          "name": "led_-3",
+          "off": null,
+          "on": "tn1_big_led_-3_on"
+        },
+        {
+          "cx": 185,
+          "cy": 100,
+          "name": "led_-2",
+          "off": null,
+          "on": "tn1_big_led_-2_on"
+        },
+        {
+          "cx": 202,
+          "cy": 99,
+          "name": "led_-1",
+          "off": null,
+          "on": "tn1_big_led_-1_on"
+        },
+        {
+          "cx": 220,
+          "cy": 99,
+          "name": "led_0",
+          "off": null,
+          "on": "tn1_big_led_0_on"
+        },
+        {
+          "cx": 238,
+          "cy": 99,
+          "name": "led_1",
+          "off": null,
+          "on": "tn1_big_led_1_on"
+        },
+        {
+          "cx": 255,
+          "cy": 100,
+          "name": "led_2",
+          "off": null,
+          "on": "tn1_big_led_2_on"
+        },
+        {
+          "cx": 273,
+          "cy": 102,
+          "name": "led_3",
+          "off": null,
+          "on": "tn1_big_led_3_on"
+        },
+        {
+          "cx": 291,
+          "cy": 104,
+          "name": "led_4",
+          "off": null,
+          "on": "tn1_big_led_4_on"
+        },
+        {
+          "cx": 308,
+          "cy": 107,
+          "name": "led_5",
+          "off": null,
+          "on": "tn1_big_led_5_on"
+        },
+        {
+          "cx": 325,
+          "cy": 111,
+          "name": "led_6",
+          "off": null,
+          "on": "tn1_big_led_6_on"
+        },
+        {
+          "cx": 342,
+          "cy": 116,
+          "name": "led_7",
+          "off": null,
+          "on": "tn1_big_led_7_on"
+        },
+        {
+          "cx": 359,
+          "cy": 121,
+          "name": "led_8",
+          "off": null,
+          "on": "tn1_big_led_8_on"
+        },
+        {
+          "cx": 376,
+          "cy": 126,
+          "name": "led_9",
+          "off": null,
+          "on": "tn1_big_led_9_on"
+        },
+        {
+          "cx": 393,
+          "cy": 133,
+          "name": "led_10",
+          "off": null,
+          "on": "tn1_big_led_10_on"
+        },
+        {
+          "cx": 227,
+          "cy": 154,
+          "name": "seg_a",
+          "off": null,
+          "on": "tn1_big_seg_a_on"
+        },
+        {
+          "cx": 238,
+          "cy": 169,
+          "name": "seg_b",
+          "off": null,
+          "on": "tn1_big_seg_b_on"
+        },
+        {
+          "cx": 235,
+          "cy": 199,
+          "name": "seg_c",
+          "off": null,
+          "on": "tn1_big_seg_c_on"
+        },
+        {
+          "cx": 219,
+          "cy": 214,
+          "name": "seg_d",
+          "off": null,
+          "on": "tn1_big_seg_d_on"
+        },
+        {
+          "cx": 207,
+          "cy": 199,
+          "name": "seg_e",
+          "off": null,
+          "on": "tn1_big_seg_e_on"
+        },
+        {
+          "cx": 211,
+          "cy": 169,
+          "name": "seg_f",
+          "off": null,
+          "on": "tn1_big_seg_f_on"
+        },
+        {
+          "cx": 223,
+          "cy": 184,
+          "name": "seg_g",
+          "off": null,
+          "on": "tn1_big_seg_g_on"
+        },
+        {
+          "cx": 258,
+          "cy": 212,
+          "name": "sharp",
+          "off": null,
+          "on": "tn1_big_sharp_on"
+        },
+        {
+          "cx": 520,
+          "cy": 532,
+          "name": "plug_output",
+          "off": null,
+          "on": "tn1_big_plug_output_on"
+        },
+        {
+          "cx": 520,
+          "cy": 592,
+          "name": "plug_bypass",
+          "off": null,
+          "on": "tn1_big_plug_bypass_on"
+        }
+      ],
+      "modes": [
+        {
+          "label": "3",
+          "led": -10
+        },
+        {
+          "label": "2",
+          "led": -9
+        },
+        {
+          "label": "♭",
+          "led": -8
+        },
+        {
+          "label": "BASS",
+          "led": -7
+        },
+        {
+          "label": "6",
+          "led": -4
+        },
+        {
+          "label": "5",
+          "led": -3
+        },
+        {
+          "label": "4",
+          "led": -2
+        },
+        {
+          "label": "3",
+          "led": -1
+        },
+        {
+          "label": "2",
+          "led": 0
+        },
+        {
+          "label": "♭",
+          "led": 1
+        },
+        {
+          "label": "GUITAR",
+          "led": 2
+        },
+        {
+          "label": "2",
+          "led": 6
+        },
+        {
+          "label": "♭",
+          "led": 7
+        },
+        {
+          "label": "CHROMATIC",
+          "led": 8
+        }
+      ],
+      "shadow": {
+        "dx": -28,
+        "dy": -28,
+        "image": "tn1_big_shadow"
+      },
+      "x": 380,
+      "y": 46
+    },
+    "topbar": {
+      "hits": [
+        {
+          "name": "fork",
+          "rect": [
+            762,
+            15,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "cog",
+          "rect": [
+            1152,
+            14,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "previous",
+          "rect": [
+            202,
+            14,
+            28,
+            28
+          ]
+        },
+        {
+          "name": "next",
+          "rect": [
+            523,
+            14,
+            28,
+            28
+          ]
+        }
+      ],
+      "image": "topbar",
+      "knobs": [
+        {
+          "cx": 1120,
+          "cy": 28,
+          "filmstrip": "knob_chrome_r14",
+          "label": "VOLUME"
+        }
+      ],
+      "overlays": [
+        {
+          "image": "vfd_glare",
+          "x": 235,
+          "y": 14
+        }
+      ],
+      "vfd": {
+        "cell_w": 19.6,
+        "color": "#5ff2c6",
+        "dim": 0.07,
+        "dot": 2.2,
+        "gap": 0.6,
+        "glow_blur": 1.6,
+        "origin": [
+          244,
+          18.2
+        ],
+        "rect": [
+          232,
+          11,
+          290,
+          34
+        ]
+      },
+      "x": 0,
+      "y": 0
+    },
+    "vu_in": {
+      "image": "vu_in",
+      "needle": {
+        "clip": [
+          0,
+          0,
+          76,
+          34
+        ],
+        "color": "#14110c",
+        "cx": 38,
+        "cy": 40,
+        "from_deg": -48,
+        "length": 33.99,
+        "red_from_deg": 26,
+        "to_deg": 48,
+        "width": 1.1
+      },
+      "overlays": [
+        {
+          "image": "vu_lip",
+          "x": 0,
+          "y": 26
+        }
+      ],
+      "x": 928,
+      "y": 12
+    },
+    "vu_out": {
+      "image": "vu_out",
+      "needle": {
+        "clip": [
+          0,
+          0,
+          76,
+          34
+        ],
+        "color": "#14110c",
+        "cx": 38,
+        "cy": 40,
+        "from_deg": -48,
+        "length": 33.99,
+        "red_from_deg": 26,
+        "to_deg": 48,
+        "width": 1.1
+      },
+      "overlays": [
+        {
+          "image": "vu_lip",
+          "x": 0,
+          "y": 26
+        }
+      ],
+      "x": 1016,
+      "y": 12
+    },
+    "wake": {
+      "hits": [
+        {
+          "name": "treadle",
+          "rect": [
+            1.36,
+            92.73,
+            147.27,
+            170.45
+          ]
+        }
+      ],
+      "image": "wake_body",
+      "jacks": {
+        "in": 103,
+        "out": 103
+      },
+      "knobs": [
+        {
+          "cx": 19,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "RATE"
+        },
+        {
+          "cx": 56,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 94,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "REGEN"
+        },
+        {
+          "cx": 131,
+          "cy": 54,
+          "filmstrip": "knob_skirt_black_r11_59",
+          "label": "MIX"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 80,
+          "name": "led",
+          "off": "wake_led_off",
+          "on": "wake_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "wake_shadow"
+      },
+      "x": 743,
+      "y": 112
+    },
+    "whorl": {
+      "hits": [
+        {
+          "name": "footswitch",
+          "rect": [
+            47.73,
+            201.82,
+            54.55,
+            54.55
+          ]
+        }
+      ],
+      "image": "whorl_body",
+      "jacks": {
+        "in": 68,
+        "out": 68
+      },
+      "knobs": [
+        {
+          "cx": 75,
+          "cy": 59,
+          "filmstrip": "knob_skirt_cream_r24_55",
+          "label": "RATE"
+        },
+        {
+          "cx": 29,
+          "cy": 127,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "DEPTH"
+        },
+        {
+          "cx": 121,
+          "cy": 127,
+          "filmstrip": "knob_skirt_cream_r12_95",
+          "label": "FEEDBACK"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 75,
+          "cy": 193,
+          "name": "led",
+          "off": "whorl_led_off",
+          "on": "whorl_led_on"
+        }
+      ],
+      "shadow": {
+        "dx": -42,
+        "dy": -42,
+        "image": "whorl_shadow"
+      },
+      "x": 743,
+      "y": 112
+    }
+  },
+  "scales": [
+    1,
+    2
+  ]
+}

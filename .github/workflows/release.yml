@@ -1,0 +1,182 @@
+# Release: builds the Windows installer for a `v*` tag, signs it with SignPath Foundation and attaches
+# it to a DRAFT GitHub release (the author publishes it by hand). Without the SignPath secret the
+# workflow still succeeds: it attaches the unsigned installer and logs a warning.
+# What the author does on SignPath's side: .github/SIGNPATH.md.
+#
+# SignPath only accepts artifacts built on GitHub-hosted runners: never use a self-hosted one here.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The job that makes the release asks for more.
+permissions:
+  contents: read
+
+# Every action is pinned to a commit: a tag can be moved, and the installer job's token can write to
+# the repository. The version of each is in the comment beside it.
+jobs:
+  tests:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test --workspace --release
+
+  # Only if the tests pass.
+  installer:
+    name: Windows installer
+    needs: tests
+    runs-on: windows-latest
+    permissions:
+      contents: write # the draft release
+      actions: read # SignPath reads the job's details and downloads the artifact with this token
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Version from the tag
+        id: version
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
+            throw "Tag '$tag' is not vX.Y.Z: the installer's version information needs numbers only."
+          }
+          $version = $Matches[1]
+          $m = Select-String -Path Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"' | Select-Object -First 1
+          if (-not $m) { throw 'No version = "x.y.z" in Cargo.toml' }
+          $cargo = $m.Matches[0].Groups[1].Value
+          if ($cargo -ne $version) {
+            throw "Tag $tag does not match the version in Cargo.toml ($cargo). Fix one of them and tag again."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Bundle (VST3 + CLAP)
+        run: |
+          cargo xtask bundle boreal-plugin --release
+          if ($LASTEXITCODE -ne 0) { throw "bundle failed ($LASTEXITCODE)" }
+          Get-ChildItem target/bundled
+
+      # With ASIO, whose SDK (GPL v3) cpal downloads; its bindings are made
+      # with the LLVM of the runner.
+      - name: Application
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        run: |
+          # The SDK's headers name each other from its root, which asio-sys
+          # does not search; it unpacks the SDK in the temporary folder.
+          $sdk = "$($env:TEMP -replace '\\', '/')/asio_sdk"
+          $env:CXXFLAGS = "-I$sdk"
+          # The headers of Visual Studio may want a newer clang than the
+          # runner's; the bindings only read declarations, so they can do
+          # without the check.
+          $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+          cargo build -p boreal-app --release --features asio
+          if ($LASTEXITCODE -ne 0) { throw "the application did not build ($LASTEXITCODE)" }
+          Copy-Item target/release/Boreal.exe target/bundled/
+
+      - name: Build the installer
+        run: ./installer/build.ps1 -Version '${{ steps.version.outputs.version }}'
+
+      - name: Upload the unsigned installer
+        id: upload-unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installer-unsigned
+          path: target/installer/Boreal-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      # A secret cannot be tested in `if:`, so it goes through an environment variable.
+      - name: Is signing set up?
+        id: signing
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ($env:SIGNPATH_API_TOKEN) {
+            "enabled=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "enabled=false" >> $env:GITHUB_OUTPUT
+            Write-Host "::warning title=Installer not signed::The SIGNPATH_API_TOKEN secret is not set: the release gets the UNSIGNED installer (Windows SmartScreen will warn). See .github/SIGNPATH.md."
+          }
+
+      - name: Sign with SignPath
+        if: steps.signing.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Check the signature
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          $exe = Get-Item 'signed/Boreal-Setup-${{ steps.version.outputs.version }}.exe'
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "Status: $($sig.Status); signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') {
+            throw "The installer's signature is '$($sig.Status)', not 'Valid': $($sig.StatusMessage)"
+          }
+
+      - name: Keep the signed installer
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installer-signed
+          path: signed/Boreal-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      # A draft: the author publishes it by hand. Signed file if signing ran, unsigned otherwise.
+      - name: Attach the installer to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          $name = 'Boreal-Setup-${{ steps.version.outputs.version }}.exe'
+          $file = if ($env:SIGNED -eq 'true') { "signed/$name" } else { "target/installer/$name" }
+          if (-not (Test-Path $file)) { throw "Missing $file" }
+          # The same name in every release: the README and the website link to
+          # releases/latest/download/Boreal-Setup.exe.
+          Copy-Item $file Boreal-Setup.exe
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:GITHUB_REF_NAME --draft --title "Boréal $env:GITHUB_REF_NAME" --notes-file .github/RELEASE_NOTES.md --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+          }
+          gh release upload $env:GITHUB_REF_NAME Boreal-Setup.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }

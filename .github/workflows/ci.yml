@@ -1,0 +1,324 @@
+name: CI
+
+# Not on every push to a feature branch (GitHub Actions minutes are limited): pull requests, pushes
+# to main, and a manual run (Actions tab -> CI -> Run workflow) on any branch.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CLAP_VALIDATOR_VERSION: "0.3.2"
+
+jobs:
+  # The generated images are committed (no Python or font needed to build the
+  # plugin); this job regenerates them and fails if they are out of date.
+  art:
+    name: art (generated images)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: pip install -r tools/art/requirements.txt -r tools/art/requirements-dev.txt
+
+      - name: Test the drawing scripts
+        run: python -m pytest tools/art/tests tools/pedal/tests -q
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check the generated images
+        run: cargo xtask art --check
+
+  # The installer's PowerShell scripts are only run on Windows, late in the build job: parse them here,
+  # cheaply, so a syntax error shows up at once (pwsh is preinstalled on ubuntu-latest).
+  installer-scripts:
+    name: installer scripts (syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse installer/*.ps1
+        shell: pwsh
+        run: ./installer/check-syntax.ps1
+
+  # Snapshot tests of the window (egui_kittest, rendered with wgpu on Mesa's
+  # software Vulkan driver). References in crates/boreal-gui/tests/snapshots/;
+  # to update them, run with UPDATE_SNAPSHOTS=1 and commit the images.
+  snapshots:
+    name: snapshots (window)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Mesa Vulkan drivers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Snapshot tests
+        # One at a time: Mesa's software renderer crashes now and then when
+        # several tests open theirs together.
+        run: cargo test -p boreal-gui --features snapshots -- --test-threads=1
+
+      # On a mismatch, egui_kittest writes the new image and the difference
+      # next to the reference.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: snapshot-diffs
+          path: crates/boreal-gui/tests/snapshots/
+          if-no-files-found: ignore
+
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows first: it is the primary target.
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            artifact: boreal-windows
+            validator_exe: validator.exe
+          - os: macos-latest
+            artifact: boreal-macos
+            validator_exe: validator
+          - os: ubuntu-latest
+            artifact: boreal-linux
+            validator_exe: validator
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The application needs ALSA to link (libasound2-dev).
+      # The editor (baseview, egui_glow) needs nothing to link: it loads
+      # X11, XCB, Xcursor and GL with dlopen, and the plugin's ELF needs only
+      # libc, libm and libgcc_s (checked with `readelf -d`, building with
+      # PKG_CONFIG=/bin/false). The X11/XCB/GL packages below give x11-dl
+      # its library folder through pkg-config and the libraries a window
+      # loads at run time. Xvfb, EGL and Mesa's drivers are for the tests
+      # that open the editor's window (crates/boreal-plugin/tests).
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-xcb-dev libxcursor-dev libgl-dev libasound2-dev libjack-jackd2-dev xvfb libegl1 libgl1-mesa-dri
+
+      # The toolchain (version, rustfmt, clippy) is pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+          rustc --version
+          cargo clippy --version
+
+      - name: Add macOS universal targets
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --release
+
+      - name: Bundle (VST3 + CLAP)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cargo xtask bundle-universal boreal-plugin --release
+          else
+            cargo xtask bundle boreal-plugin --release
+          fi
+
+      # Boréal without a host. On Windows with ASIO, whose SDK (GPL v3) cpal
+      # downloads; its bindings are made with the LLVM of the runner.
+      - name: Application
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export LIBCLANG_PATH="C:/Program Files/LLVM/bin"
+            # The SDK's headers name each other from its root, which asio-sys
+            # does not search; it unpacks the SDK in the temporary folder.
+            sdk="$(cygpath -m "$TEMP")/asio_sdk"
+            # The headers of Visual Studio may want a newer clang than the
+            # runner's; the bindings only read declarations, so they can do
+            # without the check.
+            export CXXFLAGS="-I$sdk"
+            export BINDGEN_EXTRA_CLANG_ARGS="-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+            cargo build -p boreal-app --release --features asio
+            cp target/release/Boreal.exe target/bundled/
+          else
+            cargo build -p boreal-app --release
+            cp target/release/Boreal target/bundled/Boreal
+          fi
+          ls -la target/bundled
+
+      - name: Download clap-validator
+        run: |
+          mkdir -p tools-cache/clap-validator
+          cd tools-cache/clap-validator
+          base="https://github.com/free-audio/clap-validator/releases/download/${CLAP_VALIDATOR_VERSION}"
+          case "$RUNNER_OS" in
+            Linux)
+              curl -fsSL -o cv.tar.gz "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-ubuntu-18.04.tar.gz"
+              tar xzf cv.tar.gz
+              ;;
+            macOS)
+              curl -fsSL -o cv.tar.gz "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-macos-universal.tar.gz"
+              tar xzf cv.tar.gz
+              mv binaries/clap-validator .
+              ;;
+            Windows)
+              curl -fsSL -o cv.zip "$base/clap-validator-${CLAP_VALIDATOR_VERSION}-windows.zip"
+              7z x -y cv.zip
+              ;;
+          esac
+          ls -la
+
+      - name: Validate CLAP
+        run: |
+          exe="$PWD/tools-cache/clap-validator/clap-validator"
+          [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
+          "$exe" validate target/bundled/Boreal.clap
+
+      # The cache key and the build use this one commit: the build checks it
+      # out, so a push to the SDK between the two steps cannot mismatch them.
+      - name: Resolve VST3 SDK commit
+        id: vst3sdk
+        run: |
+          sha=$(git ls-remote https://github.com/steinbergmedia/vst3sdk HEAD | cut -f1)
+          [ -n "$sha" ] || { echo "::error::could not resolve the VST3 SDK HEAD"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache VST3 validator
+        id: validator-cache
+        uses: actions/cache@v4
+        with:
+          path: vst3-validator
+          key: vst3-validator-${{ runner.os }}-${{ runner.arch }}-${{ steps.vst3sdk.outputs.sha }}
+
+      - name: Build VST3 validator
+        if: steps.validator-cache.outputs.cache-hit != 'true'
+        env:
+          VST3SDK_SHA: ${{ steps.vst3sdk.outputs.sha }}
+        run: |
+          git init -q "$RUNNER_TEMP/vst3sdk"
+          cd "$RUNNER_TEMP/vst3sdk"
+          git remote add origin https://github.com/steinbergmedia/vst3sdk
+          git fetch --depth 1 origin "$VST3SDK_SHA"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive
+          [ "$(git rev-parse HEAD)" = "$VST3SDK_SHA" ] || { echo "::error::checked out $(git rev-parse HEAD), expected $VST3SDK_SHA"; exit 1; }
+          cmake -B build \
+            -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target validator --config Release --parallel
+          mkdir -p "$GITHUB_WORKSPACE/vst3-validator"
+          cp "build/bin/Release/${{ matrix.validator_exe }}" "$GITHUB_WORKSPACE/vst3-validator/"
+
+      - name: Validate VST3
+        run: |
+          "$PWD/vst3-validator/${{ matrix.validator_exe }}" target/bundled/Boreal.vst3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/bundled/*
+
+      # The Windows installer (Inno Setup 6, French and English), then the silent install tests.
+      # Unsigned here: only the builds of release tags are signed (release.yml, SignPath).
+      # The "next" version exists only to test an upgrade over an existing installation.
+      - name: Installer (build)
+        if: runner.os == 'Windows'
+        id: installer
+        shell: pwsh
+        run: |
+          $m = Select-String -Path Cargo.toml -Pattern '^version = "(\d+)\.(\d+)\.(\d+)"' | Select-Object -First 1
+          if (-not $m) { throw 'No version = "x.y.z" in Cargo.toml' }
+          $g = $m.Matches[0].Groups
+          $version = "$($g[1].Value).$($g[2].Value).$($g[3].Value)"
+          $next = "$($g[1].Value).$($g[2].Value).$([int]$g[3].Value + 1)"
+          ./installer/build.ps1 -Version $version
+          ./installer/build.ps1 -Version $next
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "next=$next" >> $env:GITHUB_OUTPUT
+
+      - name: Installer (silent install tests)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./installer/test-install.ps1 -Version '${{ steps.installer.outputs.version }}' -NextVersion '${{ steps.installer.outputs.next }}'
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: boreal-windows-installer
+          path: target/installer/Boreal-Setup-${{ steps.installer.outputs.version }}.exe
+          if-no-files-found: error
+
+      # Renders and CPU bench: Windows only, the author's platform.
+      - name: Render DI files
+        if: runner.os == 'Windows'
+        run: cargo run -p boreal-render --release -- render-all --out renders
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: boreal-renders
+          path: renders/
+          if-no-files-found: error
+
+      # Spec §7: the chain must run in real time at 32 samples (cpu_ratio < 1).
+      # The 25 % budget is for the full Dual chain and gates from stage 6.
+      - name: CPU bench
+        if: runner.os == 'Windows'
+        run: |
+          bench() { cargo run -q -p boreal-render --release -- bench --block "$1" --seconds 20 | tr -d '\r'; }
+          out64=$(bench 64)
+          out32=$(bench 32)
+          printf '%s\n%s\n' "$out64" "$out32"
+          {
+            echo "### CPU (boreal-render bench, metal.toml, 48 kHz)"
+            echo '```'
+            echo "$out64"
+            echo "$out32"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          bash .github/scripts/cpu-gate.sh 32 <<< "$out32"

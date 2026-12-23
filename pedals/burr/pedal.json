@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "id": "burr",
+  "version": "1.0.0",
+  "name": "BURR",
+  "author": {"name": "Boréal"},
+  "licence": "GPL-3.0-or-later",
+  "category": "fuzz",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "Épais et rugueux, au bord de la panne.", "en": "Thick and rough, about to break."},
+  "knobs": [
+    {"id": "fuzz", "label": "FUZZ", "name": {"fr": "Fuzz", "en": "Fuzz"}, "default": 6},
+    {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5},
+    {"id": "tone", "label": "TONE", "name": {"fr": "Tonalité", "en": "Tone"}, "default": 5}
+  ],
+  "face": {"drawing": "burr"},
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "bias", "label": {"fr": "Transistor mal réglé", "en": "Misbiased transistor"}, "default": 2},
+      {"id": "battery", "label": {"fr": "Pile faible", "en": "Weak battery"}, "default": 0},
+      {"id": "up", "label": {"fr": "Octave haute", "en": "Octave up"}, "default": 0}
+    ],
+    "circuit": [
+      {"id": "rumble", "block": "filter", "shape": "highpass", "freq": 70, "slope": 6},
+      {"id": "fuzz", "block": "gain", "db": {"knob": "fuzz", "from": 12, "to": 54}},
+      {"id": "first", "block": "clip", "points": [[-4, -0.95], [-1.2, -0.9], [-0.4, -0.38], [0, 0], [0.35, 0.45], [0.8, 0.7], [4, 0.72]], "headroom": {"knob": "battery", "from": 1, "to": 0.2}},
+      {"id": "round", "block": "filter", "shape": "lowpass", "freq": 3500},
+      {"id": "up", "block": "clip", "curve": "rectify"},
+      {"id": "octave", "block": "blend", "in": ["first", "up"], "amount": {"knob": "up", "from": 0, "to": 0.6}},
+      {"id": "wool", "block": "filter", "shape": "lowpass", "slope": 6, "freq": 6000},
+      {"id": "heat", "block": "gain", "db": 15},
+      {"id": "second", "block": "clip", "curve": "tube", "bias": {"knob": "bias", "from": 0, "to": 1.4}},
+      {"id": "couple", "block": "filter", "shape": "highpass", "freq": 60},
+      {"id": "scoop", "block": "filter", "shape": "peak", "freq": 800, "q": 0.7, "db": -5},
+      {"id": "tone", "block": "filter", "shape": "lowpass", "freq": {"knob": "tone", "from": 700, "to": 7500, "taper": "exp"}},
+      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -32, "to": -2}}
+    ]
+  }
+}

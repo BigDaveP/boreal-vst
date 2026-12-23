@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["xtask", "crates/boreal-app", "crates/boreal-atelier", "crates/boreal-blocks", "crates/boreal-dsp", "crates/boreal-gui", "crates/boreal-plugin", "crates/boreal-render", "crates/boreal-web"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

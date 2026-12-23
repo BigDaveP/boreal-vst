@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "wake",
+  "version": "1.0.0",
+  "name": "WAKE",
+  "author": {"name": "Boréal"},
+  "licence": "GPL-3.0-or-later",
+  "category": "flanger",
+  "place": "after",
+  "sweeps": true,
+  "about": {"fr": "Un avion qui passe.", "en": "A plane going by."},
+  "knobs": [
+    {"id": "rate", "label": "RATE", "name": {"fr": "Vitesse", "en": "Rate"}, "default": 3},
+    {"id": "depth", "label": "DEPTH", "name": {"fr": "Profondeur", "en": "Depth"}, "default": 6},
+    {"id": "regen", "label": "REGEN", "name": {"fr": "Retour", "en": "Regeneration"}, "default": 5},
+    {"id": "mix", "label": "MIX", "name": {"fr": "Mélange", "en": "Mix"}, "default": 5}
+  ],
+  "face": {"drawing": "wake"},
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "dark", "label": {"fr": "Voile", "en": "Veil"}, "default": 3}
+    ],
+    "circuit": [
+      {"id": "lfo", "block": "lfo", "wave": "triangle", "rate": {"knob": "rate", "from": 0.03, "to": 4, "taper": "exp"}, "spread": 0.25},
+      {"id": "voice", "block": "delay", "in": "input", "ms": {"value": 3.6, "mod": {"by": "lfo", "amount": {"knob": "depth", "from": 0, "to": 3}}}, "feedback": {"knob": "regen", "from": 0, "to": 0.85}, "damp": {"knob": "dark", "from": 20000, "to": 1500, "taper": "exp"}},
+      {"id": "veil", "block": "filter", "shape": "lowpass", "slope": 6, "freq": {"knob": "dark", "from": 100000, "to": 1800, "taper": "exp"}},
+      {"id": "level", "block": "gain", "db": {"knob": "regen", "from": 3, "to": -1}},
+      {"id": "mix", "block": "blend", "in": ["input", "level"], "amount": {"knob": "mix", "from": 0, "to": 1}}
+    ]
+  }
+}

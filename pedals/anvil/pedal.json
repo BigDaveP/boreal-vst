@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "id": "anvil",
+  "version": "1.0.0",
+  "name": "ANVIL",
+  "author": {"name": "Boréal"},
+  "licence": "GPL-3.0-or-later",
+  "category": "distortion",
+  "place": "before",
+  "sweeps": false,
+  "about": {"fr": "Métal serré, deux étages.", "en": "Tight metal, two stages."},
+  "knobs": [
+    {"id": "level", "label": "LEVEL", "name": {"fr": "Volume", "en": "Level"}, "default": 5},
+    {"id": "gain", "label": "GAIN", "name": {"fr": "Gain", "en": "Gain"}, "default": 6},
+    {"id": "low", "label": "LOW", "name": {"fr": "Graves", "en": "Low"}, "default": 6},
+    {"id": "high", "label": "HIGH", "name": {"fr": "Aigus", "en": "High"}, "default": 5}
+  ],
+  "face": {"drawing": "anvil"},
+  "sound": {
+    "version": 1,
+    "trims": [
+      {"id": "tight", "label": {"fr": "Serré", "en": "Tight"}, "default": 5},
+      {"id": "mids", "label": {"fr": "Médiums", "en": "Mids"}, "default": 3},
+      {"id": "grit", "label": {"fr": "Deuxième étage", "en": "Second stage"}, "default": 5}
+    ],
+    "circuit": [
+      {"id": "tight", "block": "filter", "shape": "highpass", "freq": {"knob": "tight", "from": 40, "to": 360, "taper": "exp"}},
+      {"id": "push", "block": "filter", "shape": "peak", "freq": 1100, "q": 0.6, "db": 9},
+      {"id": "gain", "block": "gain", "db": {"knob": "gain", "from": 10, "to": 50}},
+      {"id": "first", "block": "clip", "curve": "diode"},
+      {"id": "between", "block": "filter", "shape": "lowpass", "freq": 6500},
+      {"id": "grit", "block": "gain", "db": {"knob": "grit", "from": 0, "to": 24}},
+      {"id": "second", "block": "clip", "curve": "hard"},
+      {"id": "couple", "block": "filter", "shape": "highpass", "slope": 6, "freq": 30},
+      {"id": "low", "block": "filter", "shape": "lowshelf", "freq": 130, "db": {"knob": "low", "from": -15, "to": 15}},
+      {"id": "mids", "block": "filter", "shape": "peak", "freq": 700, "q": 0.8, "db": {"knob": "mids", "from": -15, "to": 15}},
+      {"id": "high", "block": "filter", "shape": "peak", "freq": 3200, "q": 0.7, "db": {"knob": "high", "from": -15, "to": 15}},
+      {"id": "fizz", "block": "filter", "shape": "lowpass", "freq": 7000},
+      {"id": "level", "block": "gain", "db": {"knob": "level", "from": -29, "to": -11}}
+    ]
+  }
+}
