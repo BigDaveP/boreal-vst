@@ -1,423 +1,194 @@
 # Boréal
 
-Boréal est un simulateur d'ampli et de pédales pour guitare électrique, en
-plugin **VST3** et **CLAP**, et en **application** qui joue sans logiciel de
-musique. On branche sa guitare dans la carte son, on ouvre Boréal, et ça sonne.
+**An open-source guitar rig: amps, pedals, a cabinet, and a workshop to build your own pedals.**
 
-La chaîne d'un nouveau projet, toute en mono (la sortie est stéréo, le même
-signal des deux côtés) :
+[![CI](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-2f8f83)](LICENSE)
 
-```text
-entrée → calibration → CLAMP (noise gate) → EMBER (overdrive) → FORGE (ampli 3 canaux + EQ 5 bandes) → baffle 4x12 → CLAMP (suite) → sortie
-                     └→ accordeur
-```
+[Version française](README.fr.md) · [Manual](docs/manual.md)
 
-CLAMP agit à deux endroits : avant EMBER et après le baffle. RIME (chorus),
-WHORL (phaser) et WAKE (flanger) s'ajoutent au pédalier, normalement après le
-baffle ; la sortie est alors en vraie stéréo. C'est le pédalier de départ :
-l'ordre des pédales se change.
+![Boréal's window: six pedals, a 4x12 cabinet with its microphone, and the FORGE amp](docs/images/window.webp)
 
-Les modèles sont inspirés de styles d'amplis et de pédales, sans affiliation
-avec aucun fabricant.
+Boréal runs as a **VST3** and **CLAP** plugin, and as a **standalone
+application** that needs no DAW. Windows is the main platform; macOS and Linux
+builds come out of the same CI.
 
-## État
+> [!NOTE]
+> Boréal is in development. No version has been released yet, the installers
+> are not signed, and the current build still has to be tried in a real DAW and
+> with real ASIO hardware. [Status](#status) has the details.
 
-Les étapes 1 à 3 du projet sont faites : le squelette, le premier son et
-l'interface de base.
+## What's inside
 
-- Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
-  marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
-  les amplis FORGE, RAMPART et REGENT (un clic sur le nom passe au suivant),
-  le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits), les
-  premiers presets (les flèches de la barre du haut), la fenêtre qui les
-  montre, [L'atelier](#latelier) pour faire ses propres pédales, et
-  l'[application](#lapplication).
-- Ce qui n'y est pas encore : les autres pédales, les autres amplis, le rack
-  d'effets et les presets qu'on enregistre soi-même.
-- Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
-- Aucune version n'est encore publiée, et rien n'est encore signé.
+### Three amps
 
-## Installation
+Click the amp's name to go to the next one.
 
-### Windows : l'installeur
-
-L'installeur `Boreal-Setup-<version>.exe` est en français et en anglais. Il
-met les plugins dans les dossiers standards et ajoute un désinstalleur. La
-langue choisie au premier écran devient celle de l'interface. Il installe
-aussi l'application, avec un raccourci dans le menu Démarrer.
-
-Tant qu'aucune version n'est publiée, il se trouve dans les artefacts de la
-CI :
-
-1. Connectez-vous à GitHub et ouvrez l'onglet **Actions** du dépôt, puis
-   **CI**.
-2. Ouvrez la dernière exécution réussie et téléchargez l'artefact
-   `boreal-windows-installer`. La CI ne tourne que sur les pull requests, sur
-   `main` et à la demande, et GitHub efface les vieux artefacts : si vous
-   n'en trouvez pas, [compilez depuis les sources](#compiler-depuis-les-sources).
-3. Décompressez-le et lancez l'installeur. Il demande les droits
-   d'administrateur. Fermez d'abord votre logiciel : s'il tient encore les
-   plugins ouverts, l'installeur propose de le fermer.
-
-Ces installeurs de développement ne sont **pas signés** : Windows affiche un
-avertissement. Cliquez sur « Informations complémentaires », puis sur
-« Exécuter quand même ». Les versions publiées seront signées quand la
-signature sera en place (voir la
-[politique de signature](#politique-de-signature-du-code--code-signing-policy)).
-
-Relancez ensuite la recherche de plugins dans votre logiciel.
-
-### Windows : à la main
-
-Téléchargez l'artefact `boreal-windows` au même endroit, décompressez-le,
-puis copiez :
-
-- `Boreal.vst3` tel quel (c'est un dossier) dans
-  `C:\Program Files\Common Files\VST3` ;
-- `Boreal.clap` dans `C:\Program Files\Common Files\CLAP`.
-
-Il faut les droits d'administrateur pour écrire dans ces dossiers.
-
-### macOS et Linux
-
-La CI publie aussi `boreal-macos` et `boreal-linux`, sans installeur. Le
-plugin pour macOS n'est pas signé par Apple. Windows reste la cible
-principale.
-
-## Quel format pour quel logiciel
-
-| Logiciel | VST3 | CLAP |
-|---|:-:|:-:|
-| Ableton Live | oui | |
-| Bitwig | oui | oui |
-| Cakewalk | oui | |
-| Cubase | oui | |
-| FL Studio | oui | oui |
-| REAPER | oui | oui |
-| SoundCraft | | oui |
-| Studio One | oui | |
-
-Ce tableau dit quels formats chaque logiciel sait charger, d'après la
-documentation des éditeurs, décembre 2026. L'interface de
-l'étape 3 a été vérifiée dans **REAPER 7.86**, en VST3 et en CLAP : la
-version Linux, et la version Windows sous Wine. Depuis, l'accordeur en direct,
-la nouvelle disposition de la fenêtre et le nouveau CLAMP n'ont pas été
-revérifiés dans un hôte.
-
-Dans Ableton, par exemple, activez les dossiers système VST3 dans les préférences des
-plug-ins, puis relancez l'analyse.
-
-### Pilote audio : ASIO
-
-Sous Windows, choisissez le pilote **ASIO** de votre carte son dans les
-préférences audio de votre logiciel, avec un tampon de **64 ou 128
-échantillons**. Par exemple, dans Ableton : **Préférences → Audio → Type de
-pilote : ASIO**. Le pilote appartient au logiciel, pas au plugin. En bas des
-réglages, Boréal affiche la fréquence et la taille de bloc de l'hôte, et sa
-propre latence.
-
-L'application a son propre choix de pilote : voir
-[plus bas](#lapplication).
-
-### Piste
-
-Branchez la guitare dans une entrée de la carte son, choisissez cette entrée
-sur la piste, activez l'écoute (dans Ableton : **Monitor → In** ou **Auto**
-avec la piste armée) et mettez Boréal sur la piste. Si l'entrée de la piste est
-mono, il n'y a rien d'autre à faire. Si elle est stéréo, dites à Boréal où est
-la guitare : réglages → **Entrée guitare** → **Gauche**, **Droite** ou **Somme**
-(les deux mélangées).
-
-## Interface
-
-De haut en bas : la barre du haut, avec l'accordeur en direct ; le pédalier
-(TN-1, CLAMP, EMBER au départ) en grandes pédales ; puis FORGE et son baffle,
-centrés. Les pédales rapetissent quand il y en a plus, et se mettent sur deux
-rangées, une avant l'ampli et une après, si elles y sont plus grandes.
-
-| Geste | Effet |
+| | |
 |---|---|
-| Glisser un bouton vers le haut ou le bas | tourne le bouton ; sa valeur s'affiche dessous |
-| **Maj** en glissant | réglage dix fois plus fin |
-| Double-clic sur un bouton | valeur par défaut |
-| Molette sur un bouton | 1 % par cran |
-| Clic sur le caoutchouc ou l'interrupteur d'une pédale | allume ou éteint la pédale |
-| Glisser une pédale | la change de place, aussi de l'autre côté de l'ampli (la TN-1 reste première) |
-| **Ajouter une pédale** | ouvre le sélecteur |
-| **I**, **II**, **III** sur FORGE | choisit le canal ; les six grands boutons montrent ses réglages |
-| Interrupteur **EQ** sur FORGE | allume l'égaliseur à curseurs |
-| **T**, le diapason ou l'afficheur de note en haut | ouvre et ferme l'accordeur |
-| Clic n'importe où sur la petite TN-1 | ouvre l'accordeur |
-| Roue dentée en haut | ouvre les réglages |
-| **Échap** | repose la pédale tenue, vide la recherche, puis ferme l'accordeur, les réglages ou le sélecteur |
+| <img src="docs/images/forge.webp" width="420" alt="FORGE"> | **FORGE**: three channels, from clean to high gain, with a five-band EQ. |
+| <img src="docs/images/rampart.webp" width="420" alt="RAMPART"> | **RAMPART**: two channels of high gain, with tight lows and forward mids. |
+| <img src="docs/images/regent.webp" width="420" alt="REGENT"> | **REGENT**: rhythm and lead modes. Its tone controls come before the gain, for a sharp pick attack, and a five-band EQ comes after it. |
 
-Si une touche ne répond pas, cliquez d'abord dans la fenêtre de Boréal :
-c'est l'hôte qui a le clavier.
+### Pedals
 
-Les VU-mètres montrent le niveau moyen à l'entrée et à la sortie. 0 VU vaut
-−18 dBFS par défaut.
-
-### Sélecteur de pédales
-
-Toute la chaîne reste visible en haut. En dessous : les catégories, les
-pédales sur leurs tablettes et, à droite, la pédale choisie en gros.
-
-- Une pédale choisie s'entend tout de suite dans la chaîne, sans être
-  enregistrée. **Avec** et **Sans** comparent. **Garder sur le pédalier**
-  l'enregistre ; fermer sans garder la retire.
-- On peut aussi glisser une pédale d'une tablette jusqu'à sa place dans la
-  chaîne, ou de la chaîne vers les tablettes pour la retirer.
-- La recherche prend le nom ou la sorte de pédale. L'étoile ajoute aux
-  favorites, communes à tous les projets.
-
-### L'atelier
-
-**L'atelier**, à côté d'**Ajouter une pédale**, sert à faire ses pédales. On
-part d'un boîtier vide ou d'une pédale de Boréal, et on change son circuit
-pendant qu'on joue.
-
-- Un clic sur une pièce ouvre ses réglages : sa courbe, ses valeurs, et le
-  bouton de la façade qui la tourne. **+** en ajoute une sur le fil ; on la
-  glisse pour la déplacer.
-- **Écouter sans** saute la pièce. **Ctrl+Z** et **Ctrl+Maj+Z** défont et
-  refont.
-- **Nom et apparence** change le nom, la sorte, la couleur et les boutons.
-- **Mettre sur le pédalier** la branche dans la chaîne. Huit pédales de
-  L'atelier jouent à la fois. Le projet en garde une copie : il sonne pareil
-  sur un autre ordinateur, même si la pédale change ou disparaît ensuite.
-
-Les pédales sont enregistrées à mesure dans le dossier `atelier`, à côté du
-[fichier de réglages](#le-fichier-de-réglages).
-
-Deux liens avec L'atelier du site, au choix :
-
-- **Ton compte** : tape le code que donne « Ajouter un appareil » sur le site,
-  et les mêmes pédales sont aux deux endroits.
-- **Établi du site** : colle la clé d'un établi, et la pédale change ici, sur
-  le site et chez l'assistant IA qui y travaille, en même temps.
-
-Sans code ni clé, rien ne quitte l'ordinateur.
-
-### Accordeur TN-1
-
-L'accordeur est toujours en marche. Pendant que vous jouez, deux endroits
-montrent la note, sans rien ouvrir et sans couper le son :
-
-- **l'afficheur en haut** donne la note et son octave (`D2`, `F#3`) et l'écart
-  sur 15 segments : vert au centre quand la note est juste, ambre près, rouge
-  loin ;
-- **la petite TN-1** du pédalier s'allume comme la grande.
-
-Quand il n'y a plus de note claire, la dernière reste affichée 1 seconde. Puis
-l'afficheur montre `--` et la petite pédale s'éteint.
-
-Une note s'affiche quand elle est tenue environ un à deux dixièmes de seconde.
-En jeu rapide, certaines notes n'apparaissent pas.
-
-L'accordeur affiche toujours la vraie note, en lettre, avec `#` pour les
-altérations (un mi bémol s'écrit `D#`). En modes guitare et basse, il vise la
-corde la plus proche de l'accordage choisi : il montre la lettre de cette
-corde et l'écart par rapport à elle.
-
-Pour ouvrir la TN-1 en grand, cliquez n'importe où sur la petite TN-1, sur le
-diapason, sur l'afficheur en haut, ou appuyez sur **T**. Pour la fermer,
-refaites **T**, cliquez sur son caoutchouc ou à côté d'elle.
-
-- **MODE** passe au mode suivant. Il y en a 12 : basse (♭3 à ♭0), guitare
-  (♭6 à ♭0) et chromatique (♭0). Le chiffre des bémols dit de combien de
-  demi-tons l'instrument est accordé plus bas. La guitare va jusqu'à 7 cordes
-  et la basse jusqu'à 6. Les positions chromatiques ♭2 et ♭1 restent imprimées
-  sur la pédale, mais MODE les saute.
-- **STREAM/CENT** change l'affichage des DEL. En CENT, une DEL vaut 5 cents.
-  En STREAM, les DEL défilent tant que la note n'est pas juste. Tenez le bouton
-  2 secondes pour la **haute luminosité**.
-- **PITCH ▼ ▲** règle le La de référence, de 432 à 446 Hz.
-- **OUTPUT** et **BYPASS** sont les deux sorties. Cliquez sur une prise pour y
-  brancher le câble. Avec OUTPUT, le son est coupé tant que la TN-1 est
-  ouverte. Avec BYPASS, on entend toujours la guitare.
-
-Après cette mise à jour, l'accordeur revient une fois au mode chromatique.
-Rechoisissez votre mode au besoin.
-
-CLAMP a changé aussi. Un projet enregistré garde ses réglages, mais le gate se
-ferme maintenant peu à peu. Réécoutez vos arrêts et ajustez THRESH au besoin.
-
-### CLAMP, le noise gate
-
-CLAMP écoute votre guitare avant les pédales et l'ampli. Il baisse le son à
-l'entrée et après le baffle, là où le bruit est amplifié. Cliquez sur son
-caoutchouc pour l'allumer.
-
-**THRESH** (de −90 à −20 dB) est le seuil. CLAMP compare le niveau de la corde
-à ce seuil :
-
-- bien au-dessus du seuil, il ne touche pas au son ;
-- près du seuil, il retire d'abord des aigus ;
-- sous le seuil, il baisse tout le son, de plus en plus à mesure que la corde
-  s'éteint.
-
-Très bas, THRESH ne nettoie que les silences. Plus haut, il nettoie aussi les
-arrêts à l'intérieur d'un riff. Montez-le juste assez pour que vos arrêts
-soient propres. Si une note qui s'éteint se fait couper, redescendez un peu.
-Pour un son très saturé, −42 dB est un bon point de départ avec une guitare
-calibrée. Une guitare qui sort faible demande un seuil plus bas, ou une
-[calibration](#calibration) refaite.
-
-**DECAY** (de 5 à 500 ms) est le temps que CLAMP met à se refermer. Court pour
-des palm mutes serrés et des arrêts nets ; long pour des notes qui résonnent.
-Avec un DECAY long, les arrêts très courts restent bruyants.
-
-CLAMP n'enlève pas tout : le souffle sous une note encore forte reste là.
-
-### Réglages
-
-La roue dentée ouvre le panneau : calibration de l'entrée, entrée guitare, La
-de référence, niveau de 0 VU, taille de la fenêtre (75, 100, 125 ou 150 %) et
-langue (français ou anglais). Chaque changement est enregistré tout de suite.
-Tant que vous n'avez pas choisi de taille, la fenêtre s'ouvre à 100 %, ou à
-75 % sous Windows si l'écran est trop petit.
-Les réglages décrivent votre machine, pas le son : ils ne font pas partie du
-projet de l'hôte.
-
-## L'application
-
-`Boreal.exe` ouvre la même fenêtre que le plugin, L'atelier compris, et joue
-directement sur la carte son. À la première ouverture, elle demande où est la
-guitare ; aucun micro n'est ouvert avant ce choix. Le bouton en haut à gauche
-rouvre la feuille **Carte de son** et affiche la latence.
-
-| Réglage | |
+| Pedal | |
 |---|---|
-| **Pilote** | sous Windows, **ASIO** donne le délai le plus court ; WASAPI marche avec toutes les cartes |
-| **Guitare** | l'entrée où elle est branchée ; **Niveau** bouge quand on joue |
-| **Prises** | la paire d'entrées, si la carte en a plus de deux |
-| **Sortie**, **Fréquence** | où et comment le son sort |
-| **Tampon** | plus petit, le délai est plus court ; si le son coupe, prends plus grand |
+| **TN-1** | tuner, always listening |
+| **CLAMP** | noise gate that acts both before the amp and on the amplified sound |
+| **EMBER** | overdrive |
+| **RIME** | stereo chorus |
+| **WHORL** | stereo phaser |
+| **WAKE** | stereo flanger |
 
-L'application retrouve à l'ouverture ce qu'on jouait à la fermeture. Si la
-carte est débranchée, le son reprend quand elle revient.
+Drag pedals into any order, before or after the amp. Those after the amp go in
+its effects loop or after the microphone, as you prefer.
 
-## Calibration
+### A cabinet and a microphone
 
-Boréal ramène le niveau de votre carte son à sa référence interne : un coup
-de médiator fort doit valoir −12 dBFS crête.
+The 4x12 cabinet starts from a real impulse response. Drag the microphone
+across the speakers and scroll to move it back; the sound follows.
 
-1. Réglez le gain de la carte son pour qu'elle ne sature pas.
-2. Ouvrez les réglages. La barre **Entrée en direct** doit bouger quand vous
-   jouez.
-3. Cliquez sur **Mesurer 5 s** et jouez votre passage le plus fort.
-4. Cliquez sur **Appliquer** pour garder la crête mesurée.
+### L'atelier, the pedal workshop
 
-Si Boréal affiche « Aucun signal clair », vérifiez l'entrée guitare et
-recommencez.
+![L'atelier: the circuit of an overdrive, with one filter open](docs/images/atelier.webp)
 
-### Le fichier de réglages
+Start from an empty box or from one of nine Boréal pedals, then change the
+circuit while you play. Add parts, move them, shape their curves, and choose
+which knob turns what. A pedal is a plain `pedal.json` file with no code in it.
+Your project keeps a full copy, so it sounds the same on another computer.
 
-Tout est enregistré dans `%APPDATA%\Boreal\settings.toml` (macOS :
-`~/Library/Application Support/Boreal/settings.toml` ; Linux :
-`~/.config/Boreal/settings.toml`). Vous pouvez aussi le modifier à la main,
-plugin fermé :
+## Install
 
-```toml
-# Crête d'un coup de médiator fort, en dBFS, telle que la carte son la
-# reçoit (de -40 à 0). Par défaut : -12.
-cal_dbfs = -12.0
-```
+There is no release yet, so for now the builds come from GitHub Actions. You
+need to be signed in to GitHub.
 
-Le séparateur décimal est un point : `-12.0` est juste, `-12,0` est une
-erreur. Le fichier est lu quand une nouvelle instance du plugin est créée
-(en l'insérant sur une piste ou en rouvrant le projet), puis chaque fois que sa
-fenêtre s'ouvre. Toutes les instances partagent ce fichier : un changement fait
-dans l'une arrive aux autres quand vous ouvrez leur fenêtre. À la création, un
-fichier absent ou illisible donne les valeurs par défaut ; ensuite, il ne change
-rien aux valeurs en place.
+1. Open the [latest CI runs](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml)
+   and pick a successful one.
+2. Under **Artifacts**, download the one for your system:
 
-## Compiler depuis les sources
+   | Artifact | Contents |
+   |---|---|
+   | `boreal-windows-installer` | Windows installer: both plugins and the application |
+   | `boreal-windows` | the same, to copy by hand |
+   | `boreal-macos` | plugins and application, not signed by Apple |
+   | `boreal-linux` | plugins and application |
 
-Il faut [Rust](https://rustup.rs). La version du compilateur est fixée dans
-`rust-toolchain.toml`. Depuis la racine du dépôt :
+3. On Windows, unzip the file and run the installer. It is not signed, so
+   Windows shows a warning: choose **More info**, then **Run anyway**.
+4. Rescan the plugins in your DAW, or open **Boréal** from the Start menu.
+
+GitHub deletes old artifacts. If none is left, [build from source](#build-from-source).
+The [manual](docs/manual.md#installing-by-hand) covers installing by hand.
+
+## First sound
+
+1. Plug your guitar into your audio interface. On Windows, use its **ASIO**
+   driver with a buffer of 64 or 128 samples.
+2. In a DAW, put Boréal on a track, select the guitar's input and turn on
+   monitoring. In the application, choose the input when it asks.
+3. Open the settings (the gear) and [calibrate the input](docs/manual.md#calibration),
+   so that the amps receive the level they expect.
+4. Go through the presets with the arrows in the top bar.
+
+## Build from source
+
+You need [Rust](https://rustup.rs); `rust-toolchain.toml` pins the version. On
+Linux, first install the packages listed in
+[`ci.yml`](.github/workflows/ci.yml).
 
 ```sh
-rustup toolchain install                    # la version fixée
-cargo test --workspace --release            # les tests
-cargo xtask bundle boreal-plugin --release  # les plugins
-cargo run -p boreal-app --release           # l'application
+git clone https://github.com/BigDaveP/boreal-vst.git
+cd boreal-vst
+cargo xtask bundle boreal-plugin --release  # Boreal.vst3 and Boreal.clap, in target/bundled/
+cargo run -p boreal-app --release           # the application
 ```
 
-`Boreal.vst3` et `Boreal.clap` arrivent dans `target/bundled/`. Sous Linux,
-installez d'abord les paquets listés dans `.github/workflows/ci.yml`.
+On Windows, `--features asio` adds ASIO to the application. That build needs
+LLVM and downloads Steinberg's SDK; see
+[installer/README.md](installer/README.md) (in French), which also explains how
+to build the installer.
 
-Sous Windows, `--features asio` ajoute les pilotes ASIO à l'application. La
-compilation télécharge alors le SDK de Steinberg, offert sous GPL v3, et
-demande LLVM.
+## How the code is laid out
 
-Pour construire l'installeur Windows, voir
-[installer/README.md](installer/README.md).
+| Path | |
+|---|---|
+| `crates/boreal-dsp` | the sound: amps, pedals, cabinet, tuner, presets |
+| `crates/boreal-blocks` | the engine that plays pedals made of blocks |
+| `crates/boreal-atelier` | L'atelier's library, and its link to the website |
+| `crates/boreal-gui` | the window |
+| `crates/boreal-plugin` | the VST3 and CLAP plugin |
+| `crates/boreal-app` | the standalone application |
+| `crates/boreal-render` | command line: WAV files through the same chain, and a CPU benchmark |
+| `crates/boreal-web` | the engine as WebAssembly, for the website |
+| `pedals/` | Boréal's pedals made of blocks |
+| `tools/art/` | the scripts that draw the interface |
+| `installer/` | the Windows installer |
+| `docs/` | the manual, the pedal standard and the design notes |
 
-### Les images
+## Contributing
 
-Les images de l'interface sont dessinées par les scripts de `tools/art/` et
-générées par `cargo xtask art`. Elles sont versionnées : il n'en faut pas plus
-pour compiler. Ne les modifiez pas à la main ; voir
-[tools/art/README.md](tools/art/README.md).
+Bug reports and ideas are welcome in the
+[issues](https://github.com/BigDaveP/boreal-vst/issues), in English or French.
+For a bug, include your system, your DAW, and your sample rate and buffer size.
 
-## boreal-render
-
-`boreal-render` fait passer des fichiers WAV dans la même chaîne que le
-plugin, sans hôte. On l'utilise depuis la racine du dépôt :
+Before opening a pull request, run what the CI runs:
 
 ```sh
-# Rendre un fichier DI avec un réglage (WAV stéréo 24 bits)
-cargo run -p boreal-render --release -- render --input di.wav --settings crates/boreal-render/settings/crunch.toml --output sortie.wav
-
-# Tous les DI de assets/di × tous les réglages de crates/boreal-render/settings
-cargo run -p boreal-render --release -- render-all --out renders
-
-# L'accordeur sur un fichier : une ligne par demi-seconde
-cargo run -p boreal-render --release -- tune --input assets/di/notes/E2.wav
-
-# Mesure du CPU (temps de calcul / durée audio)
-cargo run -p boreal-render --release -- bench --block 32 --seconds 20
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
 ```
 
-Les réglages de départ sont `clean`, `crunch`, `metal` (FORGE), `rampart` et `regent`, dans
-`crates/boreal-render/settings/`. `render-all` calibre chaque fichier sur sa
-propre crête, comme la calibration des réglages ; avec `render`,
-`--cal <dBFS>` remplace le `cal_dbfs` du réglage. La CI Windows publie les
-rendus dans l'artefact `boreal-renders`, prêts à écouter.
+The images in `crates/boreal-gui/assets/gen/` are generated: change the scripts
+in `tools/art/`, then run `cargo xtask art`.
 
-## Politique de signature du code / Code signing policy
+**To contribute a pedal**, no programming is needed. Follow the
+[pedal standard](docs/standard/pedales.md) (in French), then check your pedal
+with `cargo xtask pedal pedals/<author>.<pedal>`. It lists the rules that pass
+or fail, draws the pedal and renders a sound clip.
 
-*Pas encore en place : la demande à SignPath Foundation reste à faire, et
-aucun fichier n'est signé aujourd'hui.*
+The design notes in `docs/` are in French. The code and its comments are in
+English.
+
+## Status
+
+| | |
+|---|---|
+| **Works** | three amps, six pedals, the cabinet and its movable microphone, factory presets, the tuner, L'atelier, the standalone application |
+| **Tested** | automated tests on Windows, macOS and Linux, plus the CLAP and VST3 validators |
+| **Still to try** | the current build in a real DAW, and with real audio hardware and ASIO. An earlier version was checked in REAPER |
+| **Planned** | a fourth amp, more pedals, delay and reverb, saving your own presets, a signed first release |
+
+Boréal itself adds less than 1 ms of latency, which it reports to the host. A
+pedal from L'atelier that saturates adds a little more.
+
+## Privacy
+
+Boréal sends nothing unless you ask it to. It only contacts Boréal's website if
+you link L'atelier to it with a code or a key. It then syncs your pedals, never
+your sound.
+
+## Code signing policy
+
+*Not active yet: nothing is signed today, and the application to SignPath
+Foundation has not been made.*
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
-- **Ce qui sera signé** : l'installeur Windows des versions publiées,
-  construit par GitHub Actions à partir de ce dépôt. Les installeurs de
-  développement ne le sont pas.
-- **Rôles** : [BigDaveP](https://github.com/BigDaveP) est l'auteur, le
-  relecteur et l'approbateur. Chaque signature est approuvée à la main.
-- **Confidentialité** : Boréal ne transmet rien sans que vous le demandiez.
-  Il se connecte seulement au site de Boréal, et seulement si vous y reliez
-  L'atelier avec un code ou une clé ; il y envoie alors vos pédales, jamais
-  votre son. Le reste demeure dans des fichiers sur votre ordinateur.
+- **What will be signed**: the Windows installer of published releases, built
+  by GitHub Actions from this repository. Development installers are not.
+- **Roles**: [BigDaveP](https://github.com/BigDaveP) is the author, reviewer
+  and approver, and approves every signature by hand.
+- **Privacy**: this program will not transfer any information to other
+  networked systems unless specifically requested by the user. See
+  [Privacy](#privacy).
 
-*In English: this policy is not active yet and nothing is signed today. Only
-the Windows installer of published releases will be signed; it is built by
-GitHub Actions from this repository. BigDaveP is the author, reviewer and
-approver, and approves every signature by hand. Privacy: this program
-will not transfer any information to other networked systems unless
-specifically requested by the user. It only connects to Boréal's website, once
-you link the workshop to it with a code or a key, and then sends your pedals,
-never your sound.*
+## License
 
-## Licence
+[GPL-3.0-or-later](LICENSE). The impulse response, guitar recordings and fonts
+come from free sources, credited in [ASSETS.md](ASSETS.md).
 
-GPL-3.0-or-later (voir [LICENSE](LICENSE)).
-
-ASIO is a trademark and software of Steinberg Media Technologies GmbH.
-
-Les réponses impulsionnelles, les enregistrements de guitare DI et les polices
-viennent de sources libres (IR de jesterdyne, notes de FreePats, Archivo) ;
-leurs sources et licences sont dans [ASSETS.md](ASSETS.md).
+Boréal's amps and pedals are inspired by familiar styles of gear. The project is
+not affiliated with any manufacturer. ASIO is a trademark and software of
+Steinberg Media Technologies GmbH.
