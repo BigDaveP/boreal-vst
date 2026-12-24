@@ -90,22 +90,23 @@ jobs:
           Get-ChildItem target/bundled
 
       # With ASIO, whose SDK (GPL v3) cpal downloads; its bindings are made
-      # with the LLVM of the runner.
+      # with the LLVM of the runner. In bash, as in ci.yml: the SDK is unzipped
+      # by Windows PowerShell, which fails when PowerShell 7 starts it (it then
+      # loads PowerShell 7's modules).
       - name: Application
-        env:
-          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        shell: bash
         run: |
+          export LIBCLANG_PATH="C:/Program Files/LLVM/bin"
           # The SDK's headers name each other from its root, which asio-sys
           # does not search; it unpacks the SDK in the temporary folder.
-          $sdk = "$($env:TEMP -replace '\\', '/')/asio_sdk"
-          $env:CXXFLAGS = "-I$sdk"
+          sdk="$(cygpath -m "$TEMP")/asio_sdk"
           # The headers of Visual Studio may want a newer clang than the
           # runner's; the bindings only read declarations, so they can do
           # without the check.
-          $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+          export CXXFLAGS="-I$sdk"
+          export BINDGEN_EXTRA_CLANG_ARGS="-I$sdk -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
           cargo build -p boreal-app --release --features asio
-          if ($LASTEXITCODE -ne 0) { throw "the application did not build ($LASTEXITCODE)" }
-          Copy-Item target/release/Boreal.exe target/bundled/
+          cp target/release/Boreal.exe target/bundled/
 
       - name: Build the installer
         run: ./installer/build.ps1 -Version '${{ steps.version.outputs.version }}'
