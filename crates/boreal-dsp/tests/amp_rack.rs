@@ -3,6 +3,7 @@
 use boreal_dsp::Mono;
 use boreal_dsp::amp::{
     AmpModel, AmpRack, Forge, ForgeSettings, Rampart, RampartSettings, Regent, RegentSettings,
+    Sovereign, SovereignSettings,
 };
 use boreal_dsp::testkit::*;
 
@@ -18,6 +19,7 @@ fn choose(r: &mut AmpRack, model: AmpModel) {
         &ForgeSettings::default(),
         &RampartSettings::default(),
         &RegentSettings::default(),
+        &SovereignSettings::default(),
     );
 }
 
@@ -49,10 +51,13 @@ fn rack_plays_exactly_the_amp_alone() {
     rampart.prepare(SR, 2048);
     let mut regent = Regent::new();
     regent.prepare(SR, 2048);
-    let alone: [(AmpModel, &mut dyn Mono); 3] = [
+    let mut sovereign = Sovereign::new();
+    sovereign.prepare(SR, 2048);
+    let alone: [(AmpModel, &mut dyn Mono); 4] = [
         (AmpModel::Forge, &mut forge),
         (AmpModel::Rampart, &mut rampart),
         (AmpModel::Regent, &mut regent),
+        (AmpModel::Sovereign, &mut sovereign),
     ];
     for (model, amp) in alone {
         let mut want = x.clone();
@@ -71,7 +76,8 @@ fn rack_change_does_not_click() {
             (AmpModel::Forge, AmpModel::Rampart),
             (AmpModel::Rampart, AmpModel::Forge),
             (AmpModel::Rampart, AmpModel::Regent),
-            (AmpModel::Regent, AmpModel::Forge),
+            (AmpModel::Regent, AmpModel::Sovereign),
+            (AmpModel::Sovereign, AmpModel::Forge),
         ] {
             let at = x.len() / 2 / BLOCK;
             let y = run(&mut rack(sr, from), &x, &[(at, to)]);

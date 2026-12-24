@@ -1,6 +1,6 @@
 //! Runs the `boreal-render` binary as a user would.
 
-use boreal_dsp::amp::{AmpModel, RegentSettings};
+use boreal_dsp::amp::{AmpModel, RegentSettings, SovereignSettings};
 use boreal_dsp::chain::ChainSettings;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -284,7 +284,10 @@ fn settings_files_parse() {
         }
     }
     names.sort();
-    assert_eq!(names, ["clean", "crunch", "metal", "rampart", "regent"]);
+    assert_eq!(
+        names,
+        ["clean", "crunch", "metal", "rampart", "regent", "sovereign"]
+    );
 
     let load = |name: &str| -> ChainSettings {
         toml::from_str(&std::fs::read_to_string(settings_dir().join(name)).unwrap()).unwrap()
@@ -315,6 +318,9 @@ fn settings_files_parse() {
     let regent = load("regent.toml");
     assert_eq!(regent.model, AmpModel::Regent);
     assert_eq!(regent.regent, RegentSettings::default());
+    let sovereign = load("sovereign.toml");
+    assert_eq!(sovereign.model, AmpModel::Sovereign);
+    assert_eq!(sovereign.sovereign, SovereignSettings::default());
 }
 
 #[test]

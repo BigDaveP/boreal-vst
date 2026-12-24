@@ -13,7 +13,10 @@
 use crate::Mono;
 use crate::amp::forge::FADE_MS;
 use crate::amp::output::Halves;
-use crate::amp::{Forge, ForgeSettings, Rampart, RampartSettings, Regent, RegentSettings};
+use crate::amp::{
+    Forge, ForgeSettings, Rampart, RampartSettings, Regent, RegentSettings, Sovereign,
+    SovereignSettings,
+};
 
 /// The names are final: projects and settings files carry them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,6 +30,7 @@ pub enum AmpModel {
     Forge,
     Rampart,
     Regent,
+    Sovereign,
 }
 
 /// The amp heard, and the crossfade to another.
@@ -102,6 +106,7 @@ struct Amps {
     forge: Forge,
     rampart: Rampart,
     regent: Regent,
+    sovereign: Sovereign,
 }
 
 impl Amps {
@@ -110,6 +115,7 @@ impl Amps {
             AmpModel::Forge => &mut self.forge,
             AmpModel::Rampart => &mut self.rampart,
             AmpModel::Regent => &mut self.regent,
+            AmpModel::Sovereign => &mut self.sovereign,
         }
     }
 
@@ -141,6 +147,7 @@ impl AmpRack {
                 forge: Forge::new(),
                 rampart: Rampart::new(),
                 regent: Regent::new(),
+                sovereign: Sovereign::new(),
             },
             switch: Switch::default(),
             behind: Switch::default(),
@@ -156,10 +163,12 @@ impl AmpRack {
         forge: &ForgeSettings,
         rampart: &RampartSettings,
         regent: &RegentSettings,
+        sovereign: &SovereignSettings,
     ) {
         self.amps.forge.set(forge);
         self.amps.rampart.set(rampart);
         self.amps.regent.set(regent);
+        self.amps.sovereign.set(sovereign);
         self.switch.want = model;
         if self.switch.update() {
             self.amps.get(self.switch.now).reset();
@@ -197,6 +206,7 @@ impl AmpRack {
         let amps = &self.amps;
         debug_assert_eq!(amps.forge.loop_latency(), amps.rampart.loop_latency());
         debug_assert_eq!(amps.forge.loop_latency(), amps.regent.loop_latency());
+        debug_assert_eq!(amps.forge.loop_latency(), amps.sovereign.loop_latency());
         amps.forge.loop_latency()
     }
 
@@ -249,6 +259,7 @@ impl Mono for AmpRack {
         self.amps.forge.prepare(sample_rate, max_block);
         self.amps.rampart.prepare(sample_rate, max_block);
         self.amps.regent.prepare(sample_rate, max_block);
+        self.amps.sovereign.prepare(sample_rate, max_block);
         self.switch.len = (FADE_MS * 0.001 * sample_rate).round().max(1.0) as usize;
         self.switch.settle();
         self.right_ran = false;
@@ -261,6 +272,7 @@ impl Mono for AmpRack {
         self.amps.forge.reset();
         self.amps.rampart.reset();
         self.amps.regent.reset();
+        self.amps.sovereign.reset();
     }
 
     fn process(&mut self, buf: &mut [f32]) {
@@ -271,6 +283,7 @@ impl Mono for AmpRack {
     fn latency(&self) -> usize {
         debug_assert_eq!(self.amps.forge.latency(), self.amps.rampart.latency());
         debug_assert_eq!(self.amps.forge.latency(), self.amps.regent.latency());
+        debug_assert_eq!(self.amps.forge.latency(), self.amps.sovereign.latency());
         self.amps.forge.latency()
     }
 }

@@ -3,6 +3,7 @@
 use boreal_dsp::Mono;
 use boreal_dsp::amp::{
     AmpModel, AmpRack, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings,
+    SovereignSettings,
 };
 use boreal_dsp::testkit::*;
 
@@ -17,7 +18,7 @@ const BLOCK: usize = 64;
 #[derive(Clone, Copy, Debug)]
 struct Sound(AmpModel, u8);
 
-const SOUNDS: [Sound; 7] = [
+const SOUNDS: [Sound; 9] = [
     Sound(AmpModel::Forge, 1),
     Sound(AmpModel::Forge, 2),
     Sound(AmpModel::Forge, 3),
@@ -25,6 +26,8 @@ const SOUNDS: [Sound; 7] = [
     Sound(AmpModel::Rampart, 2),
     Sound(AmpModel::Regent, 1),
     Sound(AmpModel::Regent, 2),
+    Sound(AmpModel::Sovereign, 1),
+    Sound(AmpModel::Sovereign, 2),
 ];
 
 fn choose(r: &mut AmpRack, Sound(model, channel): Sound) {
@@ -40,7 +43,11 @@ fn choose(r: &mut AmpRack, Sound(model, channel): Sound) {
         lead: channel == 2,
         ..RegentSettings::default()
     };
-    r.set(model, &forge, &rampart, &regent);
+    let sovereign = SovereignSettings {
+        high: channel == 1,
+        ..SovereignSettings::default()
+    };
+    r.set(model, &forge, &rampart, &regent, &sovereign);
 }
 
 fn rack(sr: f32, sound: Sound) -> AmpRack {
@@ -194,7 +201,13 @@ fn open_amp_change_has_no_volume_burst() {
     let [f, r] = [AmpModel::Forge, AmpModel::Rampart];
     for (from, to) in [(f, r), (r, f)] {
         let mut rack = AmpRack::new();
-        rack.set(from, &forge, &rampart, &RegentSettings::default());
+        rack.set(
+            from,
+            &forge,
+            &rampart,
+            &RegentSettings::default(),
+            &SovereignSettings::default(),
+        );
         rack.prepare(SR, 2048);
         let mut y = x.clone();
         for (k, b) in y.chunks_mut(BLOCK).enumerate() {
@@ -203,6 +216,7 @@ fn open_amp_change_has_no_volume_burst() {
                 &forge,
                 &rampart,
                 &RegentSettings::default(),
+                &SovereignSettings::default(),
             );
             rack.process_preamp(b);
             rack.process_power(0, b);
