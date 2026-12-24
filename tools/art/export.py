@@ -34,6 +34,7 @@ import kit
 import installer_art
 import rampart
 import regent
+import sovereign
 import settings_art
 import tn1
 import window3
@@ -315,7 +316,7 @@ class Capture:
                          ('chan_buttons', chan_buttons), ('eq_sliders', eq_sliders), ('minitoggle', minitoggle),
                          ('tube_glow', tube_glow), ('ice_jewel', ice_jewel), ('channel_lamp', rampart_lamp),
                          ('small_toggle', small_toggle), ('pull', pull)):
-            for mod in (gear2, window3, rampart, regent):
+            for mod in (gear2, window3, rampart, regent, sovereign):
                 if not hasattr(mod, name):
                     continue
                 self.saved.append((mod, name, getattr(mod, name)))
@@ -548,6 +549,16 @@ def stage(ex):
     ex.region('regent_a', x, y, w, h, window3.placed(body_without_drop(amp), head_at, k))
     cap.zone('name', *regent.NAME)
     ex.objects['regent_a'] = cap.manifest('regent_a', x, y, input=amp_input)
+
+    # SOVEREIGN, with a second input beside the first: each jack is a zone, centred on it.
+    with Capture(ex, origin=(x, y), at=head_at, scale=k) as cap:
+        amp, jack = sovereign.amp_sovereign(0, 0, hw, hh)
+    assert jack == window3.amp_input(0, 0, hw, hh)
+    ex.region('sovereign_a', x, y, w, h, window3.placed(body_without_drop(amp), head_at, k))
+    cap.zone('name', *sovereign.NAME)
+    for name, at in (('jack_1', 'I'), ('jack_2', 'II')):
+        cap.zone(name, dict(sovereign.JACKS)[at] - 13, jack[1] - 14, 26, 28)
+    ex.objects['sovereign_a'] = cap.manifest('sovereign_a', x, y, input=amp_input)
 
 
 # ---------- TN-1, open ----------

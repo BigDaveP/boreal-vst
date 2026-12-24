@@ -199,7 +199,7 @@ Les paramètres d'un ampli entrent dans le plugin **avec cet ampli**, pas avant.
 
 ### 5.4 Façades
 
-SOVEREIGN est dessiné. RAMPART et REGENT restent à dessiner avec le kit commun et la méthode visuelle du projet, puis à montrer à l'auteur avant d'entrer dans la fenêtre :
+SOVEREIGN a eu un premier dessin, remplacé le 2026-12-24 par une façade approuvée par l'auteur : toile en ceinture fléchée, tête vert épinette, panneau d'étain, et deux vraies prises (un clic y déplace le câble). RAMPART et REGENT restent à dessiner avec le kit commun et la méthode visuelle du projet, puis à montrer à l'auteur avant d'entrer dans la fenêtre :
 - **RAMPART** : tête noire, façade ajourée, panneau sobre, une rangée de boutons ; deux lampes de canal.
 - **REGENT** : petite tête en bois ou en tolex crème, grille tressée, boutons à tirette, cinq curseurs à droite.
 

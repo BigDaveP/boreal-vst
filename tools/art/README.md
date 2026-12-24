@@ -20,6 +20,7 @@ python3 tools/art/cover4.py design
 | `board_mockup.py` | Les maquettes du pédalier en deux parties : `python3 tools/art/board_mockup.py <dossier>` écrit trois SVG (jeu, plein, tiroir) ; captures dans `docs/superpowers/mockups/` |
 | `rampart.py` | L'ampli RAMPART : façade d'acier perforé dont les trous dessinent des épinettes, panneau à une rangée ; `python3 tools/art/rampart.py <dossier>` écrit les maquettes ; `export.py` en fait l'objet `rampart_a`, à la place exacte de FORGE |
 | `regent.py` | L'ampli REGENT : tête en écorce de bouleau, grille lacée comme une raquette à neige, trois boutons à tirette (`pull` : le mot et la tige forment un voyant, le mot est l'interrupteur) ; même usage que `rampart.py`, objet `regent_a` |
+| `sovereign.py` | L'ampli SOVEREIGN : tête vert épinette, toile en ceinture fléchée tissée point par point, panneau d'étain ; deux entrées (`JACKS`), chacune une zone de clic ; même usage que `rampart.py`, objet `sovereign_a` |
 | `picker_mockup.py` | Trois façons de choisir une pédale (la caisse, sur place, le banc d'essai) : même usage |
 | `browser_mockup.py` | Le sélecteur de pédales : catégories, tablettes et pédale choisie, avec cent pédales ou les douze premières ; les pédales numérotées sont fictives |
 | `case_mockup.py` | La caisse (écartée), avec cent pédales en vingt catégories (une catégorie, une recherche) et avec les douze premières ; les pédales numérotées sont fictives |

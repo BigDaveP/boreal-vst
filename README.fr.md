@@ -28,14 +28,15 @@ avec aucun fabricant.
 
 - Ce qui marche : la calibration d'entrée, l'accordeur TN-1 (toujours en
   marche), CLAMP, EMBER, RIME, WHORL, WAKE, le pédalier qu'on réorganise,
-  les amplis FORGE, RAMPART et REGENT (un clic sur le nom passe au suivant),
+  les amplis FORGE, RAMPART, REGENT et SOVEREIGN (un clic sur le nom
+  passe au suivant),
   le baffle 4x12 (une vraie réponse impulsionnelle, libre de droits) et son
   micro qu'on déplace, la boucle d'effets, les premiers
   presets (les flèches de la barre du haut), la fenêtre qui les
   montre, [L'atelier](#latelier) pour faire ses propres pédales, et
   l'[application](#lapplication).
-- Ce qui n'y est pas encore : les autres pédales, un quatrième ampli, le delay,
-  la reverb et les presets qu'on enregistre soi-même.
+- Ce qui n'y est pas encore : les autres pédales, le delay, la reverb et
+  les presets qu'on enregistre soi-même.
 - Latence ajoutée de 1 ms au plus, déclarée à l'hôte.
 - C'est une première version, et rien n'est encore signé.
 
@@ -140,6 +141,7 @@ rangées, une avant l'ampli et une après, si elles y sont plus grandes.
 | Clic sur le nom de l'ampli | passe à l'ampli suivant |
 | Interrupteur **EQ** sur FORGE et REGENT | allume l'égaliseur à curseurs |
 | Clic sur **BRIGHT**, **SHIFT** ou **DEEP** sur REGENT | tire ou repousse le bouton au-dessus |
+| Clic sur l'entrée **I** ou **II** de SOVEREIGN | y branche la guitare : **I** a plus de gain, **II** est plus claire et plus pleine |
 | Glisser le micro | le déplace devant le baffle ; un double-clic le remet en place |
 | Molette sur le baffle, ou **Maj** en glissant le micro | approche ou éloigne le micro |
 | **Boucle de l'ampli** / **Après le micro** | où se branchent les pédales d'après l'ampli |
@@ -378,8 +380,8 @@ cargo run -p boreal-render --release -- tune --input assets/di/notes/E2.wav
 cargo run -p boreal-render --release -- bench --block 32 --seconds 20
 ```
 
-Les réglages de départ sont `clean`, `crunch`, `metal` (FORGE), `rampart` et `regent`, dans
-`crates/boreal-render/settings/`. `render-all` calibre chaque fichier sur sa
+Les réglages de départ sont `clean`, `crunch`, `metal` (FORGE), `rampart`, `regent` et
+`sovereign`, dans `crates/boreal-render/settings/`. `render-all` calibre chaque fichier sur sa
 propre crête, comme la calibration des réglages ; avec `render`,
 `--cal <dBFS>` remplace le `cal_dbfs` du réglage. La CI Windows publie les
 rendus dans l'artefact `boreal-renders`, prêts à écouter.

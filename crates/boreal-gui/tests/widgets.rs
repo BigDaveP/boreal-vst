@@ -756,6 +756,8 @@ fn the_name_changes_the_amp() {
     e.push(("a_regent_shift", 0.0, 0.0));
     e.push(("a_regent_deep", 0.0, 0.0));
     e.push(("a_regent_lead_master", 0.5, 0.5));
+    e.push(("a_sovereign_input", 1.0, 1.0));
+    e.push(("a_sovereign_gain", 0.7, 0.7));
     let mut r = rig_with(&e);
     r.click(hit_at("forge_a", "name"));
     assert!((r.value("a_model") - 1.0 / 3.0).abs() < 1e-6);
@@ -795,6 +797,15 @@ fn the_name_changes_the_amp() {
     assert_eq!(r.knob_frame(knob_at("regent_a", "LEAD MASTER")), 64); // round(0.5 · 127)
 
     r.click(hit_at("regent_a", "name"));
+    assert_eq!(r.value("a_model"), 1.0);
+    // SOVEREIGN's inputs: the cable goes where the click is, and stays there.
+    for (hit, plugged) in [("jack_2", 0.0), ("jack_2", 0.0), ("jack_1", 1.0)] {
+        r.click(hit_at("sovereign_a", hit));
+        assert_eq!(r.value("a_sovereign_input"), plugged, "{hit}");
+    }
+    assert_eq!(r.knob_frame(knob_at("sovereign_a", "GAIN")), 89); // round(0.7 · 127)
+
+    r.click(hit_at("sovereign_a", "name"));
     assert_eq!(r.value("a_model"), 0.0);
     assert_eq!(r.knob_frame(knob_at("forge_a", "GAIN")), 13);
 }

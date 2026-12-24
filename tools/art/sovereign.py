@@ -1,4 +1,4 @@
-"""SOVEREIGN, the fourth amp: a tall-voiced British head in dark spruce green, behind a woven arrow sash.
+"""SOVEREIGN, the fourth amp: a British head in dark spruce green, behind a woven arrow sash.
 
 The grille cloth is a *ceinture fléchée*, the finger-woven wool sash worn over winter coats: arrowheads run from both
 ends towards the name, which is woven into a plain field in the middle. The control panel is brushed pewter, with
@@ -18,10 +18,11 @@ from rampart import ice_jewel
 from textpath import text_path
 
 CLOTH_H = 75                    # height of the sash above the panel
-R = 13                          # radius of a knob
+R = 12.5                        # radius of a knob
 STITCH = (1.5, 1.5)             # one stitch of the weave
 FIELD = 97                      # half width of the plain field, at the edges of the sash
 NAME = (177, 28, 194, 43)       # x, y, w, h in the head: a click there changes the amp
+JACKS = (('II', 484), ('I', 520))  # x of the inputs, in the head; I is where FORGE has its own
 INK = '#11171a'
 WOOL = {'night': '#12202c', 'spruce': '#1f463f', 'berry': '#7a2433', 'ice': '#7ea6ae', 'cream': '#d8d2be'}
 # the threads from one arrowhead to the next: colour and width, in stitches
@@ -104,16 +105,19 @@ def amp_sovereign(x, y, w, h, tag='A', on=True, high=True):
              f'<rect x="{px}" y="{f(py)}" width="{pw}" height="{f(ph)}" rx="2" fill="none" stroke="#4d565a"/>')
     ky = y + h * .44 + 20 + (h * .56 - 30) / 2 + 8           # FORGE's row
     label_y = ky - 23
-    g.append(ice_jewel(px + 20, ky, 7, on))
+    g.append(ice_jewel(px + 20, ky, 6, on))
     for name, tx in (('POWER', 52), ('STANDBY', 97)):
         g.append(toggle(px + tx, ky, True) + silk(px + tx, label_y, name, 6.5, INK))
     for name, kx, v in KNOBS:
         g.append(knob(px + kx, ky, R, v, 'black', tick=INK, label=name, label_color=INK, label_y=label_y, tick_gap=2, label_size=7))
-    jacks = {name: px + pw - at for name, at in (('II', 52), ('I', 16))}
+    jacks = {name: x + at for name, at in JACKS}
     for name, jx in jacks.items():
         g.append(f'{jack_nut(jx, ky)}<circle cx="{jx}" cy="{f(ky)}" r="5" fill="url(#chromeLin)"/><circle cx="{jx}" cy="{f(ky)}" r="2.3" fill="#050505"/>'
                  + silk(jx, label_y, name, 7.5, INK, weight=800))
-    g.append(silk(px + pw - 34, ky + 22, 'INPUTS', 6.5, INK))
+    (_, x0), (_, x1) = JACKS
+    mid, hy = x + (x0 + x1) / 2, py + 11
+    g.append(f'<path d="M{x + x0 - 9} {f(hy + 4)} v-4 H{f(mid - 21)} M{f(mid + 21)} {f(hy)} H{x + x1 + 9} v4" fill="none" stroke="{INK}" stroke-width=".8"/>'
+             + silk(mid, hy + 2.4, 'INPUTS', 6.5, INK))
     g.append(corners(x, y, w, h))
     return ''.join(g), (jacks['I' if high else 'II'], ky)
 
