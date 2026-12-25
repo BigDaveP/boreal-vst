@@ -27,25 +27,17 @@
 //! FORGE's.
 
 use crate::Mono;
-use crate::amp::forge::{FADE_MS, OVERSAMPLING, SMOOTH_MS, fixed_latency};
+use crate::amp::cascade::st;
+use crate::amp::forge::{FADE_MS, OVERSAMPLING, fixed_latency};
 use crate::amp::geq::Geq;
 use crate::amp::output::{Halves, Output, flush};
 use crate::amp::power::master_gain;
+use crate::amp::ramp::Ramp;
 use crate::amp::{Cascade, PowerVoice, Stage, ToneStack, ToneStackValues};
 use crate::oversample::Oversampler;
 use crate::util::{OnePole, Smoother, db_to_gain};
 
 const ANTI_DENORMAL: f32 = 1e-20;
-
-const fn st(shelf_hz: f32, shelf_db: f32, drive_db: f32, bias: f32, lp_hz: f32) -> Stage {
-    Stage {
-        shelf_hz,
-        shelf_db,
-        drive_db,
-        bias,
-        lp_hz,
-    }
-}
 
 /// V1, then the tone stack and VOLUME, then V2.
 const FRONT: [Stage; 2] = [
@@ -134,40 +126,6 @@ impl Default for RegentSettings {
             geq_on: true,
             geq_db: [5.0, 0.0, -5.0, 2.5, 5.0],
         }
-    }
-}
-
-/// A knob or a switch, smoothed; it snaps to its target on reset.
-#[derive(Clone, Copy, Debug)]
-struct Ramp {
-    target: f32,
-    now: Smoother,
-}
-
-impl Ramp {
-    fn new() -> Self {
-        Self {
-            target: 0.0,
-            now: Smoother::new(SMOOTH_MS),
-        }
-    }
-
-    fn set(&mut self, v: f32) {
-        self.target = v;
-        self.now.set_target(v);
-    }
-
-    fn prepare(&mut self, rate: f32) {
-        self.now.prepare(rate);
-    }
-
-    fn reset(&mut self) {
-        self.now.snap(self.target);
-    }
-
-    #[inline]
-    fn next(&mut self) -> f32 {
-        self.now.next()
     }
 }
 

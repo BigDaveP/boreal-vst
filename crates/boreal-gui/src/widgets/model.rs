@@ -5,7 +5,7 @@ use super::{Bridge, set_once};
 /// The parameter that holds the model.
 pub const PARAM: &str = "a_model";
 
-/// Places in the parameter's range, the amps to come included.
+/// Places in the parameter's range.
 pub const MODELS: usize = 4;
 
 /// The amps there are, by their object in the manifest and their name, model
@@ -14,6 +14,7 @@ pub const AMPS: &[(&str, &str)] = &[
     ("forge_a", "FORGE"),
     ("rampart_a", "RAMPART"),
     ("regent_a", "REGENT"),
+    ("sovereign_a", "SOVEREIGN"),
 ];
 
 /// The model (1..) from its parameter's normalized value; an empty place is

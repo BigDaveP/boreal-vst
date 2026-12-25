@@ -129,12 +129,15 @@ entrée II ──────────────────→ GAIN → V2
 
 **Ce qu'on doit entendre** : des médiums toujours là, un gain moyen, et un ampli qui **se nettoie quand on joue doucement**. Pour du métal, EMBER devant est normal, comme sur le vrai.
 
+**Réglé à la construction (2026-12-24).** Le plateau de départ laissait trop de graves entrer dans la saturation : l'ampli sonnait plus sombre que les trois autres sur un riff grave. Il est maintenant de −13 dB sous 420 Hz, après un premier étage qui en retire déjà 8 sous 230 Hz. Le condensateur de brillance est calculé avec le potentiomètre (1 MΩ, 1 nF). L'entrée II est 18 dB plus basse que l'entrée I. Mesuré à 82 Hz, l'écart entre jeu doux et jeu fort est de 17,6 dB à GAIN 2 et de 4,9 dB à GAIN 7. Repliement : −65,6 dB au pire (44,1 kHz).
+
 **Boutons** : GAIN, MASTER, BASS, MIDDLE, TREBLE, PRESENCE, entrée I ou II. Pas de RESONANCE : la référence n'en a pas. C'est la façade déjà dessinée.
 
 **Son cabinet.** Un 4x12 britannique, dans une vraie réponse impulsionnelle CC0 ou CC BY 4.0.
 - Une collection CC BY 4.0 qui contient un 4x12 fermé est repérée. **À vérifier avant de la prendre** : que ce soit une vraie mesure, quels haut-parleurs, et l'accord de l'auteur sur le son.
 - La meilleure collection trouvée de 4x12 à haut-parleurs de 25 W interdit la redistribution : elle ne peut pas entrer dans le dépôt.
 - Si rien ne convient, SOVEREIGN sort avec le 4x12 actuel et on le dit. **Pas de cabinet synthétique.**
+- **Résultat de la recherche (2026-12-24)** : la collection repérée est calculée par un modèle, pas mesurée, donc écartée. Aucune vraie mesure d'un 4x12 britannique sous CC0 ou CC BY n'a été trouvée. SOVEREIGN garde le 4x12 actuel.
 
 ### 4.4 Les égaliseurs, calculés
 
@@ -196,7 +199,7 @@ Les paramètres d'un ampli entrent dans le plugin **avec cet ampli**, pas avant.
 
 ### 5.4 Façades
 
-SOVEREIGN est dessiné. RAMPART et REGENT restent à dessiner avec le kit commun et la méthode visuelle du projet, puis à montrer à l'auteur avant d'entrer dans la fenêtre :
+SOVEREIGN a eu un premier dessin, remplacé le 2026-12-24 par une façade approuvée par l'auteur : toile en ceinture fléchée, tête vert épinette, panneau d'étain, et deux vraies prises (un clic y déplace le câble). RAMPART et REGENT restent à dessiner avec le kit commun et la méthode visuelle du projet, puis à montrer à l'auteur avant d'entrer dans la fenêtre :
 - **RAMPART** : tête noire, façade ajourée, panneau sobre, une rangée de boutons ; deux lampes de canal.
 - **REGENT** : petite tête en bois ou en tolex crème, grille tressée, boutons à tirette, cinq curseurs à droite.
 

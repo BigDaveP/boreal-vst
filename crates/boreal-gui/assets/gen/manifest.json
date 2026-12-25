@@ -303,6 +303,10 @@
       "h": 12,
       "w": 14
     },
+    "sovereign_a": {
+      "h": 216,
+      "w": 658
+    },
     "stage": {
       "h": 440,
       "w": 1200
@@ -1699,6 +1703,91 @@
       },
       "x": 894,
       "y": 390
+    },
+    "sovereign_a": {
+      "hits": [
+        {
+          "name": "name",
+          "rect": [
+            212.6,
+            33.6,
+            232.8,
+            51.6
+          ]
+        },
+        {
+          "name": "jack_1",
+          "rect": [
+            608.6,
+            154.32,
+            31.2,
+            33.6
+          ]
+        },
+        {
+          "name": "jack_2",
+          "rect": [
+            565.4,
+            154.32,
+            31.2,
+            33.6
+          ]
+        }
+      ],
+      "image": "sovereign_a",
+      "input": [
+        624,
+        171
+      ],
+      "knobs": [
+        {
+          "cx": 203,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "PRESENCE"
+        },
+        {
+          "cx": 263,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "BASS"
+        },
+        {
+          "cx": 323,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "MIDDLE"
+        },
+        {
+          "cx": 383,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "TREBLE"
+        },
+        {
+          "cx": 443,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "MASTER"
+        },
+        {
+          "cx": 503,
+          "cy": 171,
+          "filmstrip": "knob_black_r15",
+          "label": "GAIN"
+        }
+      ],
+      "lamps": [
+        {
+          "cx": 39,
+          "cy": 171,
+          "name": "jewel",
+          "off": "jewel_ice_r7_2_off",
+          "on": "jewel_ice_r7_2_on"
+        }
+      ],
+      "x": 512,
+      "y": 632
     },
     "stage": {
       "image": "stage",

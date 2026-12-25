@@ -217,11 +217,16 @@ pub fn over_stage(scene: &Scene, floor: &Floor, bypass: bool) {
     let o = scene.origin.to_vec2();
     let after = after(scene, floor);
     let amp = scene.object(model::object(scene.bridge));
-    let [jx, jy] = amp.object.input.unwrap_or_default();
-    let jack = amp.at + vec2(jx, jy);
+    let (jack, second) = amp.input();
     // Beside the head, on the way down to its input.
     let turn = pos2(o.x + 1190.0, jack.y - 130.0);
-    let arrive = [turn, turn + vec2(2.0, 125.0), jack + vec2(44.0, 0.0), jack];
+    let (down, into) = if second {
+        // Under the first input, which stays free.
+        (190.0, vec2(40.0, 60.0))
+    } else {
+        (125.0, vec2(44.0, 0.0))
+    };
+    let arrive = [turn, turn + vec2(2.0, down), jack + into, jack];
     let before = |s: &&Spot| s.place.part == Part::Before;
     if let Some(last) = floor.spots.iter().rfind(before) {
         let from = out_of(ends(scene, last, zoom, bypass)[1], zoom);

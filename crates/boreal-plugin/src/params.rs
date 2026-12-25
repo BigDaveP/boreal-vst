@@ -7,7 +7,7 @@
 use boreal_dsp::amp::forge::FORGE_GEQ_RANGE_DB;
 use boreal_dsp::amp::{
     AmpModel, FORGE_GEQ_HZ, ForgeChannelSettings, ForgeSettings, GEQ_HZ, GEQ_RANGE_DB,
-    RampartSettings, RegentSettings,
+    RampartSettings, RegentSettings, SovereignSettings,
 };
 use boreal_dsp::cab::mic::DISTANCE_MAX_CM;
 use boreal_dsp::cab::{CabSettings, LEVEL_MAX_DB, LEVEL_MIN_DB, MicSettings};
@@ -71,9 +71,19 @@ fn lead_param(name: &str, default: bool) -> BoolParam {
         }))
 }
 
-/// The amp's model. Hosts store automation as a fraction of the range, so the
-/// range already has the place of the amp to come: adding it will not
-/// move the others. An empty place plays FORGE.
+/// SOVEREIGN's input: I when on, II when off.
+fn input_param(name: &str, default: bool) -> BoolParam {
+    BoolParam::new(name, default)
+        .with_value_to_string(Arc::new(|high| if high { "I" } else { "II" }.to_owned()))
+        .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
+            "I" | "1" => Some(true),
+            "II" | "2" => Some(false),
+            _ => None,
+        }))
+}
+
+/// The amp's model. Hosts store automation as a fraction of the range: a
+/// range with more places would move them all.
 fn model_param(default: AmpModel) -> IntParam {
     let range = IntRange::Linear {
         min: 1,
@@ -83,18 +93,21 @@ fn model_param(default: AmpModel) -> IntParam {
         AmpModel::Forge => 1,
         AmpModel::Rampart => 2,
         AmpModel::Regent => 3,
+        AmpModel::Sovereign => 4,
     };
     IntParam::new("Amp Model", default, range)
         .with_value_to_string(Arc::new(|n| match n {
             1 => "FORGE".to_owned(),
             2 => "RAMPART".to_owned(),
             3 => "REGENT".to_owned(),
+            4 => "SOVEREIGN".to_owned(),
             n => n.to_string(),
         }))
         .with_string_to_value(Arc::new(|s| match s.trim().to_uppercase().as_str() {
             "FORGE" => Some(1),
             "RAMPART" => Some(2),
             "REGENT" => Some(3),
+            "SOVEREIGN" => Some(4),
             n => n.parse().ok().filter(|n| (1..=MODELS as i32).contains(n)),
         }))
 }
@@ -142,6 +155,8 @@ pub struct BorealParams {
     pub rampart_a: RampartParams,
     #[nested(group = "REGENT A")]
     pub regent_a: RegentParams,
+    #[nested(group = "SOVEREIGN A")]
+    pub sovereign_a: SovereignParams,
     #[nested(group = "CAB A")]
     pub cab_a: CabParams,
 }
@@ -353,6 +368,25 @@ pub struct RegentParams {
 }
 
 #[derive(Params)]
+pub struct SovereignParams {
+    /// Input I when on, II when off.
+    #[id = "a_sovereign_input"]
+    pub input: BoolParam,
+    #[id = "a_sovereign_gain"]
+    pub gain: FloatParam,
+    #[id = "a_sovereign_master"]
+    pub master: FloatParam,
+    #[id = "a_sovereign_bass"]
+    pub bass: FloatParam,
+    #[id = "a_sovereign_middle"]
+    pub middle: FloatParam,
+    #[id = "a_sovereign_treble"]
+    pub treble: FloatParam,
+    #[id = "a_sovereign_presence"]
+    pub presence: FloatParam,
+}
+
+#[derive(Params)]
 pub struct CabParams {
     #[id = "a_cab_on"]
     pub on: BoolParam,
@@ -391,6 +425,7 @@ impl BorealParams {
             forge_a: ForgeParams::new(&d.forge),
             rampart_a: RampartParams::new(&d.rampart),
             regent_a: RegentParams::new(&d.regent),
+            sovereign_a: SovereignParams::new(&d.sovereign),
             cab_a: CabParams::new(&d.cab),
         }
     }
@@ -669,6 +704,32 @@ impl RegentParams {
     }
 }
 
+impl SovereignParams {
+    fn new(d: &SovereignSettings) -> Self {
+        Self {
+            input: input_param("SOVEREIGN Input", d.high),
+            gain: knob("SOVEREIGN Gain", d.gain),
+            master: knob("SOVEREIGN Master", d.master),
+            bass: knob("SOVEREIGN Bass", d.bass),
+            middle: knob("SOVEREIGN Middle", d.middle),
+            treble: knob("SOVEREIGN Treble", d.treble),
+            presence: knob("SOVEREIGN Presence", d.presence),
+        }
+    }
+
+    fn settings(&self) -> SovereignSettings {
+        SovereignSettings {
+            high: self.input.value(),
+            gain: self.gain.value(),
+            master: self.master.value(),
+            bass: self.bass.value(),
+            middle: self.middle.value(),
+            treble: self.treble.value(),
+            presence: self.presence.value(),
+        }
+    }
+}
+
 impl CabParams {
     fn new(d: &CabSettings) -> Self {
         Self {
@@ -715,11 +776,13 @@ impl BorealParams {
             model: match self.model_a.value() {
                 2 => AmpModel::Rampart,
                 3 => AmpModel::Regent,
+                4 => AmpModel::Sovereign,
                 _ => AmpModel::Forge,
             },
             forge: self.forge_a.settings(),
             rampart: self.rampart_a.settings(),
             regent: self.regent_a.settings(),
+            sovereign: self.sovereign_a.settings(),
             cab: CabSettings {
                 on: self.cab_a.on.value(),
                 level_db: self.cab_a.level.value(),
@@ -854,6 +917,13 @@ mod tests {
             "a_regent_geq_750",
             "a_regent_geq_2200",
             "a_regent_geq_6600",
+            "a_sovereign_input",
+            "a_sovereign_gain",
+            "a_sovereign_master",
+            "a_sovereign_bass",
+            "a_sovereign_middle",
+            "a_sovereign_treble",
+            "a_sovereign_presence",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -885,8 +955,8 @@ mod tests {
         }
     }
 
-    /// The interface and the parameter agree on where each amp is, and the
-    /// places of the amps to come play FORGE.
+    /// The interface and the parameter agree on where each amp is, and
+    /// on its name.
     #[test]
     fn amp_models_are_where_the_interface_puts_them() {
         let p = BorealParams::default();
@@ -894,7 +964,7 @@ mod tests {
             (1, "FORGE", AmpModel::Forge),
             (2, "RAMPART", AmpModel::Rampart),
             (3, "REGENT", AmpModel::Regent),
-            (4, "4", AmpModel::Forge),
+            (4, "SOVEREIGN", AmpModel::Sovereign),
         ] {
             let v = boreal_gui::widgets::model::normalized(n);
             assert_eq!(p.model_a.preview_plain(v), n as i32);
@@ -906,7 +976,7 @@ mod tests {
         }
     }
 
-    /// Hosts read back what they show, for the empty places of the amp too.
+    /// Hosts read back what they show.
     #[test]
     fn amp_model_names_round_trip() {
         let p = model_param(AmpModel::Forge);
@@ -953,7 +1023,6 @@ mod tests {
             unsafe {
                 let d = ptr.default_normalized_value();
                 let moved = match id.as_str() {
-                    "a_model" => ptr.preview_normalized(2.0), // the end is an empty place
                     _ if d < 0.5 => 1.0,
                     _ => 0.0,
                 };

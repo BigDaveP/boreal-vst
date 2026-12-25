@@ -96,6 +96,18 @@ impl ToneStackValues {
         c3: 47e-9,
     };
 
+    /// SOVEREIGN's stack: the lowest slope resistor of the four, so the mids
+    /// stay. At noon the dip is near 650 Hz, about 4 dB below 80 Hz.
+    pub const SOVEREIGN: Self = Self {
+        r1: 250e3,
+        r2: 1e6,
+        r3: 25e3,
+        r4: 33e3,
+        c1: 470e-12,
+        c2: 22e-9,
+        c3: 22e-9,
+    };
+
     /// Continuous-time transfer function for pot positions `t` (treble),
     /// `l` (bass), `m` (mid), each 0..1:
     /// `H(s) = (b0 + b1 s + b2 s^2 + b3 s^3) / (a0 + a1 s + a2 s^2 + a3 s^3)`,
