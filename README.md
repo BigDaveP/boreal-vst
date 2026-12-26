@@ -24,7 +24,7 @@ builds come out of the same CI.
 
 ## What's inside
 
-### Three amps
+### Four amps
 
 Click the amp's name to go to the next one.
 
@@ -33,6 +33,7 @@ Click the amp's name to go to the next one.
 | <img src="docs/images/forge.webp" width="420" alt="FORGE"> | **FORGE**: three channels, from clean to high gain, with a five-band EQ. |
 | <img src="docs/images/rampart.webp" width="420" alt="RAMPART"> | **RAMPART**: two channels of high gain, with tight lows and forward mids. |
 | <img src="docs/images/regent.webp" width="420" alt="REGENT"> | **REGENT**: rhythm and lead modes. Its tone controls come before the gain, for a sharp pick attack, and a five-band EQ comes after it. |
+| <img src="docs/images/sovereign.webp" width="420" alt="SOVEREIGN"> | **SOVEREIGN**: one channel and two inputs, with the mids up front. It cleans up when you play softly, and EMBER in front takes it to metal. |
 
 ### Pedals
 
@@ -154,10 +155,10 @@ English.
 
 | | |
 |---|---|
-| **Works** | three amps, six pedals, the cabinet and its movable microphone, factory presets, the tuner, L'atelier, the standalone application |
+| **Works** | four amps, six pedals, the cabinet and its movable microphone, factory presets, the tuner, L'atelier, the standalone application |
 | **Tested** | automated tests on Windows, macOS and Linux, plus the CLAP and VST3 validators |
 | **Still to try** | the current build in a real DAW, and with real audio hardware and ASIO. An earlier version was checked in REAPER |
-| **Planned** | a fourth amp, more pedals, delay and reverb, saving your own presets, a signed installer, an installer for macOS |
+| **Planned** | more pedals, delay and reverb, saving your own presets, a signed installer, an installer for macOS |
 
 Boréal itself adds less than 1 ms of latency, which it reports to the host. A
 pedal from L'atelier that saturates adds a little more.

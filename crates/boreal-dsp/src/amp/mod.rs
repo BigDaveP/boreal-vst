@@ -12,8 +12,10 @@ pub mod geq;
 mod output;
 pub mod power;
 pub mod rack;
+mod ramp;
 pub mod rampart;
 pub mod regent;
+pub mod sovereign;
 pub mod tonestack;
 pub mod tube;
 
@@ -24,5 +26,6 @@ pub use power::{PowerAmp, PowerVoice};
 pub use rack::{AmpModel, AmpRack};
 pub use rampart::{Rampart, RampartSettings};
 pub use regent::{Regent, RegentSettings};
+pub use sovereign::{Sovereign, SovereignSettings};
 pub use tonestack::{ToneStack, ToneStackValues};
 pub use tube::TubeStage;

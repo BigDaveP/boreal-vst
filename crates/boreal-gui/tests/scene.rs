@@ -231,7 +231,7 @@ fn every_amp_takes_the_same_place() {
         assert_eq!(placed(name), placed("forge_a"));
         assert_eq!(objects[*name].input, objects["forge_a"].input);
         let c = controls(name);
-        assert!(c.len() >= 13, "{c:?}");
+        assert!(c.len() >= 9, "{c:?}");
         for (i, (la, a)) in c.iter().enumerate() {
             for (lb, b) in &c[i + 1..] {
                 assert!(!a.intersects(*b), "{la} {a:?} and {lb} {b:?}");
@@ -245,7 +245,15 @@ fn every_amp_takes_the_same_place() {
 #[test]
 fn cable_clears_the_controls() {
     let mut zones = Vec::new();
-    for name in ["tn1", "clamp", "ember", "forge_a", "rampart_a", "regent_a"] {
+    for name in [
+        "tn1",
+        "clamp",
+        "ember",
+        "forge_a",
+        "rampart_a",
+        "regent_a",
+        "sovereign_a",
+    ] {
         for (label, r) in controls(name) {
             // The plugs are in the TN-1's jacks, and enter the sides of the
             // two treadles.
@@ -410,6 +418,41 @@ fn harness(boreal: BorealUi, ppp: f32) -> Harness<'static, BorealUi> {
         .build_ui_state(|ui, boreal: &mut BorealUi| boreal.ui(ui), boreal)
 }
 
+/// SOVEREIGN's second input: the cable goes to it, clear of the first one,
+/// which can still be clicked, and of the knobs.
+#[test]
+fn cable_reaches_the_second_input() {
+    let bridge = FakeBridge::new(&[("a_model", 1.0, 0.0), ("a_sovereign_input", 0.0, 1.0)]);
+    let boreal = BorealUi::new(
+        Box::new(bridge),
+        Arc::new(Shared::default()),
+        UserSettings::default(),
+    )
+    .with_settings_path(PathBuf::from("unused.toml"));
+    let mut h = harness(boreal, 1.0);
+    h.run_steps(2);
+    let zones = controls("sovereign_a");
+    let zone = |name: &str| {
+        let found = zones.iter().find(|(label, _)| label.ends_with(name));
+        found.unwrap_or_else(|| panic!("{name} in {zones:?}")).1
+    };
+    let jack = zone("jack_2").center();
+    let cable = h.output().shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::CubicBezier(c) if c.stroke.width > 6.0 && c.points[3].distance(jack) < 0.5 => {
+            Some(c.clone())
+        }
+        _ => None,
+    });
+    let cable = cable.expect("no cable to the second input");
+    for k in 0..=100 {
+        let at = cable.sample(k as f32 / 100.0);
+        for (label, r) in zones.iter().filter(|(label, _)| !label.ends_with("jack_2")) {
+            let r = r.expand(cable.stroke.width / 2.0 - 1.0);
+            assert!(!r.contains(at), "the cable over {label} at {at:?}");
+        }
+    }
+}
+
 /// The host closes and reopens the window: a new egui context each time,
 /// the textures released in between.
 #[test]
@@ -540,6 +583,25 @@ fn snapshot_regent() {
         ("a_regent_geq_6600", 0.71, 0.71),
     ];
     snapshot_amp(&entries, "snapshot_regent");
+}
+
+/// SOVEREIGN with the guitar in its second input.
+#[cfg(feature = "snapshots")]
+#[test]
+fn snapshot_sovereign() {
+    let entries = [
+        ("a_model", 1.0, 0.0),
+        ("a_mic_x", 0.32, 0.32),
+        ("a_mic_y", 0.32, 0.32),
+        ("a_sovereign_input", 0.0, 1.0),
+        ("a_sovereign_gain", 0.7, 0.7),
+        ("a_sovereign_master", 0.5, 0.5),
+        ("a_sovereign_bass", 0.5, 0.5),
+        ("a_sovereign_middle", 0.6, 0.6),
+        ("a_sovereign_treble", 0.6, 0.6),
+        ("a_sovereign_presence", 0.5, 0.5),
+    ];
+    snapshot_amp(&entries, "snapshot_sovereign");
 }
 
 #[cfg(feature = "snapshots")]

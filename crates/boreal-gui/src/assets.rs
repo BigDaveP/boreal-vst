@@ -96,7 +96,7 @@ pub struct Object {
     /// A pedal's side jacks, from its top.
     #[serde(default)]
     pub jacks: Option<Jacks>,
-    /// The amp's input jack (`forge_a`, `rampart_a`, `regent_a`).
+    /// The amp's input jack (`forge_a`, `rampart_a`, `regent_a`, `sovereign_a`).
     #[serde(default)]
     pub input: Option<[f32; 2]>,
 }
@@ -358,6 +358,7 @@ static EMBEDDED: &[(&str, &[u8], &[u8])] = embedded![
     "settings_vfd_96",
     "settings_vfd_96_glare",
     "slider_cap",
+    "sovereign_a",
     "stage",
     "step_left",
     "step_right",

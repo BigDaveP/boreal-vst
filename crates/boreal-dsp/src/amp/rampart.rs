@@ -25,6 +25,7 @@
 
 use crate::Mono;
 use crate::amp::balance::Balance;
+use crate::amp::cascade::st;
 use crate::amp::forge::{FADE_MS, OVERSAMPLING, SMOOTH_MS, fixed_latency};
 use crate::amp::output::{Halves, Output, flush};
 use crate::amp::{Cascade, PowerVoice, Stage, ToneStack, ToneStackValues};
@@ -32,16 +33,6 @@ use crate::oversample::Oversampler;
 use crate::util::{OnePole, Smoother, db_to_gain};
 
 const ANTI_DENORMAL: f32 = 1e-20;
-
-const fn st(shelf_hz: f32, shelf_db: f32, drive_db: f32, bias: f32, lp_hz: f32) -> Stage {
-    Stage {
-        shelf_hz,
-        shelf_db,
-        drive_db,
-        bias,
-        lp_hz,
-    }
-}
 
 const RHYTHM: [Stage; 4] = [
     st(0.0, 0.0, 0.0, 0.4, 0.0),

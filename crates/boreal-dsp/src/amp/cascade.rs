@@ -35,6 +35,23 @@ pub struct Stage {
     pub lp_hz: f32,
 }
 
+/// A [`Stage`] on one line, for the tables of the amps.
+pub(super) const fn st(
+    shelf_hz: f32,
+    shelf_db: f32,
+    drive_db: f32,
+    bias: f32,
+    lp_hz: f32,
+) -> Stage {
+    Stage {
+        shelf_hz,
+        shelf_db,
+        drive_db,
+        bias,
+        lp_hz,
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Unit {
     stage: Stage,

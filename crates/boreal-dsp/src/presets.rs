@@ -6,7 +6,10 @@
 //! Names are final: projects remember which one they started from. They fit
 //! the top bar's display (14 characters).
 
-use crate::amp::{AmpModel, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings};
+use crate::amp::{
+    AmpModel, ForgeChannelSettings, ForgeSettings, RampartSettings, RegentSettings,
+    SovereignSettings,
+};
 use crate::board::{BoardOrder, Pedal};
 use crate::cab::CabSettings;
 use crate::chain::ChainSettings;
@@ -35,6 +38,9 @@ pub fn factory() -> Vec<Preset> {
         ("PROG RHYTHM", prog_rhythm()),
         ("PROG LEAD", prog_lead()),
         ("GROOVE BITE", groove_bite()),
+        ("THREE CHORDS", three_chords()),
+        ("HEAVY MIDS", heavy_mids()),
+        ("NORTHERN DEATH", northern_death()),
         ("GLASS CLEAN", glass_clean()),
     ]
     .map(|(name, settings)| Preset { name, settings })
@@ -219,6 +225,77 @@ fn groove_bite() -> ChainSettings {
         ..RegentSettings::default()
     };
     regent(amp, -42.0, 80.0, 0.0)
+}
+
+/// SOVEREIGN straight in, CLAMP only there for the silences.
+fn sovereign(sovereign: SovereignSettings, clamp: ClampSettings, level_db: f32) -> ChainSettings {
+    ChainSettings {
+        clamp_on: true,
+        clamp,
+        model: AmpModel::Sovereign,
+        sovereign,
+        cab: cab(level_db),
+        ..ChainSettings::default()
+    }
+}
+
+fn three_chords() -> ChainSettings {
+    let amp = SovereignSettings {
+        gain: 7.5,
+        bass: 5.0,
+        middle: 6.0,
+        treble: 7.0,
+        presence: 6.0,
+        master: 5.5,
+        ..SovereignSettings::default()
+    };
+    let clamp = ClampSettings {
+        thresh_db: -55.0,
+        decay_ms: 150.0,
+    };
+    sovereign(amp, clamp, -2.4)
+}
+
+/// No lows but those the amp keeps with BASS at 0, and every mid it has.
+fn heavy_mids() -> ChainSettings {
+    let amp = SovereignSettings {
+        gain: 9.0,
+        bass: 0.0,
+        middle: 10.0,
+        treble: 3.0,
+        presence: 4.5,
+        ..SovereignSettings::default()
+    };
+    let clamp = ClampSettings {
+        thresh_db: -50.0,
+        decay_ms: 150.0,
+    };
+    sovereign(amp, clamp, 1.4)
+}
+
+/// EMBER makes the gain the amp does not have, and tightens it.
+fn northern_death() -> ChainSettings {
+    let amp = SovereignSettings {
+        gain: 7.0,
+        bass: 5.0,
+        middle: 5.0,
+        treble: 6.5,
+        presence: 6.0,
+        ..SovereignSettings::default()
+    };
+    let clamp = ClampSettings {
+        thresh_db: -45.0,
+        decay_ms: 100.0,
+    };
+    ChainSettings {
+        ember_on: true,
+        ember: EmberSettings {
+            drive: 2.0,
+            tone: 6.0,
+            level: 8.0,
+        },
+        ..sovereign(amp, clamp, 0.3)
+    }
 }
 
 fn glass_clean() -> ChainSettings {

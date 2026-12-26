@@ -17,6 +17,7 @@ pub fn paint(scene: &Scene, floor: &Floor) {
     }
     amp.channel_buttons();
     amp.pulls();
+    amp.inputs();
     head(&amp, true);
 }
 

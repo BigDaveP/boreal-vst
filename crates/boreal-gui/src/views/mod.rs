@@ -23,7 +23,7 @@ use crate::catalog::{self, Entry};
 use crate::shared::Shared;
 use crate::tuner_logic::Press;
 use crate::vfd;
-use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on, model};
+use crate::widgets::{ChannelButtons, EqSlider, Knob, Switch, is_on, model, set_once};
 use egui::{
     Color32, CursorIcon, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
     WidgetInfo, accesskit::Role, pos2, vec2,
@@ -62,11 +62,15 @@ pub const VIEWS: &[&str] = &[
 pub const PEDALS_OFF: &[&str] = &["rime", "whorl", "wake"];
 
 /// The amps that a new project does not play: they take FORGE's place.
-pub const AMPS_OFF: &[&str] = &["rampart_a", "regent_a"];
+pub const AMPS_OFF: &[&str] = &["rampart_a", "regent_a", "sovereign_a"];
 
 /// REGENT's knobs that pull out, by the word under them: a lamp shows them
 /// out, a click on the word moves them.
 const PULLS: [&str; 3] = ["bright", "shift", "deep"];
+
+/// SOVEREIGN's two inputs: a click on one plugs the guitar in there.
+const JACK_I: &str = "jack_1";
+const JACK_II: &str = "jack_2";
 
 /// Every object the window draws: [`OBJECTS`], [`VIEWS`], [`PEDALS_OFF`],
 /// then [`AMPS_OFF`].
@@ -196,7 +200,7 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("forge_a", "750") => "a_forge_geq_750",
         ("forge_a", "2.2K") => "a_forge_geq_2200",
         ("forge_a", "6.6K") => "a_forge_geq_6600",
-        ("forge_a" | "rampart_a" | "regent_a", "name") => model::PARAM,
+        ("forge_a" | "rampart_a" | "regent_a" | "sovereign_a", "name") => model::PARAM,
         ("rampart_a", "channel") => "a_rampart_channel",
         ("rampart_a", "RHYTHM PRE") => "a_rampart_rhythm_pre",
         ("rampart_a", "RHYTHM POST") => "a_rampart_rhythm_post",
@@ -227,6 +231,13 @@ pub fn param(object: &str, control: &str, channel: usize) -> Option<&'static str
         ("regent_a", "750") => "a_regent_geq_750",
         ("regent_a", "2.2K") => "a_regent_geq_2200",
         ("regent_a", "6.6K") => "a_regent_geq_6600",
+        ("sovereign_a", JACK_I | JACK_II) => "a_sovereign_input",
+        ("sovereign_a", "GAIN") => "a_sovereign_gain",
+        ("sovereign_a", "MASTER") => "a_sovereign_master",
+        ("sovereign_a", "BASS") => "a_sovereign_bass",
+        ("sovereign_a", "MIDDLE") => "a_sovereign_middle",
+        ("sovereign_a", "TREBLE") => "a_sovereign_treble",
+        ("sovereign_a", "PRESENCE") => "a_sovereign_presence",
         _ => return None,
     })
 }
@@ -403,6 +414,27 @@ impl Placed<'_> {
                 Switch { id, param, rect }.show(self.scene.ui, self.scene.bridge);
             }
         }
+    }
+
+    /// The inputs of an amp that has two: a click on the free one moves the
+    /// guitar's cable there.
+    pub fn inputs(&self) {
+        for (name, value) in [(JACK_I, 1.0), (JACK_II, 0.0)] {
+            if let Some(param) = param(self.name, name, 1).filter(|_| self.clicked(name)) {
+                set_once(self.scene.bridge, param, value);
+            }
+        }
+    }
+
+    /// The centre of the input the guitar is plugged in, on screen, and
+    /// whether that is the second one.
+    pub fn input(&self) -> (Pos2, bool) {
+        let second = self.hit(JACK_II).filter(|_| !is_on(self.value(JACK_II, 1)));
+        if let Some(rect) = second {
+            return (rect.center(), true);
+        }
+        let [x, y] = self.object.input.unwrap_or_default();
+        (self.point(x, y), false)
     }
 
     /// Shadow, then body.
@@ -634,6 +666,9 @@ mod tests {
             ("regent_a", "bright"),
             ("regent_a", "shift"),
             ("regent_a", "deep"),
+            ("sovereign_a", "name"),
+            ("sovereign_a", JACK_I),
+            ("sovereign_a", JACK_II),
         ] {
             assert!(param(name, hit, 1).is_some(), "{name}: {hit}");
             assert!(manifest.objects[name].hits.iter().any(|h| h.name == hit));

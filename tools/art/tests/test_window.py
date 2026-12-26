@@ -111,13 +111,15 @@ def test_controls_scale_with_their_object(manifest):
     assert set(rampart.values()) == {'knob_black_r15'} and len(rampart) == 9, 'PRE and POST have a name for each channel'
     regent = strips_of('regent_a')
     assert set(regent.values()) == {'knob_cream_r13_8'} and len(regent) == 8, 'MASTER and LEAD MASTER are two knobs'
+    sovereign = strips_of('sovereign_a')
+    assert set(sovereign.values()) == {'knob_black_r15'} and len(sovereign) == 6
     assert len(strips) == 11
     # an image of the 2x strip fits in deflate's 32 KB window with the one before, which is nearly the same:
     # above that, the file is six times larger; only WHORL's big knob is worth it
     large = {name for name, s in strips.items() if 2 * s['cell'][0] * 2 * s['cell'][1] * 4 > 32768}
     assert large == {'knob_skirt_cream_r24_55'}
     # whole pixels, so that a filmstrip or a lamp is as sharp in every place
-    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a', 'rampart_a', 'regent_a'):
+    for name in ('tn1', 'clamp', 'ember', 'rime', 'whorl', 'wake', 'forge_a', 'rampart_a', 'regent_a', 'sovereign_a'):
         o = objects[name]
         for part in o.get('knobs', []) + o.get('lamps', []) + o.get('toggles', []):
             assert part['cx'] == int(part['cx']) and part['cy'] == int(part['cy']), (name, part)
@@ -293,6 +295,20 @@ def test_regent_takes_the_place_of_forge(manifest):
     for name, knob in (('bright', 'VOLUME'), ('shift', 'TREBLE'), ('deep', 'MASTER')):
         assert pulls[name] == centres[knob], 'the shaft is behind its knob'
     assert {'bright', 'shift', 'deep', 'name'} <= {h['name'] for h in o['hits']}
+
+
+def test_sovereign_takes_the_place_of_forge(manifest):
+    assert rect(manifest, 'sovereign_a') == rect(manifest, 'forge_a')
+    o, forge = manifest['objects']['sovereign_a'], manifest['objects']['forge_a']
+    assert o['input'] == forge['input'], 'the cable does not move'
+    assert len({k['cy'] for k in o['knobs']}) == 1, 'one row'
+    assert [k['label'] for k in o['knobs']] == ['PRESENCE', 'BASS', 'MIDDLE', 'TREBLE', 'MASTER', 'GAIN']
+    assert {lamp['name'] for lamp in o['lamps']} == {'jewel'}
+    zones = {h['name']: h['rect'] for h in o['hits']}
+    assert set(zones) == {'name', 'jack_1', 'jack_2'}
+    (x1, y1, w1, h1), (x2, y2, w2, _) = zones['jack_1'], zones['jack_2']
+    assert (x1 + w1 / 2, y1 + h1 / 2) == pytest.approx(o['input'], abs=.6), 'centred on the input'
+    assert y1 == y2 and x2 + w2 <= x1, 'two inputs, apart'
 
 
 def test_forge_rows_have_even_steps(manifest):

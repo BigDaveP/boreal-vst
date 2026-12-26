@@ -82,6 +82,7 @@ volume. Below are the pedals, then the cabinet and the amp.
 | **I**, **II**, **III** on FORGE | choose the channel; the six large knobs show its settings |
 | **EQ** switch on FORGE and REGENT | turns the graphic EQ on |
 | Click **BRIGHT**, **SHIFT** or **DEEP** on REGENT | pulls the knob above it out, or pushes it back |
+| Click input **I** or **II** on SOVEREIGN | plugs the guitar in there: **I** has more gain, **II** is cleaner and fuller |
 | Drag the microphone | moves it across the cabinet |
 | Scroll on the cabinet, or **Shift** and drag the microphone | moves it closer or farther |
 | Double-click the microphone | puts it back |
@@ -261,6 +262,6 @@ cargo run -p boreal-render --release -- tune --input assets/di/notes/E2.wav
 cargo run -p boreal-render --release -- bench --block 32 --seconds 20
 ```
 
-The settings provided are `clean`, `crunch` and `metal` for FORGE, `rampart` and
-`regent`. `render-all` calibrates each file on its own peak. With `render`,
-`--cal <dBFS>` replaces the `cal_dbfs` of the settings.
+The settings provided are `clean`, `crunch` and `metal` for FORGE, `rampart`,
+`regent` and `sovereign`. `render-all` calibrates each file on its own peak.
+With `render`, `--cal <dBFS>` replaces the `cal_dbfs` of the settings.
