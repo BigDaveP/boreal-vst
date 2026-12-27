@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Boréal
+GenericName=Guitar amps and pedals
+GenericName[fr]=Amplis et pédales de guitare
+Comment=Play guitar through amps, pedals and a cabinet
+Comment[fr]=Jouer de la guitare avec des amplis, des pédales et un cabinet
+Exec=boreal
+Icon=boreal
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=guitar;amp;pedal;guitare;ampli;pédale;

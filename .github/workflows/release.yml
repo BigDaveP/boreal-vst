@@ -1,5 +1,6 @@
-# Release: builds the Windows installer for a `v*` tag, signs it with SignPath Foundation and attaches
-# it to a DRAFT GitHub release (the author publishes it by hand). Without the SignPath secret the
+# Release: builds the installers for a `v*` tag and attaches them to the GitHub release of that tag, or
+# to a DRAFT one if there is none (the author publishes it by hand). SignPath Foundation signs the
+# Windows one; the macOS and Linux ones (unix-installers.yml) are not signed. Without the SignPath secret the
 # workflow still succeeds: it attaches the unsigned installer and logs a warning.
 # What the author does on SignPath's side: .github/SIGNPATH.md.
 #
@@ -181,3 +182,43 @@ jobs:
           }
           gh release upload $env:GITHUB_REF_NAME Boreal-Setup.exe --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
+
+  # The same files and tests as in CI.
+  unix:
+    name: macOS and Linux
+    needs: tests
+    uses: ./.github/workflows/unix-installers.yml
+
+  # After the Windows job, which makes the release if there is none. If one system failed, the other
+  # still gets its installer, and "Re-run failed jobs" adds the one that is missing.
+  attach-unix:
+    name: Attach the macOS and Linux installers
+    needs: [installer, unix]
+    if: ${{ !cancelled() && needs.installer.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: boreal-*-installer*
+          merge-multiple: true
+          path: installers
+
+      # The same names in every release, as Boreal-Setup.exe: links to
+      # releases/latest/download/<name> stay good.
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          missing=0
+          for name in Boreal-Mac.pkg Boreal-Linux.deb Boreal-Linux.tar.gz; do
+            if [ -f "installers/$name" ]; then
+              gh release upload "$GITHUB_REF_NAME" "installers/$name" --clobber
+            else
+              echo "::error::$name was not built"
+              missing=1
+            fi
+          done
+          exit $missing

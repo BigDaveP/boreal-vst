@@ -95,6 +95,11 @@ jobs:
           path: crates/boreal-gui/tests/snapshots/
           if-no-files-found: ignore
 
+  # The .deb, the .tar.gz and the .pkg, installed and opened on several systems.
+  unix-installers:
+    name: installers
+    uses: ./.github/workflows/unix-installers.yml
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

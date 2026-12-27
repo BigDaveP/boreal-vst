@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What the installer shows. The names in capitals are in resources/*.lproj/Localizable.strings. -->
+<installer-gui-script minSpecVersion="2">
+  <title>Boréal</title>
+  <welcome file="welcome.html" mime-type="text/html"/>
+  <license file="LICENSE.txt" mime-type="text/plain"/>
+  <conclusion file="conclusion.html" mime-type="text/html"/>
+  <!-- Both processors: without this, an Apple Silicon Mac would ask for Rosetta. -->
+  <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions><os-version min="11.0"/></allowed-os-versions>
+  </volume-check>
+  <choices-outline>
+    <line choice="app"/>
+    <line choice="vst3"/>
+    <line choice="clap"/>
+  </choices-outline>
+  <choice id="app" title="APP_TITLE" description="APP_DESCRIPTION">
+    <pkg-ref id="io.github.bigdavep.boreal.app.pkg"/>
+  </choice>
+  <choice id="vst3" title="VST3_TITLE" description="VST3_DESCRIPTION">
+    <pkg-ref id="io.github.bigdavep.boreal.vst3.pkg"/>
+  </choice>
+  <choice id="clap" title="CLAP_TITLE" description="CLAP_DESCRIPTION">
+    <pkg-ref id="io.github.bigdavep.boreal.clap.pkg"/>
+  </choice>
+  <pkg-ref id="io.github.bigdavep.boreal.app.pkg" version="@VERSION@">app.pkg</pkg-ref>
+  <pkg-ref id="io.github.bigdavep.boreal.vst3.pkg" version="@VERSION@">vst3.pkg</pkg-ref>
+  <pkg-ref id="io.github.bigdavep.boreal.clap.pkg" version="@VERSION@">clap.pkg</pkg-ref>
+</installer-gui-script>

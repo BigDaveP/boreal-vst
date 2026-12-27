@@ -1,0 +1,138 @@
+# The macOS and Linux installers: builds them, then installs, opens and removes each one. Called by
+# ci.yml (to test them) and by release.yml (to attach them to the release). Nothing is signed by Apple.
+name: macOS and Linux installers
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Every action is pinned to a commit, as in release.yml: its files go in the release.
+jobs:
+  linux:
+    name: Linux installers
+    runs-on: ubuntu-latest
+    # An old distribution, on purpose: a program runs on the glibc it was built with or a newer one.
+    # Ubuntu 22.04 has 2.35, which covers Debian 12, Mint 21 and Fedora 36, and what came after.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # libasound2-dev is linked; the rest, see ci.yml.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git \
+            pkg-config libasound2-dev libx11-xcb-dev libxcursor-dev libgl-dev
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The toolchain is pinned in rust-toolchain.toml; the container has no rustup.
+      - name: Install Rust toolchain
+        run: |
+          curl -fsSL --proto '=https' https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: |
+          cargo xtask bundle boreal-plugin --release
+          cargo build -p boreal-app --release
+          cp target/release/Boreal target/bundled/Boreal
+
+      - name: Installers
+        run: installer/linux/build.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: boreal-linux-installers
+          path: target/installer/Boreal-Linux.*
+          if-no-files-found: error
+
+  linux-test:
+    name: Linux installers on ${{ matrix.image }}
+    needs: linux
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", kind: deb }
+          - { image: "ubuntu:26.04", kind: deb }
+          - { image: "debian:12", kind: deb }
+          - { image: "fedora:latest", kind: tar }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # What a desktop already has, for the archive; the .deb must bring its own. Mesa and EGL draw
+      # in the virtual screen (Xvfb).
+      - name: Install a virtual screen
+        run: |
+          if [ "${{ matrix.kind }}" = deb ]; then
+            apt-get update
+            apt-get install -y --no-install-recommends xvfb x11-utils libegl1 libgl1-mesa-dri python3 desktop-file-utils
+          else
+            dnf install -y xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libEGL mesa-libGL \
+              alsa-lib libX11-xcb libXcursor python3 desktop-file-utils tar gzip
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: boreal-linux-installers
+          path: target/installer
+
+      - name: Install, open, remove
+        run: installer/linux/test-install.sh ${{ matrix.kind }} "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+  macos:
+    name: macOS installer
+    runs-on: macos-latest
+    env:
+      # What Info.plist and distribution.xml promise.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The toolchain is pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: |
+          cargo xtask bundle-universal boreal-plugin --release
+          cargo build -p boreal-app --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+          lipo -create -output target/bundled/Boreal \
+            target/aarch64-apple-darwin/release/Boreal target/x86_64-apple-darwin/release/Boreal
+
+      - name: Installer
+        run: installer/macos/build.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+      - name: Install, open, install again
+        run: installer/macos/test-install.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: boreal-mac-installer
+          path: target/installer/Boreal-Mac.pkg
+          if-no-files-found: error

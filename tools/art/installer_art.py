@@ -1,8 +1,9 @@
-"""Art for the Windows installer (task 10): the wizard's side and small images and the icon.
+"""Art for the installers (task 10): the Windows wizard's side and small images, and the icon.
 
 `export.py` writes these as SVG in `<out>/installer/`; `cargo xtask art` rasterises them at 1x into
 `installer/assets/`: `.bmp` for the wizard (Inno Setup picks the size that fits the screen's scale,
-100 % to 200 %) and one multi-size `boreal.ico` (16 to 256). Only the project's own drawings: the
+100 % to 200 %), one multi-size `boreal.ico` (16 to 256), `boreal.icns` for macOS and
+`icon-<size>.png` for Linux. Only the project's own drawings: the
 enamel plate on dark tolex (wizard) and the logo's icon.
 """
 from logo5 import logo_a2
@@ -11,7 +12,8 @@ from logo6 import icon6
 # Inno Setup 6 sizes (WizardImageFile / WizardSmallImageFile) for 100, 125, 150, 175 and 200 % scaling.
 WIZARD_LARGE = [(164, 314), (192, 386), (246, 459), (273, 556), (328, 604)]
 WIZARD_SMALL = [(55, 55), (64, 68), (83, 80), (92, 97), (110, 106)]
-ICON_SIZES = [16, 24, 32, 48, 64, 128, 256]
+# 512 and 1024 are for macOS and Linux: an .ico stops at 256.
+ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024]
 
 
 def f(v):
