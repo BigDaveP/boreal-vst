@@ -14,11 +14,11 @@ Free. Installs the application and the plugins. [How to install](#install)
 ![Boréal's window: six pedals, a 4x12 cabinet with its microphone, and the FORGE amp](docs/images/window.webp)
 
 Boréal runs as a **VST3** and **CLAP** plugin, and as a **standalone
-application** that needs no DAW. Windows is the main platform; macOS and Linux
-builds come out of the same CI.
+application** that needs no DAW. It runs on Windows, macOS and
+Linux; Windows is the main platform.
 
 > [!NOTE]
-> This is an early version. The installer is not signed yet, and Boréal still
+> This is an early version. The installers are not signed yet, and Boréal still
 > has to be tried in more DAWs and with more sound cards. [Status](#status) has
 > the details.
 
@@ -73,11 +73,28 @@ Your project keeps a full copy, so it sounds the same on another computer.
 3. Open **Boréal** from the Start menu to play right away, or rescan the
    plugins in your DAW.
 
-### macOS and Linux
+### macOS
 
-There is no installer yet. You can [build from source](#build-from-source), or
-sign in to GitHub and take the `boreal-macos` or `boreal-linux` artifact of a
-successful [CI run](https://github.com/BigDaveP/boreal-vst/actions/workflows/ci.yml).
+For Apple Silicon and Intel, macOS 11 or newer.
+
+1. **[Download the installer](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Mac.pkg)** and open it.
+2. macOS blocks it, because it is not signed by Apple yet. Open **System
+   Settings**, then **Privacy & Security**, scroll down and choose **Open
+   Anyway**.
+3. Open **Boreal** from the Applications folder to play right away, or rescan
+   the plugins in your DAW. When macOS asks for the microphone, say yes: that
+   is how Boréal hears your guitar.
+
+### Linux
+
+For 64-bit Intel and AMD processors, with glibc 2.35 or newer.
+
+- **Ubuntu 22.04, Debian 12, Mint 21 and newer**:
+  [download the .deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb), then open it, or run
+  `sudo apt install ./Boreal-Linux.deb`.
+- **Other distributions**:
+  [download the archive](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.tar.gz),
+  unpack it and run `./install.sh`. Everything goes in your home folder.
 
 The [manual](docs/manual.md#installing-by-hand) covers installing by hand.
 
@@ -123,7 +140,7 @@ to build the installer.
 | `crates/boreal-web` | the engine as WebAssembly, for the website |
 | `pedals/` | Boréal's pedals made of blocks |
 | `tools/art/` | the scripts that draw the interface |
-| `installer/` | the Windows installer |
+| `installer/` | the Windows, macOS and Linux installers |
 | `docs/` | the manual, the pedal standard and the design notes |
 
 ## Contributing
@@ -158,7 +175,7 @@ English.
 | **Works** | four amps, six pedals, the cabinet and its movable microphone, factory presets, the tuner, L'atelier, the standalone application |
 | **Tested** | automated tests on Windows, macOS and Linux, plus the CLAP and VST3 validators |
 | **Still to try** | the current build in a real DAW, and with real audio hardware and ASIO. An earlier version was checked in REAPER |
-| **Planned** | more pedals, delay and reverb, saving your own presets, a signed installer, an installer for macOS |
+| **Planned** | more pedals, delay and reverb, saving your own presets, signed installers |
 
 Boréal itself adds less than 1 ms of latency, which it reports to the host. A
 pedal from L'atelier that saturates adds a little more.

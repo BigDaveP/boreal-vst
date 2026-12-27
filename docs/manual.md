@@ -27,8 +27,18 @@ rights:
 - `Boreal.vst3`, which is a folder, to `C:\Program Files\Common Files\VST3`;
 - `Boreal.clap` to `C:\Program Files\Common Files\CLAP`.
 
-The macOS and Linux artifacts have no installer. Copy the plugins to your
-system's usual VST3 and CLAP folders. The macOS build is not signed by Apple.
+macOS and Linux have installers too ([README](../README.md#install)). By hand,
+from the `boreal-macos` and `boreal-linux` artifacts, the folders are:
+
+| | VST3 | CLAP |
+|---|---|---|
+| macOS | `/Library/Audio/Plug-Ins/VST3` | `/Library/Audio/Plug-Ins/CLAP` |
+| Linux | `~/.vst3` | `~/.clap` |
+
+To uninstall on macOS, put `Boreal` from the Applications folder in the trash,
+and `Boreal.vst3` and `Boreal.clap` from the two folders above. On Linux, run
+`sudo apt remove boreal`, or the archive's `./uninstall.sh`. Your settings and
+your pedals stay.
 
 Then rescan the plugins in your DAW.
 

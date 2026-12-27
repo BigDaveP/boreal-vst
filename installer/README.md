@@ -1,4 +1,8 @@
-# Installeur Windows de Boréal
+# Installeurs de Boréal
+
+Windows ci-dessous ; [macOS](#macos) et [Linux](#linux) à la fin.
+
+## Windows
 
 Inno Setup 6, assistant en **français et en anglais** (la langue se choisit au premier écran).
 
@@ -34,6 +38,22 @@ La version doit être numérique (`x.y.z`) : les informations de version du `.ex
 ## Signature
 
 Les installeurs des tags `v*` sont signés par SignPath Foundation (`.github/workflows/release.yml`, étapes de l'auteur dans `.github/SIGNPATH.md`). Ceux de la CI ne sont pas signés.
+
+## macOS
+
+`macos/build.sh <version>` construit `target/installer/Boreal-Mac.pkg`, universel (Apple Silicon et Intel), en français et en anglais selon la langue du Mac, avec trois composants : l'application (`/Applications/Boreal.app`), le VST3 et le CLAP (`/Library/Audio/Plug-Ins/`). `macos/test-install.sh` l'installe, ouvre l'application, réinstalle par-dessus, puis installe le VST3 seul. Il change le système : seulement sur une machine de CI.
+
+Rien n'est signé par Apple, donc macOS bloque l'ouverture jusqu'à **Ouvrir quand même**. Signer demande un compte Apple Developer payant, deux certificats (Developer ID Application et Developer ID Installer) et la notarisation.
+
+`Info.plist` contient `NSMicrophoneUsageDescription` : sans cette phrase, macOS ne donne aucun son à l'application.
+
+## Linux
+
+`linux/build.sh <version>` construit `Boreal-Linux.deb` (Ubuntu, Debian, Mint, pour tous les comptes) et `Boreal-Linux.tar.gz` (les autres distributions, dans le dossier personnel, avec `install.sh` et `uninstall.sh`). `linux/test-install.sh deb|tar <version>` installe, ouvre et désinstalle.
+
+Un programme demande la glibc de la machine qui l'a construit, ou une plus récente : la CI construit donc dans Ubuntu 22.04 (glibc 2.35).
+
+Le workflow `unix-installers.yml` construit et essaie les installeurs macOS et Linux, pour `ci.yml` comme pour `release.yml`. Les noms des fichiers ne changent jamais : le README et le site y mènent.
 
 ## Quand la CI tourne
 
