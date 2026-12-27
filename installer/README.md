@@ -41,7 +41,7 @@ Les installeurs des tags `v*` sont signés par SignPath Foundation (`.github/wor
 
 ## macOS
 
-`macos/build.sh <version>` construit `target/installer/Boreal-Mac.pkg`, universel (Apple Silicon et Intel), en français et en anglais selon la langue du Mac, avec trois composants : l'application (`/Applications/Boreal.app`), le VST3 et le CLAP (`/Library/Audio/Plug-Ins/`). `macos/test-install.sh` l'installe, ouvre l'application, réinstalle par-dessus, puis installe le VST3 seul. Il change le système : seulement sur une machine de CI. Les machines Apple Silicon de GitHub n'ont pas de processeur graphique : la fenêtre n'y est pas essayée, seulement sur Intel.
+`macos/build.sh <version>` construit `target/installer/Boreal-Mac.pkg`, universel (Apple Silicon et Intel), en français et en anglais selon la langue du Mac, avec trois composants : l'application (`/Applications/Boreal.app`), le VST3 et le CLAP (`/Library/Audio/Plug-Ins/`). `macos/test-install.sh` l'installe, ouvre l'application, réinstalle par-dessus, puis installe le VST3 seul. Il change le système : seulement sur une machine de CI. Les Mac de GitHub n'ont pas de processeur graphique : `macos/software-gl.m` y fait dessiner la fenêtre par logiciel, pour l'essai seulement.
 
 Rien n'est signé par Apple, donc macOS bloque l'ouverture jusqu'à **Ouvrir quand même**. Signer demande un compte Apple Developer payant, deux certificats (Developer ID Application et Developer ID Installer) et la notarisation.
 
