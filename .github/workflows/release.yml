@@ -189,12 +189,11 @@ jobs:
     needs: tests
     uses: ./.github/workflows/unix-installers.yml
 
-  # After the Windows job, which makes the release if there is none. If one system failed, the other
-  # still gets its installer, and "Re-run failed jobs" adds the one that is missing.
+  # After the Windows job, which makes the release if there is none, and only if every installer passed
+  # its tests. If a runner was missing, "Re-run failed jobs" in the Actions tab finishes the work.
   attach-unix:
     name: Attach the macOS and Linux installers
     needs: [installer, unix]
-    if: ${{ !cancelled() && needs.installer.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # the release
@@ -212,13 +211,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          missing=0
-          for name in Boreal-Mac.pkg Boreal-Linux.deb Boreal-Linux.tar.gz; do
-            if [ -f "installers/$name" ]; then
-              gh release upload "$GITHUB_REF_NAME" "installers/$name" --clobber
-            else
-              echo "::error::$name was not built"
-              missing=1
-            fi
-          done
-          exit $missing
+          cd installers
+          gh release upload "$GITHUB_REF_NAME" Boreal-Mac.pkg Boreal-Linux.deb Boreal-Linux.tar.gz --clobber
