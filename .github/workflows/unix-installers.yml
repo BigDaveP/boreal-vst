@@ -4,6 +4,11 @@ name: macOS and Linux installers
 
 on:
   workflow_call:
+    inputs:
+      apple-silicon:
+        description: Also try the macOS installer on Apple Silicon, whose runners are often missing.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -142,7 +147,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel] # Apple Silicon, Intel
+        # macos-latest is Apple Silicon.
+        os: ${{ fromJSON(inputs.apple-silicon && '["macos-15-intel", "macos-latest"]' || '["macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

@@ -27,6 +27,17 @@ path, symbol = sys.argv[1:]
 getattr(ctypes.CDLL(path), symbol)
 PY
 }
+# Boréal draws with the graphics processor. Every Mac has one, but not GitHub's virtual Apple Silicon
+# machines: there the application stops with "NSOpenGLPixelFormat initialization failed".
+has_graphics() {
+  cat > "$work/gl.swift" <<'SWIFT'
+import AppKit
+let wanted = [NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersion3_2Core, NSOpenGLPFAAccelerated, 0]
+exit(NSOpenGLPixelFormat(attributes: wanted.map { UInt32($0) }) == nil ? 1 : 0)
+SWIFT
+  swiftc -suppress-warnings "$work/gl.swift" -o "$work/gl" || { echo "FAILED: gl.swift" >&2; exit 1; }
+  "$work/gl"
+}
 stays_open() { # as the Finder opens it; it must still run after a few seconds
   if open "$app" && sleep 8 && pgrep -f "$app/Contents/MacOS/Boreal" >/dev/null; then
     pkill -f "$app/Contents/MacOS/Boreal"
@@ -53,7 +64,14 @@ done
 check "the VST3 loads" loads "$vst3/Contents/MacOS/Boreal" GetPluginFactory
 check "the CLAP loads" loads "$clap/Contents/MacOS/Boreal" clap_entry
 check "macOS can ask for the microphone" test -n "$(field "$app" NSMicrophoneUsageDescription)"
-check "the application stays open" stays_open
+if has_graphics; then
+  check "the application stays open" stays_open
+else
+  echo "::warning::This machine has no graphics processor: the application was NOT opened."
+  # What can be checked: it runs as far as its window.
+  "$app/Contents/MacOS/Boreal" 2> "$work/said" || true
+  check "the application runs as far as its window" grep -q NSOpenGLPixelFormat "$work/said"
+fi
 
 echo "== again, over a damaged copy that was moved"
 sudo mv "$app" /Applications/Moved.app

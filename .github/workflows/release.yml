@@ -183,11 +183,14 @@ jobs:
           gh release upload $env:GITHUB_REF_NAME Boreal-Setup.exe --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
 
-  # The same files and tests as in CI.
+  # The same files and tests as in CI, which has already tried this commit on Apple Silicon: a runner
+  # that never comes must not keep the installers out of the release.
   unix:
     name: macOS and Linux
     needs: tests
     uses: ./.github/workflows/unix-installers.yml
+    with:
+      apple-silicon: false
 
   # After the Windows job, which makes the release if there is none, and only if every installer passed
   # its tests. If a runner was missing, "Re-run failed jobs" in the Actions tab finishes the work.
