@@ -28,10 +28,16 @@ getattr(ctypes.CDLL(path), symbol)
 PY
 }
 stays_open() { # as the Finder opens it; it must still run after a few seconds
-  open "$app" || return 1
-  sleep 8
-  pgrep -f "$app/Contents/MacOS/Boreal" >/dev/null || return 1
-  pkill -f "$app/Contents/MacOS/Boreal"
+  if open "$app" && sleep 8 && pgrep -f "$app/Contents/MacOS/Boreal" >/dev/null; then
+    pkill -f "$app/Contents/MacOS/Boreal"
+    return 0
+  fi
+  echo "--- what it says, started directly" >&2
+  "$app/Contents/MacOS/Boreal" >&2 &
+  sleep 5
+  kill $! 2>/dev/null || true
+  find ~/Library/Logs/DiagnosticReports -name 'Boreal*' -exec head -c 6000 {} + >&2 2>/dev/null || true
+  return 1
 }
 
 for path in "$app" "$vst3" "$clap"; do check "not there yet: $path" gone "$path"; done
