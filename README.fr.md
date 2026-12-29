@@ -71,11 +71,36 @@ téléchargez l'artefact `boreal-windows`. Décompressez-le, puis copiez :
 
 Il faut les droits d'administrateur pour écrire dans ces dossiers.
 
-### macOS et Linux
+### macOS
 
-La CI publie aussi `boreal-macos` et `boreal-linux`, sans installeur. Le
-plugin pour macOS n'est pas signé par Apple. Windows reste la cible
-principale.
+Pour Apple Silicon et Intel, macOS 11 ou plus récent.
+
+1. **[Téléchargez l'installeur](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Mac.pkg)** et ouvrez-le.
+2. macOS le bloque, parce qu'il n'est pas encore signé par Apple. Ouvrez
+   **Réglages Système**, puis **Confidentialité et sécurité**, descendez et
+   cliquez sur **Ouvrir quand même**.
+3. Ouvrez **Boreal** dans le dossier Applications pour jouer tout de suite, ou
+   relancez la recherche de plugins dans votre logiciel. Quand macOS demande
+   l'accès au micro, acceptez : c'est ainsi que Boréal entend la guitare.
+
+Pour désinstaller, mettez à la corbeille `Boreal` (dossier Applications),
+`/Library/Audio/Plug-Ins/VST3/Boreal.vst3` et
+`/Library/Audio/Plug-Ins/CLAP/Boreal.clap`.
+
+### Linux
+
+Pour les processeurs Intel et AMD de 64 bits, avec glibc 2.35 ou plus récent.
+
+- **Ubuntu 22.04, Debian 12, Mint 21 et plus récents** :
+  [téléchargez le .deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb), puis ouvrez-le, ou lancez
+  `sudo apt install ./Boreal-Linux.deb`. Pour désinstaller :
+  `sudo apt remove boreal`.
+- **Autres distributions** :
+  [téléchargez l'archive](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.tar.gz),
+  décompressez-la et lancez `./install.sh`. Tout va dans votre dossier
+  personnel ; `./uninstall.sh` l'enlève.
+
+Windows reste la cible principale.
 
 ## Quel format pour quel logiciel
 
@@ -351,7 +376,7 @@ Sous Windows, `--features asio` ajoute les pilotes ASIO à l'application. La
 compilation télécharge alors le SDK de Steinberg, offert sous GPL v3, et
 demande LLVM.
 
-Pour construire l'installeur Windows, voir
+Pour construire les installeurs, voir
 [installer/README.md](installer/README.md).
 
 ### Les images

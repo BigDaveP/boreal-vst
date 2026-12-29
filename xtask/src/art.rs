@@ -6,9 +6,10 @@
 //! written: the tree is regenerated in a temporary folder and compared byte
 //! for byte with the committed one.
 //!
-//! The Windows installer's images (`export.py` writes them in `installer/`)
+//! The installers' images (`export.py` writes them in `installer/`)
 //! are rasterised at 1x into `installer/assets/`: one `.bmp` per Inno Setup
-//! wizard size and a multi-size `boreal.ico`.
+//! wizard size, a multi-size `boreal.ico`, and the same icon for macOS
+//! (`boreal.icns`) and Linux (`icon-<size>.png`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -90,7 +91,8 @@ fn build(root: &Path, scratch: &Path) -> Result<(Tree, Tree), String> {
 }
 
 /// The installer's images: `wizard-*.svg` become 24-bit BMPs over white,
-/// `icon-<size>.svg` become the entries of one `boreal.ico`.
+/// `icon-<size>.svg` become the entries of `boreal.ico` and `boreal.icns`,
+/// and the PNGs of Linux's icon theme.
 fn installer_assets(dir: &Path) -> Result<Tree, String> {
     let mut svgs: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -123,8 +125,54 @@ fn installer_assets(dir: &Path) -> Result<Tree, String> {
     if icons.is_empty() {
         return Err("export.py wrote no installer icon".into());
     }
-    tree.insert("boreal.ico".to_string(), encode_ico(&icons)?);
+    let small: Vec<(u32, Pixmap)> = icons.iter().filter(|(s, _)| *s <= 256).cloned().collect();
+    tree.insert("boreal.ico".to_string(), encode_ico(&small)?);
+    tree.insert("boreal.icns".to_string(), encode_icns(&icons)?);
+    for (size, pixmap) in &icons {
+        if LINUX_ICONS.contains(size) {
+            tree.insert(format!("icon-{size}.png"), png(pixmap)?);
+        }
+    }
     Ok(tree)
+}
+
+/// The sizes of the freedesktop icon theme that the Linux packages install.
+const LINUX_ICONS: [u32; 5] = [48, 64, 128, 256, 512];
+
+/// The images of an ICNS that hold a PNG: their type, and their size in
+/// pixels. The `@2x` ones share their pixels with the size above.
+const ICNS: [(&[u8; 4], u32); 8] = [
+    (b"ic11", 32),   // 16 @2x
+    (b"ic12", 64),   // 32 @2x
+    (b"ic07", 128),  // 128
+    (b"ic13", 256),  // 128 @2x
+    (b"ic08", 256),  // 256
+    (b"ic14", 512),  // 256 @2x
+    (b"ic09", 512),  // 512
+    (b"ic10", 1024), // 512 @2x
+];
+
+fn png(pixmap: &Pixmap) -> Result<Vec<u8>, String> {
+    pixmap.encode_png().map_err(|e| e.to_string())
+}
+
+/// The macOS icon: a header, then each PNG after its type and length.
+fn encode_icns(icons: &[(u32, Pixmap)]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    for (kind, size) in ICNS {
+        let (_, pixmap) = icons
+            .iter()
+            .find(|(s, _)| *s == size)
+            .ok_or(format!("no icon of {size} px for macOS"))?;
+        let data = png(pixmap)?;
+        body.extend_from_slice(kind);
+        body.extend_from_slice(&(data.len() as u32 + 8).to_be_bytes());
+        body.extend_from_slice(&data);
+    }
+    let mut out = b"icns".to_vec();
+    out.extend_from_slice(&(body.len() as u32 + 8).to_be_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
 }
 
 /// A 24-bit BMP, composited over white (Inno Setup's wizard images have no
@@ -446,6 +494,28 @@ mod tests {
             u32_at(&ico, last + 8) as usize + u32_at(&ico, last + 12) as usize,
             ico.len()
         );
+    }
+
+    #[test]
+    fn icns_holds_a_png_of_every_size() {
+        let icons: Vec<(u32, Pixmap)> = [32u32, 64, 128, 256, 512, 1024]
+            .iter()
+            .map(|&s| (s, red(s, s)))
+            .collect();
+        let icns = encode_icns(&icons).unwrap();
+        let len = |at: usize| u32::from_be_bytes(icns[at..at + 4].try_into().unwrap()) as usize;
+        assert_eq!(&icns[..4], b"icns");
+        assert_eq!(len(4), icns.len());
+        let mut at = 8;
+        for (kind, size) in ICNS {
+            assert_eq!(&icns[at..at + 4], kind);
+            assert_eq!(&icns[at + 8..at + 16], b"\x89PNG\r\n\x1a\n");
+            // The width, first field of the PNG's header.
+            assert_eq!(len(at + 24), size as usize);
+            at += len(at + 4);
+        }
+        assert_eq!(at, icns.len());
+        assert!(encode_icns(&icons[1..]).is_err());
     }
 
     #[test]

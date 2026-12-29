@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The application's. build.sh writes the version. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Boreal</string>
+  <key>CFBundleIconFile</key><string>boreal</string>
+  <key>CFBundleIdentifier</key><string>io.github.bigdavep.boreal</string>
+  <key>CFBundleName</key><string>Boréal</string>
+  <key>CFBundleDisplayName</key><string>Boréal</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>CFBundleVersion</key><string>0.0.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>fr</string></array>
+  <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Copyright (C) 2026 BigDaveP</string>
+  <!-- macOS shows this when Boréal first opens an input; without it, the guitar is silent. -->
+  <key>NSMicrophoneUsageDescription</key><string>Boréal plays the guitar plugged into your sound card.</string>
+</dict>
+</plist>

@@ -1,0 +1,6 @@
+"APP_TITLE" = "Boréal seul";
+"APP_DESCRIPTION" = "L'application, qui joue sans logiciel de musique. Dans le dossier Applications.";
+"VST3_TITLE" = "Plugin VST3";
+"VST3_DESCRIPTION" = "Pour Ableton Live, Bitwig, Cubase, FL Studio, REAPER, Studio One et d'autres.";
+"CLAP_TITLE" = "Plugin CLAP";
+"CLAP_DESCRIPTION" = "Pour Bitwig, FL Studio, REAPER et d'autres.";
