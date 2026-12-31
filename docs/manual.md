@@ -36,8 +36,10 @@ from the `boreal-macos` and `boreal-linux` artifacts, the folders are:
 | Linux | `~/.vst3` | `~/.clap` |
 
 To uninstall on macOS, put `Boreal` from the Applications folder in the trash,
-and `Boreal.vst3` and `Boreal.clap` from the two folders above. On Linux, run
-`sudo apt remove boreal`, or the archive's `./uninstall.sh`. Your settings and
+and `Boreal.vst3` and `Boreal.clap` from the two folders above. On Linux, remove
+the package `boreal` (`sudo apt remove boreal`, `sudo dnf remove boreal`,
+`sudo zypper remove boreal` or `sudo pacman -R boreal`), or run the archive's
+`./uninstall.sh`. Your settings and
 your pedals stay.
 
 Then rescan the plugins in your DAW.

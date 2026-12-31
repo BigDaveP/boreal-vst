@@ -2,12 +2,14 @@
 # Installs, opens and removes Boréal on a machine made for it (a CI container: it changes the system).
 #
 #   installer/linux/test-install.sh deb 0.1.0      Boreal-Linux.deb, with apt, as root
+#   installer/linux/test-install.sh rpm 0.1.0      Boreal-Linux.rpm, with dnf or zypper, as root
+#   installer/linux/test-install.sh arch 0.1.0     Boreal-Linux.pkg.tar.zst, with pacman, as root
 #   installer/linux/test-install.sh tar 0.1.0      Boreal-Linux.tar.gz
 #
 # Needs target/installer/ (build.sh), Xvfb, xwininfo and python3.
 set -euo pipefail
 
-kind="${1:?deb or tar}"
+kind="${1:?deb, rpm, arch or tar}"
 version="${2:?version}"
 out="$(cd "$(dirname "$0")/../.." && pwd)/target/installer"
 work="$(mktemp -d)"
@@ -66,15 +68,43 @@ absent() {
   check "the settings are still there" grep -q marker "$HOME/.config/Boreal/keep.txt"
 }
 
+system_checks() {
+  checks /usr/lib/vst3 /usr/lib/clap /usr/bin/boreal /usr/share/applications/boreal.desktop /usr/share/icons
+}
+system_absent() {
+  absent /usr/lib/vst3/Boreal.vst3 /usr/lib/clap/Boreal.clap /usr/bin/boreal /usr/share/applications/boreal.desktop
+}
+
 case "$kind" in
   deb)
     cp "$out/Boreal-Linux.deb" /tmp/Boreal-Linux.deb # apt's own user reads it from here
     apt-get install -y --no-install-recommends /tmp/Boreal-Linux.deb
     check "version $version" test "$(dpkg-query -W -f '${Version}' boreal)" = "$version"
-    checks /usr/lib/vst3 /usr/lib/clap /usr/bin/boreal /usr/share/applications/boreal.desktop /usr/share/icons
+    system_checks
     apt-get install -y --reinstall /tmp/Boreal-Linux.deb
     apt-get remove -y boreal
-    absent /usr/lib/vst3/Boreal.vst3 /usr/lib/clap/Boreal.clap /usr/bin/boreal /usr/share/applications/boreal.desktop
+    system_absent
+    ;;
+  rpm)
+    # The commands of the manual.
+    if command -v dnf >/dev/null; then
+      dnf install -y "$out/Boreal-Linux.rpm"
+    else
+      zypper --non-interactive install --allow-unsigned-rpm "$out/Boreal-Linux.rpm"
+    fi
+    check "version $version" test "$(rpm -q --qf '%{VERSION}' boreal)" = "$version"
+    check "every file is as it was packed" rpm -V boreal
+    system_checks
+    if command -v dnf >/dev/null; then dnf remove -y boreal; else zypper --non-interactive remove boreal; fi
+    system_absent
+    ;;
+  arch)
+    pacman -U --noconfirm "$out/Boreal-Linux.pkg.tar.zst"
+    check "version $version" test "$(pacman -Q boreal)" = "boreal $version-1"
+    check "every file is as it was packed" pacman -Qkk boreal
+    system_checks
+    pacman -R --noconfirm boreal
+    system_absent
     ;;
   tar)
     tar -C "$work" -xzf "$out/Boreal-Linux.tar.gz"
@@ -92,6 +122,6 @@ case "$kind" in
     absent "$HOME/.vst3/Boreal.vst3" "$HOME/.clap/Boreal.clap" "$HOME/.local/bin/boreal" \
       "$HOME/.local/share/applications/boreal.desktop"
     ;;
-  *) echo "deb or tar, not '$kind'" >&2; exit 2 ;;
+  *) echo "deb, rpm, arch or tar, not '$kind'" >&2; exit 2 ;;
 esac
 echo "The $kind installs, opens and uninstalls."

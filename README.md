@@ -89,10 +89,17 @@ For Apple Silicon and Intel, macOS 11 or newer.
 
 For 64-bit Intel and AMD processors, with glibc 2.35 or newer.
 
-- **Ubuntu 22.04, Debian 12, Mint 21 and newer**:
-  [download the .deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb), then open it, or run
-  `sudo apt install ./Boreal-Linux.deb`.
-- **Other distributions**:
+Download the file for your system, then run its command in the folder where it
+landed. The .deb also installs when you open it.
+
+| System | File | Command |
+|---|---|---|
+| Ubuntu 22.04, Debian 12, Mint 21 and newer | [.deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb) | `sudo apt install ./Boreal-Linux.deb` |
+| Fedora | [.rpm](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.rpm) | `sudo dnf install ./Boreal-Linux.rpm` |
+| openSUSE Leap 16, Tumbleweed | [.rpm](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.rpm) | `sudo zypper install --allow-unsigned-rpm ./Boreal-Linux.rpm` |
+| Arch, Manjaro, EndeavourOS, CachyOS | [.pkg.tar.zst](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.pkg.tar.zst) | `sudo pacman -U ./Boreal-Linux.pkg.tar.zst` |
+
+- **Any other distribution**:
   [download the archive](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.tar.gz),
   unpack it and run `./install.sh`. Everything goes in your home folder.
 
