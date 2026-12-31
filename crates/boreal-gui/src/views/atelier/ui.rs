@@ -172,7 +172,7 @@ pub fn edit(
 }
 
 /// A short text of `most` letters at most, on as many lines as `rect` holds.
-pub fn note(
+pub fn sentence(
     scene: &Scene,
     name: &str,
     rect: Rect,

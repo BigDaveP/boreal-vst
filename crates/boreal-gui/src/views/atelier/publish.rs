@@ -5,7 +5,7 @@ use super::super::browser::{BG_300, INK_100, INK_200, text};
 use super::super::settings::EMBER_500;
 use super::home::Column;
 use super::panel::{kind, name, paint, title};
-use super::ui::{self, Line, button, draw, note, paragraph, pick};
+use super::ui::{self, Line, button, draw, paragraph, pick, sentence};
 use super::{Action, Look};
 use crate::app::{BOLD, MEDIUM};
 use crate::atelier::{Open, Shown, starts};
@@ -174,7 +174,7 @@ pub fn show(
         "Thick and rough, about to break.",
     ][l];
     let mut words = market::about(&open.work).to_owned();
-    if note(scene, "about", rect, label, hint, ABOUT, &mut words).changed() {
+    if sentence(scene, "about", rect, label, hint, ABOUT, &mut words).changed() {
         open.put("about", look.now, |w| market::set_about(w, &words));
     }
     y += 96.0;
