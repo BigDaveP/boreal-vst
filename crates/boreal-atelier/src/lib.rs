@@ -7,12 +7,14 @@
 
 pub mod library;
 mod made;
+pub mod market;
 pub mod online;
 pub mod parts;
 mod work;
 
 pub use library::{Draft, Library};
 pub use made::{Control, Face, Made, PAINTS, Paint, RAW, Stroke};
+pub use market::{Item, Market, Refusal, Sending, Sent, State};
 pub use online::{Account, Bench, OnBench, Seen, Workshop, key_in};
 pub use work::{
     Bound, Curve, Error, KNOBS, LABEL, NAME, TRIM, TRIMS, Taper, Values, Work, number_at, printed,

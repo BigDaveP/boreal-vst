@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Draft {
     /// The pedal it was copied from.
     pub from: String,
-    /// What the marketplace calls it, once sent from the website.
+    /// What the marketplace calls it, once sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<String>,
     /// When it last changed, in milliseconds since 1970.
@@ -245,6 +245,21 @@ impl Library {
             },
         };
         self.keep(id, draft)
+    }
+
+    /// The marketplace calls the pedal `id` by the name `sent` from now on.
+    pub fn set_sent(&mut self, id: &str, sent: &str) -> io::Result<()> {
+        match self.drafts.get(id) {
+            Some(d) if d.sent.as_deref() != Some(sent) => {
+                let draft = Draft {
+                    sent: Some(sent.to_owned()),
+                    touched: now().max(d.touched + 1),
+                    ..d.clone()
+                };
+                self.keep(id, draft)
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn delete(&mut self, id: &str) -> io::Result<()> {
