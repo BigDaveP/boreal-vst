@@ -55,6 +55,6 @@ if [ -n "$missing" ]; then
       "Il manque ces bibliothèques à l'application, à installer avec ta distribution : $missing"
 fi
 if [ -e /usr/lib/vst3/Boreal.vst3 ]; then
-  say "Boréal is also installed from the .deb package: remove one of the two (sudo apt remove boreal), or your DAW may show it twice." \
-      "Boréal est aussi installé par le paquet .deb : enlève l'un des deux (sudo apt remove boreal), sinon ton logiciel pourrait l'afficher deux fois."
+  say "Boréal is also installed from a package: remove one of the two (the package is named boreal), or your DAW may show it twice." \
+      "Boréal est aussi installé par un paquet : enlève l'un des deux (le paquet s'appelle boreal), sinon ton logiciel pourrait l'afficher deux fois."
 fi

@@ -91,10 +91,19 @@ Pour désinstaller, mettez à la corbeille `Boreal` (dossier Applications),
 
 Pour les processeurs Intel et AMD de 64 bits, avec glibc 2.35 ou plus récent.
 
-- **Ubuntu 22.04, Debian 12, Mint 21 et plus récents** :
-  [téléchargez le .deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb), puis ouvrez-le, ou lancez
-  `sudo apt install ./Boreal-Linux.deb`. Pour désinstaller :
-  `sudo apt remove boreal`.
+Téléchargez le fichier de votre système, puis lancez sa commande dans le dossier
+où il se trouve. Le .deb s'installe aussi en l'ouvrant.
+
+| Système | Fichier | Commande |
+|---|---|---|
+| Ubuntu 22.04, Debian 12, Mint 21 et plus récents | [.deb](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.deb) | `sudo apt install ./Boreal-Linux.deb` |
+| Fedora | [.rpm](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.rpm) | `sudo dnf install ./Boreal-Linux.rpm` |
+| openSUSE Leap 16, Tumbleweed | [.rpm](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.rpm) | `sudo zypper install --allow-unsigned-rpm ./Boreal-Linux.rpm` |
+| Arch, Manjaro, EndeavourOS, CachyOS | [.pkg.tar.zst](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.pkg.tar.zst) | `sudo pacman -U ./Boreal-Linux.pkg.tar.zst` |
+
+Pour désinstaller : `sudo apt remove boreal`, `sudo dnf remove boreal`,
+`sudo zypper remove boreal` ou `sudo pacman -R boreal`.
+
 - **Autres distributions** :
   [téléchargez l'archive](https://github.com/BigDaveP/boreal-vst/releases/latest/download/Boreal-Linux.tar.gz),
   décompressez-la et lancez `./install.sh`. Tout va dans votre dossier

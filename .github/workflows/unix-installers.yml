@@ -33,7 +33,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl git \
-            pkg-config libasound2-dev libx11-xcb-dev libxcursor-dev libgl-dev
+            pkg-config libasound2-dev libx11-xcb-dev libxcursor-dev libgl-dev \
+            rpm libarchive-tools zstd
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -64,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   linux-test:
-    name: Linux installers on ${{ matrix.image }}
+    name: Linux .${{ matrix.kind }} on ${{ matrix.image }}
     needs: linux
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
@@ -75,22 +76,36 @@ jobs:
           - { image: "ubuntu:22.04", kind: deb }
           - { image: "ubuntu:26.04", kind: deb }
           - { image: "debian:12", kind: deb }
+          - { image: "fedora:latest", kind: rpm }
+          - { image: "opensuse/tumbleweed:latest", kind: rpm }
+          - { image: "opensuse/leap:16.0", kind: rpm }
+          - { image: "archlinux:latest", kind: arch }
           - { image: "fedora:latest", kind: tar }
     defaults:
       run:
         shell: bash
     steps:
-      # What a desktop already has, for the archive; the .deb must bring its own. Mesa and EGL draw
-      # in the virtual screen (Xvfb).
+      # What draws in a virtual screen, and for the archive what a desktop already has: a package must
+      # bring its own libraries. (tar and gzip are for the actions themselves.)
       - name: Install a virtual screen
         run: |
-          if [ "${{ matrix.kind }}" = deb ]; then
-            apt-get update
-            apt-get install -y --no-install-recommends xvfb x11-utils libegl1 libgl1-mesa-dri python3 desktop-file-utils
-          else
-            dnf install -y xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libEGL mesa-libGL \
-              alsa-lib libX11-xcb libXcursor python3 desktop-file-utils tar gzip
-          fi
+          case "${{ matrix.image }}" in
+            ubuntu*|debian*)
+              apt-get update
+              apt-get install -y --no-install-recommends xvfb x11-utils libegl1 libgl1-mesa-dri python3 desktop-file-utils
+              ;;
+            fedora*)
+              dnf install -y xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libEGL python3 desktop-file-utils tar gzip
+              if [ "${{ matrix.kind }}" = tar ]; then dnf install -y mesa-libGL alsa-lib libX11-xcb libXcursor; fi
+              ;;
+            opensuse*)
+              zypper --non-interactive install --no-recommends xorg-x11-server-Xvfb xwininfo Mesa-dri Mesa-libEGL1 \
+                python3 desktop-file-utils tar gzip
+              ;;
+            archlinux*)
+              pacman -Syu --noconfirm xorg-server-xvfb xorg-xwininfo mesa python desktop-file-utils
+              ;;
+          esac
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

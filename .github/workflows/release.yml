@@ -215,4 +215,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd installers
-          gh release upload "$GITHUB_REF_NAME" Boreal-Mac.pkg Boreal-Linux.deb Boreal-Linux.tar.gz --clobber
+          gh release upload "$GITHUB_REF_NAME" Boreal-Mac.pkg Boreal-Linux.deb Boreal-Linux.rpm \
+            Boreal-Linux.pkg.tar.zst Boreal-Linux.tar.gz --clobber

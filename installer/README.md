@@ -49,7 +49,16 @@ Rien n'est signé par Apple, donc macOS bloque l'ouverture jusqu'à **Ouvrir qua
 
 ## Linux
 
-`linux/build.sh <version>` construit `Boreal-Linux.deb` (Ubuntu, Debian, Mint, pour tous les comptes) et `Boreal-Linux.tar.gz` (les autres distributions, dans le dossier personnel, avec `install.sh` et `uninstall.sh`). `linux/test-install.sh deb|tar <version>` installe, ouvre et désinstalle.
+`linux/build.sh <version>` construit trois paquets, pour tous les comptes, et une archive :
+
+| Fichier | Pour |
+|---|---|
+| `Boreal-Linux.deb` | Ubuntu, Debian, Mint |
+| `Boreal-Linux.rpm` | Fedora, openSUSE |
+| `Boreal-Linux.pkg.tar.zst` | Arch, Manjaro, EndeavourOS, CachyOS |
+| `Boreal-Linux.tar.gz` | les autres, dans le dossier personnel, avec `install.sh` et `uninstall.sh` |
+
+`linux/test-install.sh deb|rpm|arch|tar <version>` installe, ouvre et désinstalle. Les paquets ne sont pas signés : `zypper` demande `--allow-unsigned-rpm`, et sur Fedora `rpm -i` refuse le fichier alors que `dnf install` l'accepte (vérifié sur Fedora 45).
 
 Un programme demande la glibc de la machine qui l'a construit, ou une plus récente : la CI construit donc dans Ubuntu 22.04 (glibc 2.35).
 
