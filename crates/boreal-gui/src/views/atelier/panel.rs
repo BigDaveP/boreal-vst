@@ -3,15 +3,15 @@
 
 use super::super::browser::{BG_100, INK_100, INK_200, INK_300, LINE_100, text, within};
 use super::super::{Scene, settings::EMBER_500};
+use super::home::Column;
 use super::ui::{
     self, Handle, Line, Scale, button, choice, field, icon, paragraph, pick, tile, track,
 };
-use super::{Action, curves};
+use super::{Action, Look, curves, publish};
 use crate::app::{BOLD, MEDIUM, SEMI_BOLD};
 use crate::atelier::Open;
-use crate::i18n::Lang;
 use boreal_atelier::parts::{self, KINDS, Param, Unit};
-use boreal_atelier::{Both, KNOBS, PAINTS, TRIMS, Taper, Work, sources};
+use boreal_atelier::{Both, KNOBS, PAINTS, Paint, TRIMS, Taper, Work, sources};
 use egui::{Align2, Color32, Id, Pos2, Rect, ScrollArea, Stroke, pos2, vec2};
 use serde_json::{Value as Json, json};
 
@@ -52,8 +52,14 @@ fn drawer() -> [(&'static str, Both, Json); 10] {
 }
 
 /// The panel over `area`, on screen.
-pub fn show(scene: &Scene, open: &mut Open, area: Rect, now: f64, lang: Lang) -> Option<Action> {
-    let l = ui::at(lang);
+pub fn show(
+    scene: &Scene,
+    open: &mut Open,
+    code: &mut String,
+    area: Rect,
+    look: &Look,
+) -> Option<Action> {
+    let (l, now) = (ui::at(look.lang), look.now);
     let p = scene.painter;
     p.rect_filled(area, 0.0, BG_100);
     p.vline(
@@ -71,6 +77,7 @@ pub fn show(scene: &Scene, open: &mut Open, area: Rect, now: f64, lang: Lang) ->
     let page = match (part, open.adding) {
         (Some(_), _) => open.picked.clone().unwrap_or_default(),
         (None, Some(_)) => "+".to_owned(),
+        (None, None) if open.publishing => "publish".to_owned(),
         (None, None) => String::new(),
     };
     let mut action = None;
@@ -94,7 +101,18 @@ pub fn show(scene: &Scene, open: &mut Open, area: Rect, now: f64, lang: Lang) ->
                     (Some(i), _) => editor(scene, open, i, min, wide, now, l),
                     (None, Some(before)) => tray(scene, open, before, min, wide, now, l),
                     (None, None) => {
-                        let (end, asked) = identity(scene, open, min, wide, now, l);
+                        let column = Column {
+                            scene,
+                            x: min.x,
+                            wide,
+                        };
+                        let (end, asked) = if let Some(shown) = &open.shown {
+                            publish::sheet(&column, open, shown, min.y, l)
+                        } else if open.publishing {
+                            publish::show(&column, open, code, min.y, look)
+                        } else {
+                            identity(scene, open, min, wide, now, l)
+                        };
                         action = asked;
                         end
                     }
@@ -596,48 +614,25 @@ fn tray(
     top + 5.0 * 124.0
 }
 
-/// The pedal itself: its name, its kind, its paint, what is written beside
-/// its knobs and screws.
-fn identity(
-    scene: &Scene,
-    open: &mut Open,
-    min: Pos2,
-    wide: f32,
-    now: f64,
-    l: usize,
-) -> (f32, Option<Action>) {
-    let mut y = min.y;
-    let title = |y: f32, name: Both| {
-        let at = pos2(min.x, y + 9.0);
-        text(
-            scene,
-            at,
-            Align2::LEFT_CENTER,
-            name[l],
-            14.0,
-            SEMI_BOLD,
-            INK_100,
-        );
-    };
-    let at = min + vec2(0.0, 14.0);
-    let name = ["Nom et apparence", "Name and look"];
-    text(scene, at, Align2::LEFT_CENTER, name[l], 20.0, BOLD, INK_100);
-    y += 44.0;
-
+/// The name on the front, over `wide`; how high it is.
+pub fn name(scene: &Scene, open: &mut Open, min: Pos2, wide: f32, now: f64, l: usize) -> f32 {
     let name = ["Nom", "Name"];
-    title(y, name);
-    let rect = Rect::from_min_size(pos2(min.x, y + 24.0), vec2(wide, 34.0));
+    title(scene, min, name[l]);
+    let rect = Rect::from_min_size(min + vec2(0.0, 24.0), vec2(wide, 34.0));
     let is = open.work.name().to_owned();
     if let Some(words) = field(scene, &mut open.typed, "name", rect, name[l], &is)
         && !boreal_atelier::printed(&words, 1).trim().is_empty()
     {
         open.put("name", now, |w| w.set_name(&words));
     }
-    y += 72.0;
+    72.0
+}
 
+/// The kind of effect.
+pub fn kind(scene: &Scene, open: &mut Open, min: Pos2, wide: f32, now: f64, l: usize) -> f32 {
     let name = ["Sorte", "Kind"];
-    title(y, name);
-    let rect = Rect::from_min_size(pos2(min.x, y + 24.0), vec2(wide, 34.0));
+    title(scene, min, name[l]);
+    let rect = Rect::from_min_size(min + vec2(0.0, 24.0), vec2(wide, 34.0));
     let kinds: Vec<&str> = KINDS.iter().map(|(_, name)| name[l]).collect();
     let at = KINDS.iter().position(|(k, _)| *k == open.work.category());
     let at = at.unwrap_or(0);
@@ -646,19 +641,29 @@ fn identity(
     {
         open.put("kind", now, |w| w.set_category(KINDS[k].0));
     }
-    y += 72.0;
+    72.0
+}
 
-    title(y, ["Peinture", "Paint"]);
+/// The paint of its box, among `paints`.
+pub fn paint(
+    scene: &Scene,
+    open: &mut Open,
+    min: Pos2,
+    paints: &[Paint],
+    now: f64,
+    l: usize,
+) -> f32 {
+    title(scene, min, ["Peinture", "Paint"][l]);
     let paint = open
         .work
         .pedal
         .pointer("/face/paint")
         .and_then(Json::as_str);
     let paint = paint.unwrap_or_default().to_owned();
-    for (k, one) in PAINTS.iter().enumerate() {
+    for (k, one) in paints.iter().enumerate() {
         let c = pos2(
             min.x + 20.0 + 52.0 * (k % 6) as f32,
-            y + 48.0 + 46.0 * (k / 6) as f32,
+            min.y + 48.0 + 46.0 * (k / 6) as f32,
         );
         let on = one.hex.eq_ignore_ascii_case(&paint);
         let place = Rect::from_center_size(c, vec2(38.0, 38.0));
@@ -685,7 +690,43 @@ fn identity(
             open.put("paint", now, |w| w.set_paint(one.hex));
         }
     }
-    y += 126.0;
+    126.0
+}
+
+/// What a field is, over it.
+pub fn title(scene: &Scene, min: Pos2, name: &str) {
+    let at = min + vec2(0.0, 9.0);
+    text(
+        scene,
+        at,
+        Align2::LEFT_CENTER,
+        name,
+        14.0,
+        SEMI_BOLD,
+        INK_100,
+    );
+}
+
+/// The pedal itself: its name, its kind, its paint, what is written beside
+/// its knobs and screws.
+fn identity(
+    scene: &Scene,
+    open: &mut Open,
+    min: Pos2,
+    wide: f32,
+    now: f64,
+    l: usize,
+) -> (f32, Option<Action>) {
+    let mut y = min.y;
+    let title = |y: f32, name: Both| title(scene, pos2(min.x, y), name[l]);
+    let at = min + vec2(0.0, 14.0);
+    let head = ["Nom et apparence", "Name and look"];
+    text(scene, at, Align2::LEFT_CENTER, head[l], 20.0, BOLD, INK_100);
+    y += 44.0;
+
+    y += name(scene, open, pos2(min.x, y), wide, now, l);
+    y += kind(scene, open, pos2(min.x, y), wide, now, l);
+    y += paint(scene, open, pos2(min.x, y), &PAINTS, now, l);
 
     let controls: Vec<(String, bool)> = open
         .work

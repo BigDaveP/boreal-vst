@@ -63,6 +63,10 @@ circuit while you play. Add parts, move them, shape their curves, and choose
 which knob turns what. A pedal is a plain `pedal.json` file with no code in it.
 Your project keeps a full copy, so it sounds the same on another computer.
 
+The marketplace is inside too. Click a pedal another player made and you are
+playing it. Add it to yours, change it, and publish your own version from the
+same window.
+
 ## Install
 
 ### Windows
@@ -182,9 +186,10 @@ pedal from L'atelier that saturates adds a little more.
 
 ## Privacy
 
-Boréal sends nothing unless you ask it to. It only contacts Boréal's website if
-you link L'atelier to it with a code or a key. It then syncs your pedals, never
-your sound.
+Boréal sends nothing unless you ask it to. It only contacts Boréal's website
+when you open the marketplace, which reads the list of pedals, or when you link
+L'atelier to it with a code or a key. It then syncs your pedals, never your
+sound. A pedal is only made public when you publish it.
 
 ## Code signing policy
 

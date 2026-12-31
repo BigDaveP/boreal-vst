@@ -4,7 +4,8 @@
 //! `app::atelier`.
 
 use crate::board::{ATELIER, Guest};
-use boreal_atelier::{Bench, Made, Work};
+use crate::catalog::plain;
+use boreal_atelier::{Bench, Made, Market, Work};
 use boreal_blocks::{BlockPedal, Pedal};
 use boreal_dsp::Mono;
 use egui::{Rect, Vec2};
@@ -80,12 +81,31 @@ pub struct Popup {
     pub under: Rect,
 }
 
+/// A pedal of the marketplace that is only being tried: nothing of it is
+/// kept before the player asks for it, or changes it.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub by: String,
+    pub about: String,
+    pub licence: String,
+    /// What it comes from, and who made that.
+    pub credits: Vec<String>,
+}
+
 /// The pedal on the bench.
 pub struct Open {
     /// Its name on the board.
     pub pedal: &'static str,
     /// What it was copied from.
     pub from: String,
+    /// It is someone's, and not one of the player's yet.
+    pub shown: Option<Shown>,
+    /// It was just added to the player's.
+    pub added: bool,
+    /// The page that sends it to the marketplace is open.
+    pub publishing: bool,
+    /// The player asked to send it: what is missing is said.
+    pub asked: bool,
     pub work: Work,
     /// As it was when it was opened.
     pub was: Work,
@@ -136,6 +156,10 @@ impl Open {
         let mut open = Self {
             pedal,
             from,
+            shown: None,
+            added: false,
+            publishing: false,
+            asked: false,
             was: work.clone(),
             guest,
             seated: false,
@@ -180,6 +204,7 @@ impl Open {
 
     pub fn pick(&mut self, part: Option<String>) {
         self.picked = part;
+        self.publishing = false;
         self.adding = None;
         self.popup = None;
         self.pen = None;
@@ -221,6 +246,7 @@ impl Open {
         self.work = next;
         self.version += 1;
         self.unsaved = Some(now);
+        self.added = false;
         self.refused = None;
         if self.part().is_none() {
             self.picked = None;
@@ -250,6 +276,30 @@ impl Open {
         }
         self.pedal = pedal;
         self.version += 1;
+    }
+
+    /// It is one of the player's from now on, under a name that is not
+    /// `taken`. A drawing of Boréal is for its own pedals only.
+    pub fn adopt(&mut self, taken: impl Fn(&str) -> bool) {
+        if self.shown.take().is_none() {
+            return;
+        }
+        let mut work = self.work.clone();
+        work.rename_apart(taken);
+        if !matches!(self.guest.made.face, boreal_atelier::Face::Case { .. }) {
+            work.pedal["face"] = serde_json::json!({
+                "enclosure": "stomp", "paint": boreal_atelier::RAW
+            });
+        }
+        // Undone, a change does not bring back what is someone else's.
+        let steps = self.past.iter_mut().chain(&mut self.future);
+        for step in steps.chain([&mut self.was]) {
+            for key in ["name", "face"] {
+                step.pedal[key] = work.pedal[key].clone();
+            }
+        }
+        self.becomes(self.pedal, work);
+        self.added = true;
     }
 
     /// Whether there is a step to go back to, or forward.
@@ -323,9 +373,76 @@ pub struct Thrown {
     pub work: Work,
 }
 
+/// A pedal on the shelves of the marketplace.
+pub struct Offer {
+    pub id: String,
+    pub by: String,
+    pub guest: Guest,
+    /// The kind of effect, in the file's words.
+    pub kind: String,
+    /// Its names and what is said of it, for the search.
+    words: String,
+}
+
+/// The marketplace in the window.
+#[derive(Default)]
+pub struct Stall {
+    /// The state of the list that `offers` shows.
+    turn: u64,
+    pub offers: Vec<Offer>,
+    pub query: String,
+    /// The kind looked for, among those that are there.
+    pub kind: Option<String>,
+    pub popup: Option<Popup>,
+}
+
+impl Stall {
+    /// Reads the list again when it is another one. A pedal that this
+    /// version cannot play is not shown.
+    pub fn follow(&mut self, market: &Market) {
+        if self.turn == market.turn {
+            return;
+        }
+        self.turn = market.turn;
+        let read = market.items.iter().filter_map(|item| {
+            let work = boreal_atelier::market::taken(item)?;
+            let kind = work.category().to_owned();
+            let named = boreal_atelier::parts::KINDS.iter().find(|k| k.0 == kind);
+            let named = named.map_or("", |k| k.1[0]);
+            let about = boreal_atelier::market::about(&work);
+            let words = format!("{} {} {about} {kind} {named}", work.name(), item.by);
+            Some(Offer {
+                id: item.id.clone(),
+                by: item.by.clone(),
+                guest: Guest::new(&work)?,
+                kind,
+                words: plain(&words),
+            })
+        });
+        self.offers = read.collect();
+        let there = |kind: &String| self.offers.iter().any(|o| o.kind == *kind);
+        if !self.kind.as_ref().is_none_or(there) {
+            self.kind = None;
+        }
+    }
+
+    /// Those that the search and the kind leave.
+    pub fn found(&self) -> Vec<&Offer> {
+        let query = plain(&self.query);
+        let meant = |o: &&Offer| {
+            self.kind.as_ref().is_none_or(|k| *k == o.kind)
+                && query.split_whitespace().all(|w| o.words.contains(w))
+        };
+        self.offers.iter().filter(meant).collect()
+    }
+}
+
 /// L'atelier, open.
 #[derive(Default)]
 pub struct Atelier {
+    /// The first page shows the marketplace, not the player's pedals.
+    pub market: bool,
+    pub stall: Stall,
     /// The pedal on the bench; the first page without one.
     pub open: Option<Open>,
     pub thrown: Option<Thrown>,

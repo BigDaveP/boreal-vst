@@ -140,6 +140,34 @@ empty box or from one of Boréal's pedals, and change its circuit while you play
 Pedals are saved as you go in the `atelier` folder, next to the
 [settings file](#the-settings-file).
 
+### The marketplace
+
+The **Marketplace** tab shows the pedals that other players published, and
+Boréal's. Search by name, by sound or by player.
+
+- Click a pedal to play it right away. Its knobs turn and its circuit is open.
+- **Add to my pedals** keeps it. Changing its circuit keeps it too. Turning its
+  knobs does not.
+- Its sheet says who made it, what it comes from, and what you may do with your
+  own version.
+
+### Publishing a pedal
+
+**Publish**, under **Name and look**, sends the pedal to the marketplace. It
+needs a name, a color and a sentence that says how it sounds. You also choose
+what others may do with it. A copy keeps the rule of the pedal it comes from.
+
+Boréal's server measures the pedal first and says what to correct, such as a
+volume jump. Then someone at Boréal listens to it and answers within seven
+days. The answer shows on the same page. While it waits, **Take it back**
+cancels. You can send a new version later; the earlier one stays until the new
+one is accepted. To remove a published pedal, use the website.
+
+Publishing needs an account. It is made on the website, with no email address
+and no password.
+
+### Links to the website
+
 Two optional links go to L'atelier on the website:
 
 - **Your account**: type the code that "Add a device" gives you on the website,
@@ -147,7 +175,8 @@ Two optional links go to L'atelier on the website:
 - **Website bench**: paste a bench's key, and the pedal changes here, on the
   website and for the AI assistant working on it, all at the same time.
 
-Without a code or a key, nothing leaves your computer.
+Without a code or a key, nothing leaves your computer. The marketplace only
+reads the list of pedals.
 
 ## The TN-1 tuner
 

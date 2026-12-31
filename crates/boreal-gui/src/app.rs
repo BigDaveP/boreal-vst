@@ -1164,6 +1164,9 @@ impl BorealUi {
             (true, link) => (self.account(), link.as_ref().map(|b| b.seen())),
             _ => Default::default(),
         };
+        let shop = self.shop.as_ref().filter(|_| self.at_work);
+        let market = shop.map(|s| s.market()).unwrap_or_default();
+        let sent_as = shop.map(|_| self.sent_as()).unwrap_or_default();
         let mut painted = views::Painted::default();
         let audio = self.audio.as_ref().map(|desk| desk.state());
         let card = audio.as_ref();
@@ -1196,6 +1199,8 @@ impl BorealUi {
                 mine: &mine,
                 saved: &saved,
                 account: &account,
+                market: &market,
+                sent_as: &sent_as,
                 seen: seen.as_ref(),
                 now,
                 lang,
