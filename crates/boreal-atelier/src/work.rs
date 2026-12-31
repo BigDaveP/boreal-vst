@@ -5,7 +5,7 @@
 //! pedal it had when it is refused.
 
 use crate::made::Made;
-use crate::parts::{self, Param};
+use crate::parts::{self, Param, Unit, note};
 pub use boreal_blocks::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
@@ -666,7 +666,14 @@ impl Work {
             .write(moved.as_ref()),
             (Some(knob), None) => {
                 let t = self.values.get(knob).copied().unwrap_or(5.0) / 10.0;
-                let fit = |v: f64| digits(v.clamp(q.min, q.max), 3);
+                let fit = |v: f64| {
+                    let v = v.clamp(q.min, q.max);
+                    if q.unit == Unit::Semitones {
+                        note(v)
+                    } else {
+                        digits(v, 3)
+                    }
+                };
                 let (from, to, taper) = if q.log {
                     let now = now.max(q.min);
                     (now / 4f64.powf(t), now * 4f64.powf(1.0 - t), Taper::Exp)

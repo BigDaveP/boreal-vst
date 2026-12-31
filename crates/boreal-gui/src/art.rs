@@ -52,6 +52,8 @@ static PICTURES: &[(&str, &[u8])] = pictures![
     "mix",
     "octave",
     "phaser",
+    "pitch",
+    "reverb",
     "screw",
     "tone",
     "transistor",

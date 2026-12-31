@@ -9,7 +9,10 @@ use crate::curve::{Curve, DOMAIN};
 use serde_json::{Map, Value as Json};
 
 /// Version of the `sound` part. A file with a higher one is refused.
-pub const VERSION: u64 = 1;
+///
+/// 2 adds `reverb`, `pitch`, and `quality` on `clip` and `octave`.
+/// What a file holds decides the version it should say: [`Pedal::version`].
+pub const VERSION: u64 = 2;
 
 /// Longest lists and largest sizes of a file.
 pub mod limits {
@@ -102,6 +105,9 @@ const fn block(
     }
 }
 
+/// `high` folds less for the same sound, and works more.
+const QUALITY: (&str, &[&str]) = ("quality", &["normal", "high"]);
+
 const FILTER_SHAPES: &[&str] = &[
     "lowpass",
     "highpass",
@@ -132,7 +138,7 @@ pub const BLOCKS: &[BlockSpec] = &[
                 p("bias", -2.0, 2.0, 0.0, ""),
                 p("headroom", 0.05, 4.0, 1.0, ""),
             ],
-            &[("curve", &Curve::NAMES)],
+            &[("curve", &Curve::NAMES), QUALITY],
             4.0,
         )
     },
@@ -160,8 +166,20 @@ pub const BLOCKS: &[BlockSpec] = &[
     block(
         "octave",
         &[p("track", 60.0, 1_000.0, 300.0, "Hz")],
-        &[],
+        &[QUALITY],
         3.0,
+    ),
+    block("pitch", &[p("shift", -24.0, 24.0, 12.0, "st")], &[], 20.0),
+    block(
+        "reverb",
+        &[
+            p("decay", 0.1, 20.0, 2.0, "s"),
+            p("size", 0.1, 1.0, 0.6, ""),
+            p("damp", 200.0, 20_000.0, 5_000.0, "Hz"),
+            p("motion", 0.0, 1.0, 0.3, ""),
+        ],
+        &[],
+        40.0,
     ),
     BlockSpec {
         control: true,
@@ -212,15 +230,32 @@ pub enum Wave {
 #[derive(Clone, Debug)]
 pub enum Kind {
     Gain,
-    Filter { shape: Shape, gentle: bool },
-    Clip(Curve),
+    Filter {
+        shape: Shape,
+        gentle: bool,
+    },
+    /// `true`: high quality.
+    Clip(Curve, bool),
     Mix,
     Blend,
     Delay,
-    Phaser { stages: usize },
-    Octave,
+    Phaser {
+        stages: usize,
+    },
+    Octave {
+        high: bool,
+    },
+    Pitch,
+    Reverb,
     Envelope,
     Lfo(Wave),
+}
+
+impl Kind {
+    /// Between two clips, it still works at the plain rate.
+    pub(crate) fn works_aside(&self) -> bool {
+        matches!(self, Self::Reverb | Self::Pitch)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -584,6 +619,18 @@ impl Pedal {
         Some((first, last))
     }
 
+    /// The version of the format this circuit asks for: an engine that knows
+    /// no more than the one before could not play it.
+    pub fn version(&self) -> u64 {
+        let new = self.circuit.iter().any(|n| {
+            matches!(
+                n.kind,
+                Kind::Reverb | Kind::Pitch | Kind::Clip(_, true) | Kind::Octave { high: true }
+            )
+        });
+        1 + u64::from(new)
+    }
+
     /// Work per sample, in the units of [`BlockSpec::cost`].
     pub fn cost(&self) -> f32 {
         let span = self.oversampled();
@@ -595,9 +642,17 @@ impl Pedal {
                 let size = match n.kind {
                     Kind::Phaser { stages } => stages as f32 / 4.0,
                     Kind::Mix => n.inputs.len() as f32,
+                    Kind::Clip(_, true) => 1.25,
+                    Kind::Octave { high: true } => 1.5,
                     _ => 1.0,
                 };
-                n.spec.cost * size * if hi { 4.0 } else { 1.0 }
+                let work = n.spec.cost * size;
+                match hi {
+                    // Down and up again.
+                    true if n.kind.works_aside() => work + 12.0,
+                    true => 4.0 * work,
+                    false => work,
+                }
             })
             .sum::<f32>()
             + if span.is_some() { 12.0 } else { 0.0 }
@@ -722,13 +777,17 @@ fn read_block(j: &Json, at: &str, names: &Names, before: &[Node]) -> Res<Node> {
             }
             Kind::Filter { shape, gentle }
         }
-        "clip" => Kind::Clip(match o.get("points") {
-            Some(_) if o.contains_key("curve") => {
-                return err(at, "either `curve` or `points`, not both");
-            }
-            Some(p) => drawn(p, &format!("{at}.points"))?,
-            None => Curve::named(pick("curve")?.1).expect("a listed curve exists"),
-        }),
+        "clip" => {
+            let high = pick("quality")?.0 == 1;
+            let curve = match o.get("points") {
+                Some(_) if o.contains_key("curve") => {
+                    return err(at, "either `curve` or `points`, not both");
+                }
+                Some(p) => drawn(p, &format!("{at}.points"))?,
+                None => Curve::named(pick("curve")?.1).expect("a listed curve exists"),
+            };
+            Kind::Clip(if high { curve.tabled() } else { curve }, high)
+        }
         "mix" => Kind::Mix,
         "blend" => Kind::Blend,
         "delay" => Kind::Delay,
@@ -738,7 +797,11 @@ fn read_block(j: &Json, at: &str, names: &Names, before: &[Node]) -> Res<Node> {
                 .parse()
                 .expect("a listed count is a number"),
         },
-        "octave" => Kind::Octave,
+        "octave" => Kind::Octave {
+            high: pick("quality")?.0 == 1,
+        },
+        "pitch" => Kind::Pitch,
+        "reverb" => Kind::Reverb,
         "envelope" => Kind::Envelope,
         _ => Kind::Lfo([Wave::Sine, Wave::Triangle, Wave::Square][pick("wave")?.0]),
     };

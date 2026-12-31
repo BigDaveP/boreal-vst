@@ -36,6 +36,8 @@ Réponds dans la langue de la personne, sans jargon. Elle joue de la guitare ; e
 | mince | baisser le `highpass` d'avant, ou `peak` vers 200 à 400 Hz après |
 | pas assez de mordant | `peak` vers 2 à 4 kHz après le `clip` |
 | trop poli | `curve` `hard` ou `diode`, ou un second étage `gain` + `clip` |
+| une salle, une église | `reverb`, puis `blend` avec `input` ; sorte `reverb` |
+| plus haut, plus bas, une harmonie | `pitch`, puis `mix` avec `input` |
 | ça respire mal, trop écrasé | moins de `gain`, ou `mix` avec `input` |
 | donne le mal de mer | moins d'`amount` dans le `mod`, `lfo` plus lent |
 
@@ -43,7 +45,7 @@ Réponds dans la langue de la personne, sans jargon. Elle joue de la guitare ; e
 
 | Règle | Cause habituelle | Correction |
 |---|---|---|
-| S5 | trop d'aigus dans la saturation, ou presque plus de son à la sortie | `lowpass` avant le `clip` ; resserrer la plage du gain ou de la tonalité |
+| S5 | trop d'aigus dans la saturation, ou presque plus de son à la sortie | `quality` `high` sur le premier `clip` et sur les `octave` ; `lowpass` avant le `clip` ; resserrer la plage du gain ou de la tonalité |
 | S8 | saturation forte sans filtre après | `highpass`, `slope` 6, 30 Hz, après le dernier `clip` |
 | V1 | volume d'origine mal choisi | changer `from` et `to` du bloc de volume, pour que 5 tombe juste |
 | V2 | haut du bouton de volume trop fort | baisser `to` |
@@ -59,7 +61,7 @@ Raccourcis les questions et les essais de couleur. Le nom vérifié, la commande
 
 ## Ce que les blocs ne font pas
 
-Transposer (whammy, harmoniseur) et réverbérer demandent des blocs qui n'existent pas encore. Dis-le tout de suite, propose ce qui s'en approche, et n'ajoute pas de code à la place. Un nouveau bloc est une proposition à part, pour tout le projet.
+Agir à deux endroits du signal, écouter la guitare avant les autres pédales ou charger un enregistrement demande un bloc qui n'existe pas. Dis-le tout de suite, propose ce qui s'en approche, et n'ajoute pas de code à la place. Un nouveau bloc est une proposition à part, pour tout le projet.
 
 ## Pour proposer
 

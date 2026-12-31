@@ -9,6 +9,7 @@ use crate::app::{BG_000, BOLD, MEDIUM, SEMI_BOLD};
 use crate::atelier::Popup;
 use crate::i18n::Lang;
 use crate::widgets::knob::EMBER_300;
+use boreal_atelier::parts::note;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align2, Area, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Order,
@@ -310,6 +311,8 @@ pub struct Scale {
     pub max: f64,
     /// By ratio.
     pub log: bool,
+    /// In semitones: it stops on each note.
+    pub notes: bool,
 }
 
 impl Scale {
@@ -325,10 +328,20 @@ impl Scale {
 
     pub fn value(self, t: f64) -> f64 {
         let t = t.clamp(0.0, 1.0);
-        if self.log {
+        let v = if self.log {
             self.min * (self.max / self.min).powf(t)
         } else {
             self.min + (self.max - self.min) * t
+        };
+        if self.notes { note(v) } else { v }
+    }
+
+    /// `v` moved by `steps` presses of an arrow.
+    fn step(self, v: f64, steps: f64) -> f64 {
+        if self.notes {
+            (10.0 * (v + steps).clamp(self.min, self.max)).round() / 10.0
+        } else {
+            self.value(self.place(v) + 0.01 * steps)
         }
     }
 }
@@ -386,7 +399,8 @@ pub fn track(
                 .get(held)
                 .is_some_and(|h| (x(h.value) - at.x).abs() > 0.25)
         {
-            moved = Some((held, under(at)));
+            let to = under(at);
+            moved = (to != handles[held].value).then_some((held, to));
         }
     }
 
@@ -420,8 +434,7 @@ pub fn track(
             keep_arrows(ui, key);
             let steps = arrows(ui);
             if steps != 0.0 {
-                let to = scale.value(scale.place(handle.value) + 0.01 * steps);
-                moved = Some((i, to));
+                moved = Some((i, scale.step(handle.value, steps)));
             }
         }
         p.circle_filled(c + vec2(0.0, 1.5), 9.0, Color32::from_black_alpha(120));
@@ -558,11 +571,13 @@ mod tests {
                 min: -24.0,
                 max: 24.0,
                 log: false,
+                notes: false,
             },
             Scale {
                 min: 20.0,
                 max: 20_000.0,
                 log: true,
+                notes: false,
             },
         ] {
             for t in [0.0, 0.3, 1.0] {
@@ -570,5 +585,20 @@ mod tests {
             }
             assert_eq!(scale.value(7.0), scale.max);
         }
+    }
+
+    #[test]
+    fn a_shift_stops_on_the_notes() {
+        let scale = Scale {
+            min: -24.0,
+            max: 24.0,
+            log: false,
+            notes: true,
+        };
+        assert_eq!(scale.value(scale.place(6.8)), 7.0);
+        assert_eq!(scale.value(scale.place(-0.13)), -0.1);
+        assert_eq!(scale.step(7.0, 1.0), 8.0);
+        assert_eq!(scale.step(7.0, -0.1), 6.9);
+        assert_eq!(scale.step(24.0, 1.0), 24.0);
     }
 }

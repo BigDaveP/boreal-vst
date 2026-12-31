@@ -68,12 +68,14 @@ Une vis porte `id`, `label` en français et en anglais, et `default`. Un bouton 
 |---|---|---|
 | `gain` | `db` −80 à 80, 0 | |
 | `filter` | `freq` 10 à 100 000 Hz, 1000 ; `q` 0,1 à 20, 0,707 ; `db` −30 à 30, 0 (cloches et plateaux) | `shape` : `lowpass`, `highpass`, `bandpass`, `notch`, `peak`, `lowshelf`, `highshelf` ; `slope` : 12 ou 6 |
-| `clip` | `bias` −2 à 2, 0 : transistor mal réglé ; `headroom` 0,05 à 4, 1 : pile faible | `curve` : `soft`, `hard`, `diode`, `tube`, `fold`, `rectify` ; ou `points`, la courbe dessinée |
+| `clip` | `bias` −2 à 2, 0 : transistor mal réglé ; `headroom` 0,05 à 4, 1 : pile faible | `curve` : `soft`, `hard`, `diode`, `tube`, `fold`, `rectify` ; ou `points`, la courbe dessinée ; `quality` : `normal`, `high` |
 | `mix` | `levels` −4 à 4, un par entrée, 1 | 6 entrées au plus ; un niveau négatif inverse |
 | `blend` | `amount` 0 à 1, 0,5 : de la première entrée à la seconde, à puissance égale | |
 | `delay` | `ms` 0,05 à 2000, 300 ; `feedback` −0,95 à 0,95, 0 ; `damp` 200 à 20 000 Hz, 20 000 | |
 | `phaser` | `freq` 20 à 10 000 Hz, 650 ; `feedback` −0,95 à 0,95, 0 | `stages` : 2 à 12, pair, 4 |
-| `octave` | `track` 60 à 1000 Hz, 300 : coupe avant de suivre la note, une octave plus bas | |
+| `octave` | `track` 60 à 1000 Hz, 300 : coupe avant de suivre la note, une octave plus bas | `quality` : `normal`, `high` |
+| `pitch` | `shift` −24 à 24 demi-tons, 12 : joue tout plus haut ou plus bas, accords compris | |
+| `reverb` | `decay` 0,1 à 20 s, 2 : le temps de perdre 60 dB ; `size` 0,1 à 1, 0,6 : la taille de la salle ; `damp` 200 à 20 000 Hz, 5000 : ce que les murs absorbent ; `motion` 0 à 1, 0,3 : la salle bouge un peu, pour ne pas sonner le métal | |
 | `envelope` | `threshold` −80 à 0 dB, −40 ; `range` 1 à 80 dB, 40 ; `attack` 0,1 à 500 ms, 5 ; `release` 1 à 5000 ms, 100 | contrôle : 0 au seuil, 1 à `range` au-dessus |
 | `lfo` | `rate` 0,01 à 20 Hz, 1 ; `spread` 0 à 0,5 tour, 0,25 : avance du côté droit | contrôle, −1 à 1 ; `wave` : `sine`, `triangle`, `square` |
 
@@ -92,15 +94,21 @@ Une vis porte `id`, `label` en français et en anglais, et `default`. Un bouton 
 
 Il faut presque toujours un `gain` avant le `clip` pour l'atteindre, et un autre après pour ramener le volume.
 
-`delay` et `phaser` donnent le son traité seul : `blend` ou `mix` ajoute le son propre.
+`delay`, `phaser`, `pitch` et `reverb` donnent le son traité seul : `blend` ou `mix` ajoute le son propre.
+
+**`quality`.** À `high`, `clip` et `octave` gardent le même son et font beaucoup moins de fausses notes (le repli) sur une note très aiguë : 15 à 25 dB de moins. C'est surtout le premier `clip` après un gros `gain` qui en profite. `normal` reste ce qu'il a toujours été, pour que les pédales déjà faites ne changent pas.
+
+**`pitch`.** Une note tenue ressort intacte. Un accord ressort avec un léger tremblement, plus fort à mesure qu'on monte : discret jusqu'à une quinte ou une octave plus bas, présent à une octave plus haut, franc à deux. Le son arrive jusqu'à 25 ms plus tard en descendant et 35 en montant, sans latence à compenser : c'est le temps de l'effet. Une saturation placée avant salit le résultat ; placée après, elle le nourrit. Un bouton peut bouger `shift` pendant qu'on joue, comme une pédale d'expression. Deux blocs `pitch` à ±0,1, mélangés au son propre, l'épaississent.
+
+**`reverb`.** Elle va après l'ampli, dans une pédale de sorte `reverb`. Les deux côtés n'entendent pas la même salle, ce qui l'ouvre en stéréo. Son niveau tient d'un réglage à l'autre. Un `delay` avant recule la salle, un `filter` `highpass` avant l'empêche de gronder, un `pitch` avant la fait monter dans le ciel.
 
 **Une courbe dessinée** : `"points": [[-4, -0.9], [-1, -0.8], [0, 0], [1, 0.7], [4, 0.75]]`. De 2 à 17 points, de gauche à droite, `x` entre −4 et 4, `y` entre −1,5 et 1,5. Le moteur passe par tous les points sans dépasser ; après le dernier, la courbe est plate. Une courbe inégale, ou un `bias`, décale l'onde, et le bloc retire ce décalage. Une courbe égale n'y touche pas, mais une vraie guitare n'est pas égale : après une grosse saturation, ajoutez un `filter` `highpass`, `slope` 6, à 30 Hz.
 
 ## Ce que le moteur garantit
 
-- **Suréchantillonnage** : tout ce qui se trouve entre le premier et le dernier `clip` tourne à 4 fois la fréquence, en un seul aller-retour. Quatre étages de saturation ont la même latence qu'un seul : 4 échantillons à 48 kHz. Sans `clip`, la latence est nulle. Le son qui contourne cette partie est retardé d'autant.
+- **Suréchantillonnage** : tout ce qui se trouve entre le premier et le dernier `clip` tourne à 4 fois la fréquence, en un seul aller-retour. Quatre étages de saturation ont la même latence qu'un seul : 4 échantillons à 48 kHz. Sans `clip`, la latence est nulle. Entre deux `clip`, `pitch` et `reverb` redescendent d'eux-mêmes à la fréquence ordinaire : ils coûtent 12 unités de plus, pas quatre fois plus. Le son qui contourne cette partie est retardé d'autant.
 - **Boutons** : lus tous les 16 échantillons, avec une rampe entre deux lectures ; 20 ms pour un changement, 120 ms pour un temps de delay. Le son ne dépend pas de la taille des tampons.
-- **Stéréo** : deux exemplaires de la pédale, `BlockPedal::new` et `BlockPedal::right`. Seuls les `lfo` diffèrent, de leur `spread`.
+- **Stéréo** : deux exemplaires de la pédale, `BlockPedal::new` et `BlockPedal::right`. Seuls les `lfo`, de leur `spread`, et la `reverb`, de ses murs, diffèrent.
 - **Sécurité** : la sortie est plafonnée à +12 dBFS. Un circuit qui déraille est coupé et repart de zéro.
 - **Aucune allocation** en jouant.
 
@@ -111,17 +119,15 @@ Il faut presque toujours un `gain` avant le `clip` pour l'atteindre, et un autre
 | Taille du fichier | 64 Ko |
 | Blocs, boutons, vis | 32, 8, 8 |
 | Delay, au total | 4 secondes |
-| Travail, au total | 200 unités (EMBER : 38, BURR : 94) |
+| Travail, au total | 200 unités (EMBER : 38, BURR : 98, une `reverb` : 40, un `pitch` : 20) |
 | Nombres | finis, dans les bornes du bloc |
 
 Le refus dit où et pourquoi : ``circuit[2] `clip`.points: the points go from left to right, 0.01 apart at least``.
 
 ## Versions
 
-`sound.version` est 1. Il monte seulement si un ancien moteur jouerait mal un nouveau fichier ; un moteur refuse une version plus récente que lui. Ajouter un bloc ou un champ facultatif monte aussi la version, parce qu'un champ inconnu est une erreur. Un bloc existant ne change jamais de son : s'il faut le corriger, on en ajoute un autre.
+`sound.version` est 1, ou 2 quand le circuit contient `pitch`, `reverb` ou une `quality` à `high`. Il monte seulement si un ancien moteur jouerait mal un nouveau fichier ; un moteur refuse une version plus récente que lui. Ajouter un bloc ou un champ facultatif monte aussi la version, parce qu'un champ inconnu est une erreur. Un bloc existant ne change jamais de son : s'il faut le corriger, on en ajoute un autre.
 
 ## Ce qui manque
 
-- **Transposer** (WARP) : il faut un bloc `pitch` de bonne qualité, à faire et à écouter à part.
-- **Reverb** : un bloc à part aussi.
 - **CLAMP et TN-1** restent dans le code : l'un écoute la guitare avant toutes les pédales et agit à deux endroits, l'autre n'est pas un son.
