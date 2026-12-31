@@ -69,7 +69,13 @@ impl Sent {
             values: Default::default(),
             muted: Vec::new(),
         };
-        !same(&for_shop(&there), &for_shop(work))
+        let [there, here] = [&there, work].map(|w| {
+            let mut sheet = for_shop(w);
+            // The server writes the version that the parts ask for.
+            sheet["sound"]["version"] = Json::Null;
+            sheet
+        });
+        !same(&there, &here)
     }
 }
 
@@ -491,6 +497,7 @@ mod tests {
         let mut pedal = work.pedal.clone();
         pedal["knobs"] = sheet["knobs"].clone();
         pedal["knobs"][0]["default"] = json!(5); // as Go writes 5.0
+        pedal["sound"]["version"] = json!(2); // as the server raises it
         pedal["about"]["en"] = pedal["about"]["fr"].clone();
         let there = Sent {
             id: "sam.frost".into(),
