@@ -5,8 +5,10 @@
 pub mod circuit;
 pub mod curves;
 pub mod home;
+pub mod market;
 pub mod panel;
 pub mod plan;
+pub mod publish;
 pub mod ui;
 
 use super::browser::{BG_100, INK_100, INK_200, LINE_100, text};
@@ -18,7 +20,7 @@ use crate::board::Board;
 use crate::catalog::Entry;
 use crate::i18n::Lang;
 use crate::layout::PEDAL;
-use boreal_atelier::{Account, Seen};
+use boreal_atelier::{Account, Market, Seen, Sent};
 use egui::{
     Align2, Color32, CursorIcon, Id, PointerButton, Rect, Sense, Stroke, StrokeKind, WidgetInfo,
     pos2, vec2,
@@ -38,11 +40,24 @@ pub struct Look<'a> {
     pub mine: &'a [&'a Entry],
     pub saved: &'a Board,
     pub account: &'a Account,
+    pub market: &'a Market,
+    /// The player's pedals that went to the marketplace: their names here
+    /// and there.
+    pub sent_as: &'a [(String, String)],
     /// The bench of the website.
     pub seen: Option<&'a Seen>,
     /// The window's clock.
     pub now: f64,
     pub lang: Lang,
+}
+
+impl Look<'_> {
+    /// What the marketplace has of the player's pedal `pedal`.
+    pub fn sent(&self, pedal: &str) -> Option<&Sent> {
+        let id = crate::atelier::id_of(pedal);
+        let (_, sent) = self.sent_as.iter().find(|(here, _)| here == id)?;
+        self.account.sent(Some(sent))
+    }
 }
 
 /// What the workshop asks of the window.
@@ -52,6 +67,19 @@ pub enum Action {
     /// Back to the first page.
     Home,
     Open(&'static str),
+    /// The shelves of the marketplace, or the player's.
+    Shelves(bool),
+    /// Looks at the marketplace again.
+    Browse,
+    /// A pedal of the marketplace goes on the bench.
+    Try(String),
+    /// The one being tried is one of the player's from now on.
+    Keep,
+    /// The page that sends the pedal on the bench to the marketplace.
+    Publish,
+    Send,
+    /// The version that waits comes back; its name in the marketplace.
+    Withdraw(String),
     /// A new pedal, from this one.
     Start(&'static str),
     Delete,
@@ -70,8 +98,10 @@ pub fn show(scene: &Scene, atelier: &mut Atelier, look: &Look) -> Option<Action>
     let o = scene.origin;
     let page = Rect::from_min_max(o + vec2(0.0, TOP + HEAD), o + vec2(W, H));
     scene.painter.rect_filled(page, 0.0, BG_000);
-    let action = match &mut atelier.open {
-        Some(open) => bench(scene, open, look, page),
+    let Atelier { open, code, .. } = atelier;
+    let action = match open {
+        Some(open) => bench(scene, open, code, look, page),
+        None if atelier.market => market::show(scene, &mut atelier.stall, look, page),
         None => home::show(scene, atelier, look, page),
     };
     head(scene, atelier, look).or(action)
@@ -131,11 +161,27 @@ fn head(scene: &Scene, atelier: &mut Atelier, look: &Look) -> Option<Action> {
     let Some(open) = &mut atelier.open else {
         let at = pos2(x(24.0), y);
         let name = ["L’atelier", "The workshop"][l];
-        text(scene, at, Align2::LEFT_CENTER, name, 22.0, BOLD, INK_100);
+        let title = text(scene, at, Align2::LEFT_CENTER, name, 22.0, BOLD, INK_100);
+        let mut left = title.right() + 36.0;
+        for (market, name) in [
+            (false, ["Mes pédales", "My pedals"]),
+            (true, ["Marketplace", "Marketplace"]),
+        ] {
+            let on = atelier.market == market;
+            let (right, clicked) = tab(scene, pos2(left, y), bar.bottom(), name[l], on);
+            left = right + 28.0;
+            if clicked && !on {
+                action = Some(Action::Shelves(market));
+            }
+        }
         return action;
     };
-    let mine = ["Mes pédales", "My pedals"][l];
-    if icon(scene, "home", pos2(x(28.0), y), mine, true, BACK) {
+    let shelves = if atelier.market {
+        ["Marketplace", "Marketplace"][l]
+    } else {
+        ["Mes pédales", "My pedals"][l]
+    };
+    if icon(scene, "home", pos2(x(28.0), y), shelves, true, BACK) {
         action = Some(Action::Home);
     }
     let at = pos2(x(52.0), y);
@@ -167,12 +213,14 @@ fn head(scene: &Scene, atelier: &mut Atelier, look: &Look) -> Option<Action> {
         pos2(x(W - RIGHT + 20.0), y - 18.0),
         pos2(x(W - 62.0), y + 18.0),
     );
+    // One thing to do at a time stands out: another page has its own.
+    let elsewhere = open.shown.is_some() || open.publishing;
     let label = if on {
         ["Enlever du pédalier", "Take off the board"]
     } else {
         ["Mettre sur le pédalier", "Put on the board"]
     };
-    if (on || !full) && button(scene, "board", rect, label[l], !on) {
+    if (on || !full) && button(scene, "board", rect, label[l], !on && !elsewhere) {
         action = Some(Action::Board(!on));
     }
 
@@ -228,6 +276,13 @@ fn head(scene: &Scene, atelier: &mut Atelier, look: &Look) -> Option<Action> {
                 .to_owned(),
             true,
         ));
+    } else if open.shown.is_some() {
+        // Its sheet says the rest.
+    } else if open.added {
+        says = Some((
+            ["Elle est dans tes pédales.", "It is in your pedals."][l].to_owned(),
+            false,
+        ));
     } else if let Some(seen) = look.seen {
         says = Some(match (seen.trouble, &seen.said) {
             (Some(trouble), _) => (trouble[l].to_owned(), true),
@@ -274,20 +329,55 @@ fn head(scene: &Scene, atelier: &mut Atelier, look: &Look) -> Option<Action> {
     action
 }
 
+/// The name of a page over it, `at` its left; where it ends, and whether it
+/// was clicked.
+fn tab(scene: &Scene, at: egui::Pos2, foot: f32, name: &str, on: bool) -> (f32, bool) {
+    let font = super::browser::font(16.0, SEMI_BOLD);
+    let galley = scene.painter.layout_no_wrap(name.to_owned(), font, INK_200);
+    let wide = galley.size().x;
+    let rect = Rect::from_min_max(pos2(at.x - 8.0, foot - 44.0), pos2(at.x + wide + 8.0, foot));
+    let r = super::browser::click(scene, rect, Id::unique(("shelves", name)), || {
+        WidgetInfo::selected(egui::accesskit::Role::Tab, true, on, name)
+    });
+    let ink = if on || r.hovered() { INK_100 } else { INK_200 };
+    let min = pos2(at.x, at.y - galley.size().y / 2.0 + 1.0);
+    scene
+        .painter
+        .galley_with_override_text_color(min, galley, ink);
+    if on {
+        let line = Stroke::new(2.0, EMBER_500);
+        scene.painter.hline(at.x..=at.x + wide, foot - 1.0, line);
+    }
+    (at.x + wide, r.clicked())
+}
+
 /// The pedal on the bench.
-fn bench(scene: &Scene, open: &mut Open, look: &Look, page: Rect) -> Option<Action> {
+fn bench(
+    scene: &Scene,
+    open: &mut Open,
+    code: &mut String,
+    look: &Look,
+    page: Rect,
+) -> Option<Action> {
     let left = Rect::from_min_size(page.min, vec2(LEFT, page.height()));
     let right = Rect::from_min_max(pos2(page.right() - RIGHT, page.top()), page.max);
     let middle = Rect::from_min_max(left.right_top(), right.left_bottom());
     scene.painter.rect_filled(left, 0.0, BG_100);
-    let held = front(scene, open, look, left);
+    let mut asked = None;
+    let held = front(scene, open, look, left, &mut asked);
     circuit::show(scene, open, middle, held.as_deref(), look.now, look.lang);
-    panel::show(scene, open, right, look.now, look.lang)
+    panel::show(scene, open, code, right, look).or(asked)
 }
 
 /// The front of the pedal, which plays, then the screws inside. The knob or
 /// the screw that the player touches.
-fn front(scene: &Scene, open: &mut Open, look: &Look, area: Rect) -> Option<String> {
+fn front(
+    scene: &Scene,
+    open: &mut Open,
+    look: &Look,
+    area: Rect,
+    asked: &mut Option<Action>,
+) -> Option<String> {
     let l = ui::at(look.lang);
     let size = vec2(176.0, 176.0 * PEDAL.y / PEDAL.x);
     let rect = Rect::from_min_size(area.min + vec2((LEFT - size.x) / 2.0, 20.0), size);
@@ -309,9 +399,23 @@ fn front(scene: &Scene, open: &mut Open, look: &Look, area: Rect) -> Option<Stri
     }
     let y = rect.bottom() + 16.0;
     let place = Rect::from_min_size(pos2(area.left() + 20.0, y), vec2(LEFT - 40.0, 34.0));
-    let label = ["Nom et apparence", "Name and look"][l];
+    let shown = open.shown.is_some();
+    let label = if shown {
+        ["Sa fiche", "Its sheet"][l]
+    } else {
+        ["Nom et apparence", "Name and look"][l]
+    };
     if button(scene, "identity", place, label, false) {
         open.pick(None);
+    }
+    let mut y = y;
+    // The project's own version is not the player's to send.
+    if !shown && open.mine.is_none() {
+        y += 42.0;
+        let place = place.translate(vec2(0.0, 42.0));
+        if button(scene, "publish", place, ["Publier", "Publish"][l], false) {
+            *asked = Some(Action::Publish);
+        }
     }
 
     let y = y + 52.0;

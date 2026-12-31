@@ -21,10 +21,18 @@ Demande : le site donne accès à son atelier ; le plugin joue les mêmes pédal
 - Une nouvelle pédale n'est écrite qu'au premier changement : ouvrir pour regarder ne laisse rien.
 - **Compte** : le code d'appareil donné par le site relie le dossier au compte. Les changements vont dans les deux sens.
 - **Établi** : la clé d'un établi ouvre la pédale qui s'y trouve. Le site, l'assistant et le plugin changent la même. Un changement pensé sur une version dépassée est refusé par le site, puis refait sur la nouvelle.
-- Sans code ni clé, aucune connexion n'est faite. Le son ne part jamais.
+- Sans code ni clé, aucune connexion n'est faite, sauf pour lire le marketplace quand la personne l'ouvre. Le son ne part jamais.
 - Le site doit offrir les codes d'appareil pour que le compte fonctionne. L'adresse peut être changée par la variable `BOREAL_ATELIER_URL`, pour les essais.
 
-Laissés au site : publier, écouter les pédales des autres, et l'éclairage du tracé pendant le jeu.
+**Marketplace et publication** (2026-12-31) :
+
+- Essayer n'est pas prendre. Une pédale du marketplace joue sur l'établi sans être enregistrée. Elle rejoint celles de la personne quand elle le demande, quand elle change le circuit ou quand elle la met sur le pédalier.
+- `from` garde le nom de la pédale d'origine : c'est lui qui dit au serveur quelle licence et quels crédits s'appliquent.
+- Le dessin d'une pédale de Boréal reste à elle : une copie redevient un boîtier nu.
+- Les règles et les mesures sont celles du serveur. Le plugin vérifie seulement ce qui manque (nom, couleur, phrase), puis montre la réponse du serveur, traduite en anglais au besoin.
+- Un envoi prend quelques secondes, 30 au plus. Fermer le programme pendant ce temps attend la fin.
+
+Laissés au site : créer un compte, retirer une pédale publiée, et l'éclairage du tracé pendant le jeu.
 
 ## 3. L'application
 

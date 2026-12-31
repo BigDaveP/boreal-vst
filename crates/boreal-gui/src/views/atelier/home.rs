@@ -10,6 +10,7 @@ use crate::app::{BOLD, MEDIUM, SEMI_BOLD};
 use crate::atelier::{Atelier, starts};
 use crate::layout::PEDAL;
 use crate::widgets::knob::EMBER_300;
+use boreal_atelier::{Sent, State};
 use egui::{
     Align2, Id, Key, Pos2, Rect, ScrollArea, Stroke, WidgetInfo, accesskit::Role, pos2, vec2,
 };
@@ -97,8 +98,22 @@ fn mine(scene: &Scene, atelier: &Atelier, look: &Look, area: Rect) -> Option<Act
                     }
                     paint(scene, &Stands::kept(guest), front);
                     let used = look.saved.holds(entry.id);
+                    let sent = look.sent(entry.id).map(|s| standing(s, l));
                     let ink = if lit { INK_100 } else { INK_200 };
-                    let at = pos2(cell.center().x, foot + 22.0);
+                    let up = if sent.is_some() { 7.0 } else { 0.0 };
+                    let at = pos2(cell.center().x, foot + 22.0 - up);
+                    if let Some(says) = sent {
+                        let at = at + vec2(0.0, 16.0);
+                        text(
+                            scene,
+                            at,
+                            Align2::CENTER_CENTER,
+                            says,
+                            12.0,
+                            MEDIUM,
+                            INK_200,
+                        );
+                    }
                     let named = text(
                         scene,
                         at,
@@ -141,6 +156,15 @@ fn mine(scene: &Scene, atelier: &Atelier, look: &Look, area: Rect) -> Option<Act
             }
         });
     action
+}
+
+/// Where a pedal that went to the marketplace is.
+fn standing(sent: &Sent, l: usize) -> &'static str {
+    match sent.state {
+        State::Sent => ["En écoute", "Being listened to"][l],
+        State::Out => ["Publiée", "Published"][l],
+        State::Back => ["À retravailler", "To work on"][l],
+    }
 }
 
 fn aside(scene: &Scene, atelier: &mut Atelier, look: &Look, area: Rect) -> Option<Action> {
@@ -227,20 +251,7 @@ fn aside(scene: &Scene, atelier: &mut Atelier, look: &Look, area: Rect) -> Optio
             "To find the website’s pedals here: open your account there, choose “Add a device”, then type the code.",
         ];
         y += column.says(y, says[l]) + 10.0;
-        let names = [
-            ["Code du compte", "Account code"][l],
-            ["Connecter", "Sign in"][l],
-        ];
-        let busy = look.account.joining;
-        let entered = column.entry(y, "code", names, &mut atelier.code);
-        if entered && !busy && !atelier.code.trim().is_empty() {
-            action = Some(Action::Join(atelier.code.trim().to_owned()));
-        }
-        y += 34.0;
-        if busy {
-            y += 8.0;
-            y += column.says(y, ["Connexion en cours", "Signing in"][l]);
-        }
+        y += column.account(y, &mut atelier.code, look, &mut action);
     }
     if let Some(trouble) = look.account.trouble {
         y += 8.0;
@@ -307,26 +318,50 @@ fn aside(scene: &Scene, atelier: &mut Atelier, look: &Look, area: Rect) -> Optio
 }
 
 /// A column of the page.
-struct Column<'a, 'b> {
-    scene: &'a Scene<'b>,
-    x: f32,
-    wide: f32,
+pub struct Column<'a, 'b> {
+    pub scene: &'a Scene<'b>,
+    pub x: f32,
+    pub wide: f32,
 }
 
 impl Column<'_, '_> {
-    fn says(&self, y: f32, words: &str) -> f32 {
+    pub fn says(&self, y: f32, words: &str) -> f32 {
         paragraph(self.scene, pos2(self.x, y), self.wide, words, INK_200)
     }
 
-    fn trouble(&self, y: f32, words: &str) -> f32 {
+    pub fn trouble(&self, y: f32, words: &str) -> f32 {
         let c: Pos2 = pos2(self.x + 4.0, y + 9.0);
         self.scene.painter.circle_filled(c, 3.5, EMBER_500);
         let min = pos2(self.x + 16.0, y);
         paragraph(self.scene, min, self.wide - 16.0, words, INK_100)
     }
 
+    /// Where the code of the account goes; how high it is.
+    pub fn account(
+        &self,
+        y: f32,
+        code: &mut String,
+        look: &Look,
+        action: &mut Option<Action>,
+    ) -> f32 {
+        let l = ui::at(look.lang);
+        let names = [
+            ["Code du compte", "Account code"][l],
+            ["Connecter", "Sign in"][l],
+        ];
+        let busy = look.account.joining;
+        let entered = self.entry(y, "code", names, code);
+        if entered && !busy && !code.trim().is_empty() {
+            *action = Some(Action::Join(code.trim().to_owned()));
+        }
+        if !busy {
+            return 34.0;
+        }
+        42.0 + self.says(y + 42.0, ["Connexion en cours", "Signing in"][l])
+    }
+
     /// A field and its button: whether the player is done.
-    fn entry(&self, y: f32, id: &str, [name, does]: [&str; 2], words: &mut String) -> bool {
+    pub fn entry(&self, y: f32, id: &str, [name, does]: [&str; 2], words: &mut String) -> bool {
         let scene = self.scene;
         let rect = Rect::from_min_size(pos2(self.x, y), vec2(self.wide - 110.0, 34.0));
         let r = edit(scene, id, rect, name, name, words);

@@ -1,9 +1,11 @@
 //! The link with the workshop of the website: the player's pedals follow
 //! their account, and a bench opened by its key is the same here and there.
-//! Everything happens on threads of its own, and nothing leaves the
-//! computer before the player types a code or a key.
+//! Everything happens on threads of its own. Nothing is asked before the
+//! player types a code or a key, or opens the marketplace, and only a code
+//! or a key makes a pedal leave the computer.
 
 use crate::library::{Answer, Library, random};
+use crate::market::{Item, Market, Refusal, Sending, Sent, for_shop};
 use crate::{Both, Made, Work};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
@@ -20,6 +22,11 @@ const SERVER_VAR: &str = "BOREAL_ATELIER_URL";
 const ACCOUNT: &str = "account.json";
 /// A host waits this long at worst when it closes the plugin.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// The server plays a pedal many times before it takes it: a few seconds,
+/// more when others wait. The program that closes meanwhile waits too.
+const LISTENING: Duration = Duration::from_secs(30);
+/// Between two looks at what was answered to the pedals sent.
+const NEWS: Duration = Duration::from_secs(300);
 /// Between two looks at the account; after a change here; at a bench.
 const EVERY: Duration = Duration::from_secs(30);
 const SOON: Duration = Duration::from_millis(1200);
@@ -28,6 +35,14 @@ const BENCH_EVERY: Duration = Duration::from_secs(1);
 const DOWN: Both = [
     "Le serveur ne répond pas. Tes changements suivront.",
     "The server does not answer. Your changes will follow.",
+];
+const UNREAD: Both = [
+    "Le marketplace ne répond pas. Réessaie dans un moment.",
+    "The marketplace does not answer. Try again in a moment.",
+];
+const UNSENT: Both = [
+    "Le serveur ne répond pas. Ta pédale n’est pas partie.",
+    "The server does not answer. Your pedal was not sent.",
 ];
 const FULL: Both = [
     "Ton compte est plein : une pédale reste seulement ici.",
@@ -59,8 +74,12 @@ struct Server {
 
 impl Server {
     fn new(url: &str) -> Self {
+        Self::patient(url, PATIENCE)
+    }
+
+    fn patient(url: &str, patience: Duration) -> Self {
         let config = ureq::Agent::config_builder()
-            .timeout_global(Some(PATIENCE))
+            .timeout_global(Some(patience))
             .http_status_as_error(false)
             .user_agent(concat!("Boreal/", env!("CARGO_PKG_VERSION")))
             .build();
@@ -79,7 +98,20 @@ impl Server {
         let url = format!("{}/api/atelier/{path}", self.url);
         let sign = token.map(|t| format!("Bearer {t}"));
         let answer = match body {
-            None => self.agent.get(&url).call(),
+            None => {
+                let mut ask = self.agent.get(&url);
+                if let Some(sign) = &sign {
+                    ask = ask.header("Authorization", sign);
+                }
+                ask.call()
+            }
+            Some(("DELETE", _)) => {
+                let mut ask = self.agent.delete(&url);
+                if let Some(sign) = &sign {
+                    ask = ask.header("Authorization", sign);
+                }
+                ask.call()
+            }
             Some((method, json)) => {
                 let mut ask = match method {
                     "PUT" => self.agent.put(&url),
@@ -109,6 +141,19 @@ pub struct Account {
     pub trouble: Option<Both>,
     /// The account and this computer have the same pedals.
     pub settled: bool,
+    /// The pedals sent to the marketplace, the last one first; `None`
+    /// until the server answers.
+    pub sent: Option<Arc<Vec<Sent>>>,
+    /// The one on its way there, or that it refused.
+    pub sending: Option<Sending>,
+}
+
+impl Account {
+    /// The pedal that the marketplace calls `id`.
+    pub fn sent(&self, id: Option<&str>) -> Option<&Sent> {
+        let id = id?;
+        self.sent.as_ref()?.iter().find(|s| s.id == id)
+    }
 }
 
 #[derive(Clone, Deserialize, serde::Serialize)]
@@ -122,6 +167,14 @@ enum Task {
     Changed,
     Join(String),
     Leave,
+    /// The marketplace is looked at.
+    Market,
+    /// What was answered to the pedals sent.
+    News,
+    /// This pedal of the folder goes to the marketplace.
+    Send(String),
+    /// The version that waits comes back.
+    Withdraw(String),
     Stop,
 }
 
@@ -130,6 +183,7 @@ struct Shared {
     url: String,
     library: Mutex<Library>,
     account: Mutex<Account>,
+    market: Mutex<Market>,
 }
 
 /// The player's pedals, and their account. One for the whole process.
@@ -164,6 +218,7 @@ impl Workshop {
             url: url.to_owned(),
             library: Mutex::new(Library::open(dir)),
             account: Mutex::default(),
+            market: Mutex::default(),
         });
         let session = shared.session();
         lock(&shared.account).pseudo = session.as_ref().map(|s| s.pseudo.clone());
@@ -204,6 +259,48 @@ impl Workshop {
     /// Unlinks the account; the pedals stay here.
     pub fn leave(&self) {
         self.tell(Task::Leave);
+    }
+
+    /// The marketplace as it was last seen.
+    pub fn market(&self) -> Market {
+        lock(&self.shared.market).clone()
+    }
+
+    /// Looks at the marketplace again.
+    pub fn browse(&self) {
+        let mut market = lock(&self.shared.market);
+        if !std::mem::replace(&mut market.asking, true) {
+            drop(market);
+            self.tell(Task::Market);
+        }
+    }
+
+    /// Asks what was answered to the pedals sent.
+    pub fn news(&self) {
+        if self.account().pseudo.is_some() {
+            self.tell(Task::News);
+        }
+    }
+
+    /// Sends the pedal `id` of the folder to the marketplace, as it is
+    /// there now.
+    pub fn send(&self, id: &str) {
+        let mut account = lock(&self.shared.account);
+        let busy = matches!(&account.sending, Some(s) if s.refused.is_none());
+        if busy || account.pseudo.is_none() {
+            return;
+        }
+        account.sending = Some(Sending {
+            draft: id.to_owned(),
+            refused: None,
+        });
+        drop(account);
+        self.tell(Task::Send(id.to_owned()));
+    }
+
+    /// Takes back the version of `sent` that waits to be listened to.
+    pub fn withdraw(&self, sent: &str) {
+        self.tell(Task::Withdraw(sent.to_owned()));
     }
 
     fn tell(&self, task: Task) {
@@ -273,6 +370,7 @@ impl Shared {
         let mut session = self.session();
         let mut round = fresh();
         let mut next = Instant::now();
+        let mut news = Instant::now();
         loop {
             let task = match &session {
                 Some(_) => tasks.recv_timeout(next.saturating_duration_since(Instant::now())),
@@ -284,6 +382,36 @@ impl Shared {
                     lock(&self.account).settled = false;
                     // The last change of a gesture is what matters.
                     next = Instant::now() + SOON;
+                }
+                Ok(Task::Market) => self.browse(&server),
+                Ok(Task::News) => {
+                    news = Instant::now();
+                    next = next.min(news);
+                }
+                Ok(Task::Send(id)) => {
+                    let asked = session.as_ref().map(|s| self.send(s, &id));
+                    match asked.unwrap_or(Err(Refusal::plain(EXPIRED))) {
+                        Ok(()) => next = Instant::now(),
+                        Err(refused) => {
+                            // An account that ended is noticed by the next look.
+                            next = next.min(Instant::now());
+                            lock(&self.account).sending = Some(Sending {
+                                draft: id,
+                                refused: Some(refused),
+                            });
+                        }
+                    }
+                }
+                Ok(Task::Withdraw(id)) => {
+                    if let Some(s) = &session {
+                        let path = format!("shop/pedals/{id}?waiting");
+                        let ask = Some(("DELETE", &Json::Null));
+                        let said = server.ask(&path, Some(&s.token), ask);
+                        match said {
+                            Some((200, me)) => self.told_of(&me),
+                            _ => lock(&self.account).trouble = Some(DOWN),
+                        }
+                    }
                 }
                 Ok(Task::Leave) => {
                     self.forget();
@@ -303,6 +431,7 @@ impl Shared {
                             session = Some(s);
                             round = fresh();
                             next = Instant::now();
+                            news = next;
                         }
                         Err(why) => account.trouble = Some(why),
                     }
@@ -310,6 +439,12 @@ impl Shared {
                 Err(RecvTimeoutError::Timeout) => {
                     let Some(s) = &session else { continue };
                     let done = self.once(&server, s, &mut round);
+                    if done.is_ok() && Instant::now() >= news {
+                        news = Instant::now() + NEWS;
+                        if let Some((200, me)) = server.ask("shop/me", Some(&s.token), None) {
+                            self.told_of(&me);
+                        }
+                    }
                     let mut account = lock(&self.account);
                     next = Instant::now() + EVERY;
                     match done {
@@ -323,6 +458,7 @@ impl Shared {
                             account.settled = false;
                             if why == EXPIRED {
                                 account.pseudo = None;
+                                account.sent = None;
                                 session = None;
                                 self.forget();
                             }
@@ -331,6 +467,72 @@ impl Shared {
                 }
             }
         }
+    }
+
+    fn browse(&self, server: &Server) {
+        let answer = server.ask("shop/market", None, None);
+        let items = match answer {
+            Some((200, list)) => serde_json::from_value::<Vec<Json>>(list).ok(),
+            _ => None,
+        };
+        let mut market = lock(&self.market);
+        market.asking = false;
+        let Some(items) = items else {
+            market.trouble = Some(UNREAD);
+            return;
+        };
+        // One that is not understood does not hide the others.
+        let read = items
+            .into_iter()
+            .filter_map(|i| serde_json::from_value::<Item>(i).ok());
+        let items: Vec<Item> = read.filter(|i| crate::library::is_id(&i.id)).collect();
+        market.trouble = None;
+        if market.turn == 0 || *market.items != items {
+            market.items = Arc::new(items);
+            market.turn += 1;
+        }
+    }
+
+    /// The server says who the player is, with the pedals they sent.
+    fn told_of(&self, me: &Json) {
+        let all = me["pedals"].as_array().into_iter().flatten();
+        let sent = all.filter_map(|p| serde_json::from_value(p.clone()).ok());
+        lock(&self.account).sent = Some(Arc::new(sent.collect()));
+    }
+
+    fn send(&self, s: &Session, id: &str) -> Result<(), Refusal> {
+        let library = lock(&self.library);
+        let draft = library.get(id).cloned();
+        drop(library);
+        let draft = draft.ok_or(Refusal::plain(UNSENT))?;
+        let mut body = for_shop(&draft.work);
+        // One that another account sent is new for this one.
+        let known = lock(&self.account).sent(draft.sent.as_deref()).is_some();
+        let was = draft.sent.filter(|_| known).unwrap_or_default();
+        body["id"] = was.into();
+        body["from"] = draft.from.into();
+        let server = Server::patient(&self.url, LISTENING);
+        let answer = server.ask("shop/pedals", Some(&s.token), Some(("POST", &body)));
+        let (status, said) = answer.ok_or(Refusal::plain(UNSENT))?;
+        match status {
+            200 => {}
+            401 => return Err(Refusal::plain(EXPIRED)),
+            _ => return Err(Refusal::read(&said).unwrap_or(Refusal::plain(UNSENT))),
+        }
+        self.told_of(&said);
+        let mut account = lock(&self.account);
+        account.sending = None;
+        // The last one sent comes first.
+        let first = account
+            .sent
+            .as_ref()
+            .and_then(|l| Some(l.first()?.id.clone()));
+        drop(account);
+        if let Some(sent) = first {
+            // Unwritten, it holds until the program closes.
+            let _ = lock(&self.library).set_sent(id, &sent);
+        }
+        Ok(())
     }
 
     fn join(&self, server: &Server, code: &str) -> Result<Session, Both> {
@@ -829,6 +1031,94 @@ mod tests {
         }
         assert_eq!(key_in("6YW1"), None);
         assert_eq!(key_in(""), None);
+    }
+
+    /// The marketplace is read without an account; a pedal goes there, is
+    /// refused, goes again, then waits under the name the server gave it.
+    #[test]
+    fn a_pedal_goes_to_the_marketplace() {
+        let mut frost = Work::empty();
+        frost.set_name("FROST");
+        frost.set_paint("#24506b");
+        crate::market::set_about(&mut frost, "Claire comme un lac.");
+        let sheet = frost.pedal.clone();
+        let there = Arc::new(Mutex::new(json!([])));
+        let sent = there.clone();
+        let url = serve(move |method, path, token, body| {
+            let me = |sent: &Json| json!({ "pseudo": "sam", "pedals": sent });
+            let mut sent = lock(&sent);
+            match (method, path) {
+                ("GET", "/api/atelier/shop/market") => (
+                    200,
+                    json!([{ "id": "ana.ice", "by": "ana", "out": 5, "pedal": sheet }, { "odd": 1 }]),
+                ),
+                (_, "/api/atelier/shop/pair") => (200, json!({ "token": "t0k", "pseudo": "sam" })),
+                _ if token != "Bearer t0k" => (401, json!({ "says": "Non." })),
+                (_, "/api/atelier/shop/drafts") => (
+                    200,
+                    json!({ "now": 1, "took": {}, "left": [], "drafts": [] }),
+                ),
+                ("GET", "/api/atelier/shop/me") => (200, me(&sent)),
+                ("POST", "/api/atelier/shop/pedals") if body["name"] == "BOSS" => (
+                    422,
+                    json!({ "says": "Son nom fait penser à une marque : « boss »." }),
+                ),
+                ("POST", "/api/atelier/shop/pedals") => {
+                    assert_eq!((&body["id"], &body["from"]), (&json!(""), &json!("vide")));
+                    *sent = json!([{ "id": "sam.frost", "from": "vide", "state": "sent",
+                        "sent": 7, "pedal": sheet }]);
+                    (200, me(&sent))
+                }
+                ("DELETE", "/api/atelier/shop/pedals/sam.frost?waiting") => {
+                    *sent = json!([]);
+                    (200, me(&sent))
+                }
+                _ => (404, json!({})),
+            }
+        });
+        let dir = dir();
+        let shop = Workshop::at(&dir, &url);
+        shop.browse();
+        wait("the marketplace", || shop.market().turn == 1);
+        let market = shop.market();
+        assert_eq!((market.items.len(), market.asking), (1, false));
+        assert_eq!(
+            crate::market::taken(&market.items[0]).unwrap().name(),
+            "FROST"
+        );
+
+        let mut boss = frost.clone();
+        boss.set_name("BOSS");
+        shop.library().put("mine", "vide", boss).unwrap();
+        shop.send("mine");
+        assert!(shop.account().sending.is_none(), "not without an account");
+        shop.join("ABCD-2345");
+        wait("the account", || shop.account().sent.is_some());
+        shop.send("mine");
+        let refused = || shop.account().sending.and_then(|s| s.refused);
+        wait("the refusal", || refused().is_some());
+        assert_eq!(
+            refused().unwrap().says[1],
+            "Its name brings a brand to mind: “boss”."
+        );
+        assert_eq!(shop.library().get("mine").unwrap().sent, None);
+
+        shop.library().put("mine", "vide", frost.clone()).unwrap();
+        shop.send("mine");
+        wait("the pedal", || shop.account().sending.is_none());
+        let name = shop.library().get("mine").unwrap().sent.clone();
+        let account = shop.account();
+        let sent = account.sent(name.as_deref()).expect("it waits");
+        assert_eq!(
+            (sent.state, sent.differs(&frost)),
+            (crate::State::Sent, false)
+        );
+        shop.withdraw("sam.frost");
+        wait("it is back", || {
+            shop.account().sent.is_some_and(|s| s.is_empty())
+        });
+        drop(shop);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The names of a knob go through a bench and come back.

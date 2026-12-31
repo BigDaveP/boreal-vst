@@ -171,11 +171,56 @@ pub fn edit(
     r
 }
 
+/// A short text of `most` letters at most, on as many lines as `rect` holds.
+pub fn sentence(
+    scene: &Scene,
+    name: &str,
+    rect: Rect,
+    label: &str,
+    hint: &str,
+    most: usize,
+    words: &mut String,
+) -> Response {
+    let p = scene.painter;
+    p.rect_filled(rect, 4.0, BG_000);
+    let inner = rect.shrink2(vec2(10.0, 8.0));
+    let mut ui = within(scene, &format!("{name} box"), inner);
+    ui.set_clip_rect(p.clip_rect().intersect(rect));
+    let r = ui.add(
+        TextEdit::multiline(words)
+            .id(Id::unique(name))
+            .frame(egui::Frame::NONE)
+            .margin(Margin::ZERO)
+            .min_size(inner.size())
+            .desired_width(inner.width())
+            .desired_rows(1)
+            .char_limit(most)
+            .return_key(None)
+            .font(font(14.0, MEDIUM))
+            .text_color(INK_100)
+            .hint_text(egui::RichText::new(hint).color(INK_300)),
+    );
+    r.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
+    let edge = if r.has_focus() {
+        EMBER_500
+    } else {
+        LINE_CONTROL
+    };
+    p.rect_stroke(rect, 4.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+    r
+}
+
 /// `words` on one line of `wide` at most, cut with an ellipsis.
 fn shortened(scene: &Scene, words: &str, font: FontId, wide: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(words.to_owned(), font, Color32::PLACEHOLDER);
     job.wrap = TextWrapping::truncate_at_width(wide);
     scene.painter.layout_job(job)
+}
+
+/// `words` centered on `at`, cut to `wide`.
+pub fn centered(scene: &Scene, at: Pos2, wide: f32, words: &str, size: f32, ink: Color32) {
+    let cut = shortened(scene, words, font(size, MEDIUM), wide);
+    scene.painter.galley(at - cut.size() / 2.0, cut, ink);
 }
 
 /// A list to choose from: a button with the current one on it, and the

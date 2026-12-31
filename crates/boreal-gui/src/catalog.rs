@@ -266,7 +266,7 @@ pub enum Sort {
 }
 
 /// `text` in lower case and without accents.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let bare = |c| match c {
         'à' | 'â' | 'ä' => 'a',
         'ç' => 'c',

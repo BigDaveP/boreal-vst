@@ -3,7 +3,7 @@
 //! website.
 
 use super::BorealUi;
-use crate::atelier::{Atelier, Open, Thrown, id_of, starts, work_of};
+use crate::atelier::{Atelier, Open, Shown, Thrown, id_of, starts, work_of};
 use crate::board::{ATELIER, Board, GUEST_KNOBS, GUEST_PARAMS};
 use crate::bridge::Bridge;
 use crate::catalog::intern;
@@ -36,6 +36,9 @@ impl BorealUi {
         self.atelier.thrown = None;
         // What the bench of the website has comes back.
         self.atelier.turn = None;
+        if let Some(shop) = &self.shop {
+            shop.news();
+        }
         if let Some(pedal) = pedal {
             self.bring_to_bench(pedal);
         }
@@ -74,6 +77,9 @@ impl BorealUi {
             Some(_) => {
                 self.save_work();
                 self.atelier.open = None;
+            }
+            None if self.atelier.market && !self.atelier.stall.query.is_empty() => {
+                self.atelier.stall.query.clear();
             }
             None => self.close_atelier(),
         }
@@ -183,7 +189,51 @@ impl BorealUi {
                     shop.changed();
                 }
             }
+            Action::Shelves(market) => {
+                self.atelier.market = market;
+                self.atelier.thrown = None;
+                self.atelier.stall.popup = None;
+                if let (true, Some(shop)) = (market, &self.shop) {
+                    shop.browse();
+                }
+            }
+            Action::Browse => {
+                if let Some(shop) = &self.shop {
+                    shop.browse();
+                }
+            }
+            Action::Try(id) => self.try_on_bench(&id),
+            Action::Keep => self.keep_shown(),
+            Action::Publish => {
+                if let (Some(open), Some(shop)) = (&mut self.atelier.open, &self.shop) {
+                    open.pick(None);
+                    open.publishing = true;
+                    open.added = false;
+                    open.asked = false;
+                    // What was answered, and what its source allows.
+                    shop.news();
+                    shop.browse();
+                }
+            }
+            Action::Send => {
+                let Some(open) = &mut self.atelier.open else {
+                    return;
+                };
+                open.unsaved = Some(now);
+                let id = open.id().to_owned();
+                self.save_work();
+                let lost = self.atelier.open.as_ref().is_some_and(|o| o.lost.is_some());
+                if let (false, Some(shop)) = (lost, &self.shop) {
+                    shop.send(&id);
+                }
+            }
+            Action::Withdraw(sent) => {
+                if let Some(shop) = &self.shop {
+                    shop.withdraw(&sent);
+                }
+            }
             Action::Board(on) => {
+                self.keep_shown();
                 let Some(open) = self.atelier.open.take() else {
                     return;
                 };
@@ -233,6 +283,58 @@ impl BorealUi {
         }
     }
 
+    /// Puts a pedal of the marketplace on the bench, as it is there.
+    fn try_on_bench(&mut self, id: &str) {
+        let Some(shop) = &self.shop else { return };
+        let market = shop.market();
+        let Some(item) = market.items.iter().find(|i| i.id == id) else {
+            return;
+        };
+        let Some(work) = boreal_atelier::market::taken(item) else {
+            return;
+        };
+        let words = |at: &str| item.pedal.get(at).and_then(|v| v.as_str());
+        let credits = item.pedal.get("credits").and_then(|c| c.as_array());
+        let credits = credits.into_iter().flatten().filter_map(|c| c.as_str());
+        let shown = Shown {
+            by: item.by.clone(),
+            about: boreal_atelier::market::about(&work).to_owned(),
+            licence: words("licence").unwrap_or_default().to_owned(),
+            credits: credits.map(str::to_owned).collect(),
+        };
+        self.save_work();
+        if let Some(mut open) = Open::new(self.fresh(), id.to_owned(), work) {
+            open.pick(None);
+            open.shown = Some(shown);
+            self.atelier.open = Some(open);
+        }
+    }
+
+    /// The pedal being tried is one of the player's from now on.
+    fn keep_shown(&mut self) {
+        let Some(mut open) = self.atelier.open.take() else {
+            return;
+        };
+        if open.shown.is_some() {
+            open.adopt(|name| self.named(name));
+            open.unsaved = None;
+            self.write_work(&mut open);
+        }
+        self.atelier.open = Some(open);
+    }
+
+    /// What the marketplace calls each of the player's pedals that went
+    /// there.
+    pub(super) fn sent_as(&self) -> Vec<(String, String)> {
+        let Some(shop) = &self.shop else {
+            return Vec::new();
+        };
+        let library = shop.library();
+        let all = library.drafts().into_iter();
+        all.filter_map(|(id, d)| Some((id.to_owned(), d.sent.clone()?)))
+            .collect()
+    }
+
     /// Changes the board around the pedal on the bench, and lets the host
     /// know by its switch that there is something to save.
     fn edit_seated(&self, open: &Open, change: impl FnOnce(&mut Board)) {
@@ -250,6 +352,9 @@ impl BorealUi {
     pub(super) fn step_atelier(&mut self, now: f64) {
         if !self.at_work {
             return;
+        }
+        if let (true, Some(shop)) = (self.atelier.market, &self.shop) {
+            self.atelier.stall.follow(&shop.market());
         }
         self.take_from_bench(now);
         self.take_from_library(now);
@@ -316,6 +421,10 @@ impl BorealUi {
         let (Some(link), Some(open)) = (&atelier.link, &atelier.open) else {
             return;
         };
+        // What is only tried stays here.
+        if open.shown.is_some() {
+            return;
+        }
         // Its first news come before.
         if link.seen().turn == 0 && atelier.turn.is_none() {
             return;
@@ -459,6 +568,13 @@ impl BorealUi {
     }
 
     fn write_work(&mut self, open: &mut Open) {
+        if open.shown.is_some() {
+            if open.work.pedal == open.was.pedal && open.work.muted == open.was.muted {
+                // Its knobs were turned: that is trying it.
+                return;
+            }
+            open.adopt(|name| self.named(name));
+        }
         let on_board = self.board.read().holds(open.pedal);
         if open.mine.is_some() {
             if open.work.pedal == open.was.pedal {

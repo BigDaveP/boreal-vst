@@ -214,6 +214,21 @@ pendant qu'on joue.
 Les pédales sont enregistrées à mesure dans le dossier `atelier`, à côté du
 [fichier de réglages](#le-fichier-de-réglages).
 
+L'onglet **Marketplace** montre les pédales publiées par d'autres musiciens, et
+celles de Boréal :
+
+- Un clic sur une pédale et on la joue. **Ajouter à mes pédales** la garde ;
+  changer son circuit aussi, mais pas tourner ses boutons.
+- Sa fiche dit qui l'a faite, d'où elle vient et ce qu'on peut faire de sa
+  propre version.
+
+**Publier**, sous **Nom et apparence**, envoie une pédale au marketplace. Il
+faut un nom, une couleur et une phrase qui dit comment elle sonne. Le serveur
+de Boréal la mesure et dit quoi corriger, puis quelqu'un l'écoute et répond en
+sept jours au plus. La réponse s'affiche sur la même page. Une copie garde la
+règle de la pédale d'où elle vient. Pour retirer une pédale déjà publiée, passe
+par le site.
+
 Deux liens avec L'atelier du site, au choix :
 
 - **Ton compte** : tape le code que donne « Ajouter un appareil » sur le site,
@@ -221,7 +236,8 @@ Deux liens avec L'atelier du site, au choix :
 - **Établi du site** : colle la clé d'un établi, et la pédale change ici, sur
   le site et chez l'assistant IA qui y travaille, en même temps.
 
-Sans code ni clé, rien ne quitte l'ordinateur.
+Sans code ni clé, rien ne quitte l'ordinateur : le marketplace ne fait que lire
+la liste des pédales.
 
 ### Accordeur TN-1
 
@@ -424,7 +440,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - **Rôles** : [BigDaveP](https://github.com/BigDaveP) est l'auteur, le
   relecteur et l'approbateur. Chaque signature est approuvée à la main.
 - **Confidentialité** : Boréal ne transmet rien sans que vous le demandiez.
-  Il se connecte seulement au site de Boréal, et seulement si vous y reliez
+  Il se connecte seulement au site de Boréal, quand vous ouvrez le
+  marketplace, pour lire la liste des pédales, ou quand vous y reliez
   L'atelier avec un code ou une clé ; il y envoie alors vos pédales, jamais
   votre son. Le reste demeure dans des fichiers sur votre ordinateur.
 
@@ -433,9 +450,10 @@ the Windows installer of published releases will be signed; it is built by
 GitHub Actions from this repository. BigDaveP is the author, reviewer and
 approver, and approves every signature by hand. Privacy: this program
 will not transfer any information to other networked systems unless
-specifically requested by the user. It only connects to Boréal's website, once
-you link the workshop to it with a code or a key, and then sends your pedals,
-never your sound.*
+specifically requested by the user. It only connects to Boréal's website, when
+you open the marketplace, to read the list of pedals, or once you link the
+workshop to it with a code or a key, and then sends your pedals, never your
+sound.*
 
 ## Licence
 
