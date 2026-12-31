@@ -285,7 +285,7 @@ fn a_wrong_file_says_where_it_is_wrong() {
             .contains("larger")
     );
     assert!(
-        Pedal::parse(r#"{"sound":{"version":2,"circuit":[]}}"#)
+        Pedal::parse(r#"{"sound":{"version":3,"circuit":[]}}"#)
             .unwrap_err()
             .what
             .contains("more recent")

@@ -26,6 +26,9 @@ pub enum Unit {
     Hz,
     Ms,
     Percent,
+    Seconds,
+    /// Whole ones, and tenths near 0.
+    Semitones,
 }
 
 pub struct Part {
@@ -53,7 +56,7 @@ const fn p(
     }
 }
 
-use Unit::{Db, Hz, Ms, None as Bare, Percent};
+use Unit::{Db, Hz, Ms, None as Bare, Percent, Seconds, Semitones};
 
 /// The website has the same table (`components/atelier/pedal.ts`).
 pub const PARTS: &[Part] = &[
@@ -201,6 +204,53 @@ pub const PARTS: &[Part] = &[
         )],
     },
     Part {
+        block: "pitch",
+        name: ["Transposeur", "Pitch shifter"],
+        says: [
+            "Joue plus haut ou plus bas, accords compris.",
+            "Plays higher or lower, chords included.",
+        ],
+        params: &[p(
+            "shift",
+            ["Écart", "Shift"],
+            Semitones,
+            [-24.0, 24.0, 12.0],
+            false,
+        )],
+    },
+    Part {
+        block: "reverb",
+        name: ["Reverb", "Reverb"],
+        says: [
+            "Donne l’écho d’une salle, sans la guitare. Ajoute un dosage après.",
+            "Gives the echo of a room, without the guitar. Add a blend after it.",
+        ],
+        params: &[
+            p("decay", ["Durée", "Decay"], Seconds, [0.2, 20.0, 2.0], true),
+            p(
+                "size",
+                ["Taille de la salle", "Room size"],
+                Percent,
+                [0.1, 1.0, 0.6],
+                false,
+            ),
+            p(
+                "damp",
+                ["Usure des aigus", "Worn highs"],
+                Hz,
+                [400.0, 20_000.0, 5000.0],
+                true,
+            ),
+            p(
+                "motion",
+                ["Mouvement", "Motion"],
+                Percent,
+                [0.0, 1.0, 0.3],
+                false,
+            ),
+        ],
+    },
+    Part {
         block: "envelope",
         name: ["Suiveur", "Follower"],
         says: [
@@ -244,6 +294,16 @@ pub const PARTS: &[Part] = &[
         ],
     },
 ];
+
+/// The semitones a gesture stops on: whole ones, and tenths near 0, where a
+/// shift thickens the sound.
+pub fn note(v: f64) -> f64 {
+    if v.abs() < 0.95 {
+        (10.0 * v).round() / 10.0
+    } else {
+        v.round()
+    }
+}
 
 /// The shapes of a filter.
 pub const SHAPES: [(&str, Both); 7] = [
@@ -386,6 +446,8 @@ pub fn picture(b: &Json) -> &'static str {
         "delay" => "delay",
         "phaser" => "phaser",
         "octave" => "octave",
+        "pitch" => "pitch",
+        "reverb" => "reverb",
         "envelope" => "envelope",
         "lfo" => "lfo",
         _ => "gain",
@@ -419,6 +481,18 @@ pub fn say(v: f64, unit: Unit, lang: usize) -> String {
         Db => format!("{}{} dB", if v > 0.05 { "+" } else { "" }, number(v, 1)),
         Ms => format!("{} ms", number(v, usize::from(v < 20.0))),
         Percent => format!("{} %", number(v * 100.0, 0)),
+        Seconds => format!("{} s", number(v, usize::from(v < 9.95))),
+        Semitones => {
+            let whole = (v - v.round()).abs() < 0.01;
+            let word = match (lang, v.abs() < 1.95) {
+                (0, true) => "demi-ton",
+                (0, false) => "demi-tons",
+                (_, true) => "semitone",
+                (_, false) => "semitones",
+            };
+            let plus = if v > 0.05 { "+" } else { "" };
+            format!("{plus}{} {word}", number(v, usize::from(!whole)))
+        }
         Bare => number(v, 2),
     }
 }
@@ -490,6 +564,11 @@ mod tests {
             (20_000.0, Hz, "20 kHz", "20 kHz"),
             (0.25, Percent, "25 %", "25 %"),
             (5.0, Ms, "5,0 ms", "5.0 ms"),
+            (0.4, Seconds, "0,4 s", "0.4 s"),
+            (12.0, Seconds, "12 s", "12 s"),
+            (12.0, Semitones, "+12 demi-tons", "+12 semitones"),
+            (-5.0, Semitones, "−5 demi-tons", "−5 semitones"),
+            (0.1, Semitones, "+0,1 demi-ton", "+0.1 semitone"),
         ] {
             assert_eq!(
                 (say(v, unit, 0).as_str(), say(v, unit, 1).as_str()),

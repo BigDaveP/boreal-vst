@@ -19,6 +19,8 @@ pub enum Curve {
 pub struct Table {
     y: Vec<f32>,
     area: Vec<f64>,
+    /// Integral of `x` times the curve, for `spread`.
+    moment: Vec<f64>,
 }
 
 impl Table {
@@ -34,7 +36,17 @@ impl Table {
             sum += 0.5 * (f64::from(w[0]) + f64::from(w[1])) * step;
             area.push(sum);
         }
-        Self { y, area }
+        // Each piece of `y` is a straight line, so Simpson's rule is exact.
+        let mut moment = Vec::with_capacity(CELLS + 1);
+        let mut sum = 0.0;
+        moment.push(sum);
+        for (i, w) in y.windows(2).enumerate() {
+            let (a, b) = (f64::from(w[0]), f64::from(w[1]));
+            let x = i as f64 * step - f64::from(DOMAIN);
+            sum += step / 6.0 * (x * a + 2.0 * (x + 0.5 * step) * (a + b) + (x + step) * b);
+            moment.push(sum);
+        }
+        Self { y, area, moment }
     }
 
     /// Cell and place in it; `None` outside of the grid.
@@ -67,6 +79,71 @@ impl Table {
             None => self.area[CELLS] + (x - f64::from(DOMAIN)) * f64::from(self.y[CELLS]),
         }
     }
+
+    /// Where the curve is at `x`: what `rising` compares.
+    #[inline]
+    fn point(&self, x: f64) -> Point {
+        const STEP: f64 = 2.0 * DOMAIN as f64 / CELLS as f64;
+        let edge = f64::from(DOMAIN);
+        let past = |edge: f64, i: usize| {
+            let y = f64::from(self.y[i]);
+            Point {
+                x,
+                area: self.area[i] + (x - edge) * y,
+                moment: self.moment[i] + 0.5 * (x * x - edge * edge) * y,
+            }
+        };
+        match Self::cell(x) {
+            Some((i, f)) => {
+                let a = f64::from(self.y[i]);
+                let half = 0.5 * (f64::from(self.y[i + 1]) - a) * f;
+                let (x0, w) = (i as f64 * STEP - edge, STEP * f);
+                let (m, e) = (a + half, a + 2.0 * half);
+                let middle = 4.0 * (x0 + 0.5 * w) * m;
+                Point {
+                    x,
+                    area: self.area[i] + w * m,
+                    moment: self.moment[i] + w / 6.0 * (x0 * a + middle + (x0 + w) * e),
+                }
+            }
+            None if x < 0.0 => past(-edge, 0),
+            None => past(edge, CELLS),
+        }
+    }
+
+    /// Averages of the curve on the way from `a` to `b`: the weight falls from
+    /// 1 at `a` to 0 at `b`, then the other way around.
+    #[inline]
+    fn halves(&self, a: &Point, b: &Point) -> (f64, f64) {
+        let d = b.x - a.x;
+        let edge = f64::from(DOMAIN);
+        if d.abs() < 1e-3 || a.x.min(b.x) >= edge || a.x.max(b.x) <= -edge {
+            // The centre of a triangle is a third of the way from its tall side.
+            let at = |part: f64| 0.5 * self.value(a.x + d * part);
+            return (at(1.0 / 3.0), at(2.0 / 3.0));
+        }
+        let per = 1.0 / d;
+        let area = (b.area - a.area) * per;
+        let rising = ((b.moment - a.moment) * per - a.x * area) * per;
+        (area - rising, rising)
+    }
+}
+
+/// A place on a curve, with the integrals of the curve and of `x` times the
+/// curve up to there.
+#[derive(Clone, Copy, Debug, Default)]
+struct Point {
+    x: f64,
+    area: f64,
+    moment: f64,
+}
+
+/// What `Curve::spread` keeps from one sample to the next.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Last {
+    at: Point,
+    /// Half of the next average: the way that led to `at`.
+    half: f64,
 }
 
 impl Curve {
@@ -93,6 +170,14 @@ impl Curve {
             // Both halves of the wave on the same side: an octave up.
             "rectify" => table(|x| x.abs().min(1.0)),
             _ => None,
+        }
+    }
+
+    /// The same curve, in a table: `spread` needs one.
+    pub fn tabled(self) -> Self {
+        match self {
+            Self::Soft => Self::Table(Box::new(Table::new(f64::tanh))),
+            table => table,
         }
     }
 
@@ -157,20 +242,61 @@ impl Curve {
         }
     }
 
-    /// Average of the curve from `x1` to `x`.
+    /// Average of the curve from the sample before last to `x` by way of the
+    /// last one, where it weighs the most: second-order anti-aliasing, for a
+    /// curve that is `tabled`. `last` starts as `still`.
     #[inline]
-    pub fn average(&self, x: f32, x1: f32) -> f32 {
+    pub fn spread(&self, x: f32, last: &mut Last) -> f32 {
+        let Self::Table(t) = self else {
+            return self.value(x);
+        };
+        let now = t.point(f64::from(x));
+        let (falling, rising) = t.halves(&last.at, &now);
+        let y = last.half + falling;
+        *last = Last {
+            at: now,
+            half: rising,
+        };
+        y as f32
+    }
+
+    /// Average of the curve from the last sample to `x`; `last` is that sample
+    /// and the integral of the curve up to it.
+    #[inline]
+    pub fn average(&self, x: f32, last: &mut (f32, f64)) -> f32 {
+        let x1 = std::mem::replace(&mut last.0, x);
         match self {
             Self::Soft => tanh_adaa(x, x1),
             Self::Table(t) => {
                 let (x, x1) = (f64::from(x), f64::from(x1));
+                let area = t.integral(x);
+                let area1 = std::mem::replace(&mut last.1, area);
                 let dx = x - x1;
                 if dx.abs() < 1e-5 {
                     t.value(0.5 * (x + x1)) as f32
                 } else {
-                    ((t.integral(x) - t.integral(x1)) / dx) as f32
+                    ((area - area1) / dx) as f32
                 }
             }
+        }
+    }
+
+    /// `last` of `spread`, for a wave that starts at 0.
+    pub fn still(&self) -> Last {
+        match self {
+            Self::Soft => Default::default(),
+            Self::Table(t) => Last {
+                at: t.point(0.0),
+                half: 0.5 * t.value(0.0),
+            },
+        }
+    }
+
+    /// `last` of `average`, for a wave that starts at 0.
+    pub fn rest(&self) -> (f32, f64) {
+        match self {
+            Self::Soft => (0.0, 0.0),
+            Self::Table(t) => (0.0, t.integral(0.0)),
         }
     }
 }
@@ -208,7 +334,9 @@ mod tests {
                 let sum: f64 = (0..n)
                     .map(|i| f64::from(c.value(a + (b - a) * (i as f32 + 0.5) / n as f32)))
                     .sum();
-                let got = c.average(b, a);
+                let mut last = c.rest();
+                c.average(a, &mut last);
+                let got = c.average(b, &mut last);
                 assert!(
                     (f64::from(got) - sum / f64::from(n)).abs() < 1e-3,
                     "{name} {a}..{b}"

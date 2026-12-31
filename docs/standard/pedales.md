@@ -156,7 +156,7 @@ On peut s'inspirer du son ou du schéma d'une pédale connue. On ne copie ni son
 
 | Ce qui change | Nombre qui monte |
 |---|---|
-| Un texte, la façade | 1.0.**1** |
+| Un texte, la façade, ou une correction que personne n'entend aux réglages ordinaires | 1.0.**1** |
 | Un bouton ou une vis en plus, dont le `default` ne change pas le son | 1.**1**.0 |
 | Le son, avec les mêmes réglages | **2**.0.0 |
 
@@ -164,13 +164,11 @@ On n'enlève jamais un bouton et on ne change jamais son `id`. Si le son doit vr
 
 ## Écarts connus
 
-Les pédales de Boréal passent par le même banc, et trois n'y sont pas encore :
+Les pédales de Boréal passent par le même banc, et une seule n'y est pas encore :
 
 | Pédale | Règle | Mesure | Pourquoi |
 |---|---|---|---|
 | EMBER | S8 | −11 dB au pire | Rien ne retire le décalage continu après l'écrêtage. Un filtre le ferait, en changeant un peu un son déjà approuvé. |
 | EMBER en blocs | S4 | 1,11 | TONE qui saute d'un bout à l'autre ; l'originale est à 1,00. |
-| BURR | S5 | −35 dB | FUZZ à fond, TONE à 0 et la vis d'octave à 10, sur une note très aiguë. |
-| DELVE | S5 | −50 dB | Les octaves seules, sur une note très aiguë. |
 
 Une nouvelle pédale n'a pas droit à un écart.

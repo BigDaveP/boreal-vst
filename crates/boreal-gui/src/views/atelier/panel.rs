@@ -20,7 +20,7 @@ const MARGIN: f32 = 20.0;
 const FOOT: f32 = 62.0;
 
 /// A kind of part in the drawer, and what it starts with.
-fn drawer() -> [(&'static str, Both, Json); 10] {
+fn drawer() -> [(&'static str, Both, Json); 12] {
     [
         (
             "clip",
@@ -41,8 +41,10 @@ fn drawer() -> [(&'static str, Both, Json); 10] {
             json!({}),
         ),
         ("octave", ["Octave basse", "Octave down"], json!({})),
+        ("pitch", ["Transposeur", "Pitch shifter"], json!({})),
         ("delay", ["Retard", "Delay"], json!({})),
         ("phaser", ["Déphaseur", "Phase shifter"], json!({})),
+        ("reverb", ["Reverb", "Reverb"], json!({})),
         (
             "filter",
             ["Égaliseur", "Equalizer"],
@@ -456,6 +458,7 @@ fn value(
         min: q.min,
         max: q.max,
         log: q.log,
+        notes: q.unit == Unit::Semitones,
     };
     let handles = match &bound {
         Some(b) => {

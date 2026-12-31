@@ -8,6 +8,8 @@ mod curve;
 mod engine;
 mod format;
 mod pair;
+mod pitch;
+mod reverb;
 
 pub use curve::{Curve, DOMAIN};
 pub use engine::{BlockPedal, MAX_OUT, TICK};

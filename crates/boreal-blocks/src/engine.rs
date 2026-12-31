@@ -13,7 +13,10 @@
 //! between. Ticks are counted from the last reset, not from the host's blocks:
 //! the sound does not depend on the block size.
 
+use crate::curve::Last;
 use crate::format::{Base, Kind, Node, Pedal, Shape, Source, Value, Wave};
+use crate::pitch::Shifter;
+use crate::reverb::Reverb;
 use boreal_dsp::Mono;
 use boreal_dsp::modulation::Line;
 use boreal_dsp::oversample::Oversampler;
@@ -33,20 +36,20 @@ const SLOW_MS: f32 = 120.0;
 /// What an uneven clip loses below this is its shift, not the guitar.
 const SHIFT_HZ: f32 = 8.0;
 /// Fed to the recursive parts so their states never decay into denormals.
-const ANTI_DENORMAL: f32 = 1e-20;
+pub(crate) const ANTI_DENORMAL: f32 = 1e-20;
 
 type Buf = [f32; HI];
 
 /// A number and its way to the next tick.
 #[derive(Clone, Copy, Debug, Default)]
-struct Ramp {
+pub(crate) struct Ramp {
     at: f32,
     step: f32,
 }
 
 impl Ramp {
     /// From where it is to `to`, `n` samples from now.
-    fn to(&mut self, to: f32, n: usize, jump: bool) {
+    pub fn to(&mut self, to: f32, n: usize, jump: bool) {
         if jump {
             self.at = to;
         }
@@ -58,7 +61,7 @@ impl Ramp {
     }
 
     #[inline]
-    fn next(&mut self) -> f32 {
+    pub fn next(&mut self) -> f32 {
         let v = self.at;
         self.at += self.step;
         v
@@ -106,7 +109,9 @@ enum State {
     Biquad(Biquad),
     OnePole(OnePole),
     Clip {
-        x1: f32,
+        /// The last sample; the last two, for `high`.
+        x1: (f32, f64),
+        last: Option<Last>,
         bias: Ramp,
         headroom: Ramp,
         /// An uneven clip shifts the wave off zero: what the capacitor after
@@ -133,7 +138,12 @@ enum State {
         armed: bool,
         sign: f32,
         peak: f32,
+        /// Rounds the corner where the wave turns over, for `high`: the
+        /// sample before, the two that wait, and what is due to the next.
+        round: Option<Round>,
     },
+    Reverb(Box<Reverb>),
+    Pitch(Box<Shifter>),
     Envelope {
         level: f32,
         attack: f32,
@@ -152,8 +162,11 @@ struct Tap(usize);
 
 struct Compiled {
     node: Node,
-    /// It runs oversampled.
+    /// Its sound is oversampled.
     hi: bool,
+    /// It comes down to the plain rate for its own work, then goes back up:
+    /// it adds no frequency that would fold, and is late anyway.
+    aside: Option<Box<[Oversampler; 2]>>,
     taps: Vec<Tap>,
     state: State,
     /// Its values at the last tick, to know what moved.
@@ -224,12 +237,14 @@ impl BlockPedal {
             .enumerate()
             .map(|(i, node)| Compiled {
                 hi: place(span, i) == Place::In,
+                aside: (place(span, i) == Place::In && node.kind.works_aside())
+                    .then(|| Box::new([(); 2].map(|()| Oversampler::new(FACTOR)))),
                 taps: node
                     .inputs
                     .iter()
                     .map(|&s| p.tap(s, place(span, i)))
                     .collect(),
-                state: State::new(node),
+                state: State::new(node, side > 0.0),
                 seen: vec![f32::NAN; node.values.len()],
                 node: node.clone(),
                 peak: 0.0,
@@ -314,7 +329,7 @@ impl BlockPedal {
     /// What `clip` `i` gives for an input `x` now; `x` for another block.
     pub fn transfer(&self, i: usize, x: f32) -> f32 {
         match self.nodes.get(i).map(|n| (&n.state, &n.node.kind)) {
-            Some((State::Clip { bias, headroom, .. }, Kind::Clip(c))) => {
+            Some((State::Clip { bias, headroom, .. }, Kind::Clip(c, _))) => {
                 headroom.at * (c.value(x / headroom.at + bias.at) - c.value(bias.at))
             }
             _ => x,
@@ -338,7 +353,11 @@ impl BlockPedal {
 
     fn value(&self, v: &Value, node: &Node, i: usize) -> f32 {
         let spec = node.param(i);
-        let slow = matches!(node.kind, Kind::Delay) && i == 0;
+        let slow = match node.kind {
+            Kind::Delay => i == 0,
+            Kind::Reverb => i == 1,
+            _ => false,
+        };
         let base = self.base(v.base, slow);
         let v = match v.modulation {
             None => base,
@@ -378,12 +397,13 @@ impl BlockPedal {
             }
             let c = &mut self.nodes[i];
             c.seen = seen;
-            let rate = if c.hi {
+            let fast = c.hi && c.aside.is_none();
+            let rate = if fast {
                 self.sr * FACTOR as f32
             } else {
                 self.sr
             };
-            let n = if c.hi { HI } else { TICK };
+            let n = if fast { HI } else { TICK };
             self.controls[i] = c
                 .state
                 .update(&c.node, &c.seen, moved, jump, n, rate, self.side);
@@ -406,13 +426,21 @@ impl BlockPedal {
                 node,
                 taps,
                 state,
+                aside,
                 peak,
                 ..
             } = c;
             // Not the LFOs, which hear nothing.
             if let Some(first) = taps.first() {
                 let mut x = self.pool[first.0];
-                state.process(&node.kind, &mut x[..len], &self.pool, &taps[1..]);
+                if let Some(os) = aside {
+                    let mut low = [0.0; TICK];
+                    os[0].downsample(&mut x[..len], &mut low[..n]);
+                    state.process(&node.kind, &mut low[..n], &self.pool, &taps[1..]);
+                    os[1].upsample(&low[..n], &mut x[..len]);
+                } else {
+                    state.process(&node.kind, &mut x[..len], &self.pool, &taps[1..]);
+                }
                 if !node.spec.control {
                     *peak = x[..len].iter().fold(*peak, |m, v| m.max(v.abs()));
                     self.pool[1 + i] = x;
@@ -519,15 +547,52 @@ fn follow(ms: f32, rate: f32) -> f32 {
     1.0 - (-1.0 / (ms * 0.001 * rate)).exp()
 }
 
+/// What a band-limited corner adds to a sharp one that turns by 1, `t` samples
+/// after it (cubic B-spline, integrated twice).
+#[inline]
+fn corner(t: f32) -> f32 {
+    let u = t.abs();
+    ((2.0 - u).max(0.0).powi(5) - 4.0 * (1.0 - u).max(0.0).powi(5)) / 120.0
+}
+
+/// The octave turns its wave over at zero, which leaves a corner between two
+/// samples; drawn sharp, it folds. Two samples late, it is drawn round.
+#[derive(Clone, Copy, Debug, Default)]
+struct Round {
+    last: f32,
+    held: [f32; 2],
+    due: f32,
+}
+
+impl Round {
+    #[inline]
+    fn next(&mut self, y: f32, sign: f32, turned: bool) -> f32 {
+        let mut add = [0.0; 4];
+        if turned {
+            let slope = y - self.last;
+            let since = y / slope.max(1e-12);
+            for (i, a) in add.iter_mut().enumerate() {
+                *a = 2.0 * sign * slope * corner(since + i as f32 - 2.0);
+            }
+        }
+        self.last = y;
+        let out = self.held[0] + add[0];
+        self.held = [self.held[1] + add[1], y * sign + self.due + add[2]];
+        self.due = add[3];
+        out
+    }
+}
+
 impl State {
-    fn new(node: &Node) -> Self {
+    fn new(node: &Node, right: bool) -> Self {
         let r = Ramp::default();
         match &node.kind {
             Kind::Gain => Self::Gain(r),
             Kind::Filter { gentle: true, .. } => Self::OnePole(OnePole::default()),
             Kind::Filter { .. } => Self::Biquad(Biquad::default()),
-            Kind::Clip(c) => Self::Clip {
-                x1: 0.0,
+            Kind::Clip(c, high) => Self::Clip {
+                x1: c.rest(),
+                last: high.then(|| c.still()),
                 bias: r,
                 headroom: r,
                 shift: OnePole::default(),
@@ -548,12 +613,15 @@ impl State {
                 coef: r,
                 feedback: r,
             },
-            Kind::Octave => Self::Octave {
+            Kind::Octave { high } => Self::Octave {
                 low: Default::default(),
                 armed: false,
                 sign: 1.0,
                 peak: 0.0,
+                round: high.then(Round::default),
             },
+            Kind::Reverb => Self::Reverb(Box::new(Reverb::new(right))),
+            Kind::Pitch => Self::Pitch(Box::default()),
             Kind::Envelope => Self::Envelope {
                 level: 0.0,
                 attack: 1.0,
@@ -574,15 +642,25 @@ impl State {
             let most = node.values[0].highest().min(spec.max);
             line.prepare(most * 0.001 * rate + 2.0);
         }
+        match self {
+            Self::Reverb(r) => r.prepare(rate),
+            Self::Pitch(p) => p.prepare(rate),
+            _ => {}
+        }
     }
 
-    fn reset(&mut self) {
+    fn reset(&mut self, kind: &Kind) {
         match self {
             Self::Gain(_) | Self::Mix(_) => {}
             Self::Biquad(b) => b.reset(),
             Self::OnePole(f) => f.reset(),
-            Self::Clip { x1, shift, .. } => {
-                *x1 = 0.0;
+            Self::Clip {
+                x1, last, shift, ..
+            } => {
+                if let Kind::Clip(curve, _) = kind {
+                    *x1 = curve.rest();
+                    *last = last.map(|_| curve.still());
+                }
                 shift.reset();
             }
             Self::Delay { line, damp, .. } => {
@@ -598,12 +676,16 @@ impl State {
                 armed,
                 sign,
                 peak,
+                round,
             } => {
+                *round = round.map(|_| Round::default());
                 low.iter_mut().for_each(OnePole::reset);
                 (*armed, *sign, *peak) = (false, 1.0, 0.0);
             }
             Self::Envelope { level, out, .. } => (*level, *out) = (0.0, 0.0),
             Self::Lfo { phase, .. } => *phase = 0.0,
+            Self::Reverb(r) => r.reset(),
+            Self::Pitch(p) => p.reset(),
         }
     }
 
@@ -693,6 +775,8 @@ impl State {
                 coef.to(g / (1.0 + g), n, jump);
                 feedback.to(v[1], n, jump);
             }
+            Self::Reverb(r) => r.update(v, moved, jump, n, rate),
+            Self::Pitch(p) => p.update(v[0], moved, jump, n),
             Self::Octave { low, .. } => {
                 if moved {
                     low.iter_mut().for_each(|f| f.set(v[0], rate));
@@ -751,21 +835,26 @@ impl State {
             }
             Self::Clip {
                 x1,
+                last,
                 bias,
                 headroom,
                 shift,
                 block,
                 ..
             } => {
-                let Kind::Clip(curve) = kind else { return };
+                let Kind::Clip(curve, _) = kind else { return };
                 let even = block.at == 0.0 && block.step == 0.0;
+                // Where the wave rests; looked up once while the knob is still.
+                let rest = (bias.step == 0.0).then(|| curve.value(bias.at));
                 for v in x {
                     let (b, h) = (bias.next(), headroom.next());
                     let y = *v / h + b;
-                    *v = h * curve.average(y, *x1);
-                    *x1 = y;
+                    *v = h * match last {
+                        Some(last) => curve.spread(y, last),
+                        None => curve.average(y, x1),
+                    };
                     if !even {
-                        *v -= h * curve.value(b);
+                        *v -= h * rest.unwrap_or_else(|| curve.value(b));
                         *v -= block.next() * shift.lowpass(*v + ANTI_DENORMAL);
                     }
                 }
@@ -816,21 +905,29 @@ impl State {
                 armed,
                 sign,
                 peak,
+                round,
             } => {
                 for v in x {
                     let y = low.iter_mut().fold(*v + ANTI_DENORMAL, |v, f| f.lowpass(v));
                     // It turns over once per wave of the note, where the note
                     // passes through zero; the small waves in it do not count.
                     *peak = (*peak * 0.9995).max(y.abs());
+                    let mut turned = false;
                     if y < -0.3 * *peak {
                         *armed = true;
                     } else if *armed && y >= 0.0 {
                         *armed = false;
                         *sign = -*sign;
+                        turned = true;
                     }
-                    *v = y * *sign;
+                    *v = match round {
+                        Some(r) => r.next(y, *sign, turned),
+                        None => y * *sign,
+                    };
                 }
             }
+            Self::Reverb(r) => r.process(x),
+            Self::Pitch(p) => p.process(x),
             Self::Envelope {
                 level,
                 attack,
@@ -868,7 +965,10 @@ impl Mono for BlockPedal {
             }
         }
         for c in &mut self.nodes {
-            let rate = if c.hi {
+            for os in c.aside.iter_mut().flat_map(|os| os.iter_mut()) {
+                os.prepare(sample_rate, TICK);
+            }
+            let rate = if c.hi && c.aside.is_none() {
                 sample_rate * FACTOR as f32
             } else {
                 sample_rate
@@ -880,7 +980,10 @@ impl Mono for BlockPedal {
 
     fn reset(&mut self) {
         for c in &mut self.nodes {
-            c.state.reset();
+            c.state.reset(&c.node.kind);
+            for os in c.aside.iter_mut().flat_map(|os| os.iter_mut()) {
+                os.reset();
+            }
             c.peak = 0.0;
         }
         for c in self.enter.iter_mut().chain(&mut self.leave) {
